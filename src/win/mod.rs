@@ -1,12 +1,14 @@
 //! Hubungan ke Windows.
 pub mod audio;
 pub mod brightness;
+pub mod camera;
 pub mod http;
 pub mod layer;
 pub mod media;
 pub mod radio;
 pub mod shell;
 pub mod sound;
+pub mod speech;
 pub mod system;
 pub mod tone;
 pub mod wallpaper;

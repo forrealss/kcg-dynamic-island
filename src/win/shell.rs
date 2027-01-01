@@ -123,14 +123,14 @@ pub fn set_light(on: bool) {
 }
 
 /// Dialog buka atau simpan bawaan Windows. `kind` nama jenis berkas dan polanya.
-fn dialog(owner: HWND, class: &GUID, title: &str, kind: Option<(&str, &str)>, name: Option<&str>, flags: FILEOPENDIALOGOPTIONS) -> Option<String> {
+fn dialog(owner: HWND, class: &GUID, title: &str, kinds: &[(&str, &str)], name: Option<&str>, flags: FILEOPENDIALOGOPTIONS) -> Option<String> {
     unsafe {
         let d: IFileDialog = CoCreateInstance(class, None, CLSCTX_INPROC_SERVER).ok()?;
         d.SetTitle(&HSTRING::from(title)).ok()?;
         d.SetOptions(d.GetOptions().ok()? | flags | FOS_FORCEFILESYSTEM).ok()?;
-        let (label, spec) = kind.map_or((HSTRING::new(), HSTRING::new()), |k| (HSTRING::from(k.0), HSTRING::from(k.1)));
-        if kind.is_some() {
-            d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(label.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) }]).ok()?;
+        let kinds: Vec<_> = kinds.iter().map(|k| (HSTRING::from(k.0), HSTRING::from(k.1))).collect();
+        if !kinds.is_empty() {
+            d.SetFileTypes(&kinds.iter().map(|k| COMDLG_FILTERSPEC { pszName: PCWSTR(k.0.as_ptr()), pszSpec: PCWSTR(k.1.as_ptr()) }).collect::<Vec<_>>()).ok()?;
         }
         if let Some(n) = name {
             d.SetFileName(&HSTRING::from(n)).ok()?;
@@ -144,13 +144,17 @@ fn dialog(owner: HWND, class: &GUID, title: &str, kind: Option<(&str, &str)>, na
     }
 }
 pub fn pick_file(owner: HWND, title: &str, kind: (&str, &str)) -> Option<String> {
-    dialog(owner, &FileOpenDialog, title, Some(kind), None, FOS_FILEMUSTEXIST)
+    pick_kinds(owner, title, &[kind])
+}
+/// Beberapa jenis berkas sekaligus; yang pertama terpilih lebih dulu.
+pub fn pick_kinds(owner: HWND, title: &str, kinds: &[(&str, &str)]) -> Option<String> {
+    dialog(owner, &FileOpenDialog, title, kinds, None, FOS_FILEMUSTEXIST)
 }
 pub fn pick_folder(owner: HWND, title: &str) -> Option<String> {
-    dialog(owner, &FileOpenDialog, title, None, None, FOS_PICKFOLDERS)
+    dialog(owner, &FileOpenDialog, title, &[], None, FOS_PICKFOLDERS)
 }
 pub fn save_file(owner: HWND, title: &str, name: &str, kind: (&str, &str)) -> Option<String> {
-    dialog(owner, &FileSaveDialog, title, Some(kind), Some(name), FOS_OVERWRITEPROMPT)
+    dialog(owner, &FileSaveDialog, title, &[kind], Some(name), FOS_OVERWRITEPROMPT)
 }
 
 pub fn open(target: &str) {

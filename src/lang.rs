@@ -14,18 +14,15 @@ pub const AVAILABLE: [(AppLanguage, &str, &str); 5] = [
     (AppLanguage::Spanish, "es", "Español"),
 ];
 
-/// Kode bahasa yang dipakai: pilihan pengguna, atau bahasa Windows bila didukung.
+/// Kode bahasa yang dipakai: pilihan pengguna, atau bahasa tampilan Windows. Yang belum didukung menjadi Inggris.
 pub fn resolve(wanted: AppLanguage) -> &'static str {
     if let Some(l) = AVAILABLE.iter().find(|l| l.0 == wanted) {
         return l.1;
     }
+    use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
     let mut name = [0u16; 85];
-    let n = unsafe { windows::Win32::Globalization::GetUserDefaultLocaleName(&mut name) };
+    let n = unsafe { LCIDToLocaleName(GetUserDefaultUILanguage() as u32, Some(&mut name), 0) };
     let name = String::from_utf16_lossy(&name[..n.max(0) as usize]).to_lowercase();
-    // Windows berbahasa Inggris lazim dipakai di Indonesia; wilayahnya yang menentukan.
-    if name.contains("-id") {
-        return "id";
-    }
     AVAILABLE.iter().find(|l| name.starts_with(l.1)).map_or("en", |l| l.1)
 }
 

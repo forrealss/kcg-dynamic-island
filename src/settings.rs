@@ -938,8 +938,15 @@ impl Settings {
     /// Membaca setelan satu per satu, jadi satu nilai yang tidak dikenal tidak membuang sisanya.
     pub fn read(text: &str) -> Option<Settings> {
         let Value::Object(file) = serde_json::from_str(text).ok()? else { return None };
-        let file = if file.contains_key("look") { from_first_release(&file) } else { file };
+        let mut file = if file.contains_key("look") { from_first_release(&file) } else { file };
+        // Rilis sebelum ada pilihan bahasa hanya berbahasa Indonesia, jadi bahasanya tidak tiba-tiba berganti.
+        file.entry("Language").or_insert("Indonesian".into());
         let Ok(Value::Object(mut now)) = serde_json::to_value(Settings::default()) else { return None };
+        let whole: Map<String, Value> = now.iter().chain(&file).map(|(k, v)| (k.clone(), v.clone())).collect();
+        if let Ok(s) = serde_json::from_value::<Settings>(Value::Object(whole)) {
+            return Some(s.normalize());
+        }
+        // Ada yang tidak dikenal; dicoba satu per satu supaya yang lain tetap terpakai.
         let mut good = Settings::default();
         for (key, value) in file {
             let before = now.insert(key.clone(), value);

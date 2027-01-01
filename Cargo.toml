@@ -15,9 +15,13 @@ version = "0.101.0"
 features = [
     "Devices_Radios",
     "Foundation_Collections",
+    "Graphics_Imaging",
+    "Media_Capture_Frames",
     "Media_Control",
     "Media_Core",
+    "Media_MediaProperties",
     "Media_Playback",
+    "Media_SpeechSynthesis",
     "Networking_Connectivity",
     "Networking_NetworkOperators",
     "Storage_Streams",

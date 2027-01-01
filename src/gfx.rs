@@ -298,6 +298,35 @@ impl Gfx {
         }
     }
 
+    /// Menggambar isi `draw` dengan kepekatan yang berubah dari atas ke bawah; `stops` berisi letak dan kepekatannya.
+    pub fn mask(&self, r: Rect, stops: &[(f32, f32)], draw: impl FnOnce(&Gfx)) {
+        let stops: Vec<_> = stops.iter().map(|s| D2D1_GRADIENT_STOP { position: s.0, color: D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: s.1 } }).collect();
+        self.clip(r);
+        unsafe {
+            let brush = self.target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).and_then(|s| {
+                self.target.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: v(r.x, r.y), endPoint: v(r.x, r.bottom()) }, None, &s)
+            });
+            let layer = self.target.CreateLayer(None);
+            if let (Ok(brush), Ok(layer)) = (brush, layer) {
+                let mut with = D2D1_LAYER_PARAMETERS {
+                    contentBounds: area(r),
+                    maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                    maskTransform: Matrix3x2::identity(),
+                    opacity: 1.0,
+                    opacityBrush: std::mem::ManuallyDrop::new(brush.cast().ok()),
+                    ..Default::default()
+                };
+                self.target.PushLayer(&with, &layer);
+                draw(self);
+                self.target.PopLayer();
+                std::mem::ManuallyDrop::drop(&mut with.opacityBrush);
+            } else {
+                draw(self);
+            }
+        }
+        self.unclip();
+    }
+
     /// Kotak bersudut bulat dengan gradasi dari atas ke bawah.
     pub fn fade_fill(&self, r: Rect, radius: f32, top: Color, bottom: Color) {
         let at = |position: f32, c: Color| D2D1_GRADIENT_STOP { position, color: D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a * self.alpha.get() } };

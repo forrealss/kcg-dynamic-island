@@ -69,6 +69,7 @@ impl Alert {
 pub enum Undo {
     Task(Task),
     Note(Note),
+    Call(Call),
 }
 
 /// Untuk apa kotanya sedang dipilih.
@@ -107,6 +108,8 @@ pub struct App {
     glass_of: String,
     pub options: Option<Options>,
     pub parts: Vec<Option<Box<dyn Part>>>,
+    /// Perubahan setelan yang dibuat sebuah fitur, untuk dikabarkan kepadanya setelah perintahnya selesai.
+    pub owed: Vec<(usize, Settings)>,
     /// Semua halaman sedang ditampilkan sebagai ubin.
     pub show_all: bool,
     /// Kolom ketik yang terakhir digambar.
@@ -218,7 +221,7 @@ impl App {
         let store = Store(folder);
         let set = store.settings();
         clock::set_style(set.clock);
-        lang::set(lang::resolve(set.language));
+        lang::set(if cfg!(test) { "id" } else { lang::resolve(set.language) });
         let (to, news) = channel();
         let win = Window::new()?;
         let link = Link::new(to, win.hwnd);
@@ -243,6 +246,7 @@ impl App {
             glass_of: String::new(),
             options: None,
             parts: parts::all(&store),
+            owed: vec![],
             show_all: false,
             fields_at: vec![],
             rights: vec![],
@@ -421,6 +425,7 @@ impl App {
             let now = self.now();
             self.step(now);
             let moving = self.moving(now);
+            let fast = moving || self.parts.iter().flatten().any(|p| p.moving(now));
             // Keadaan akhir setelah gerakannya selesai juga harus digambar, supaya jendelanya kembali kecil.
             if (self.dirty || moving || self.moved) && self.look != Look::Hidden {
                 self.dirty = false;
@@ -428,7 +433,7 @@ impl App {
             }
             self.moved = moving;
             self.paint_options();
-            let wait = if moving { 1000.0 / self.fps() - (self.now() - now) } else { self.wake(now) - self.now() };
+            let wait = if fast { 1000.0 / self.fps() - (self.now() - now) } else { self.wake(now) - self.now() };
             self.sleep(timer, wait);
         }
         self.each_part(|p, a| p.quit(a));
@@ -688,9 +693,18 @@ impl App {
         }
     }
 
+    /// Peringatan hanya dicatat: mode tenang, atau naskah prompter sedang berjalan.
+    pub fn hushed(&self) -> bool {
+        self.set.quiet_mode || self.part::<parts::prompter::Prompter>().is_some_and(|p| p.running())
+    }
+    /// Menawarkan pembatalan selama enam detik.
+    pub fn offer_undo(&mut self, text: String, call: Call, now: f64) {
+        self.undo = Some((text, Undo::Call(call), now + 6000.0));
+        self.dirty = true;
+    }
     pub fn announce(&mut self, a: Alert, now: f64) {
         // Dalam mode tenang, waktunya tetap berjalan tetapi tidak ada yang muncul atau berbunyi.
-        if self.set.quiet_mode {
+        if self.hushed() {
             return;
         }
         self.alerts.push_back(a);
@@ -1163,7 +1177,12 @@ impl App {
 
     fn wheel(&mut self, by: f32) {
         let Some((x, y)) = self.mouse.filter(|_| self.ctl.open) else { return };
-        let m = self.at(x, y);
+        let (m, now, mut done) = (self.at(x, y), self.now(), false);
+        self.on_page(self.page, |p, a| done = p.wheel(a, m, by, now));
+        if done {
+            self.dirty = true;
+            return;
+        }
         if let Some(s) = self.scrolled.iter().rev().find(|s| s.area.has(m)) {
             let at = self.scrolls.entry(s.id).or_default();
             *at = (*at - by * 48.0).clamp(0.0, s.most);
@@ -1452,9 +1471,20 @@ impl App {
     /// Mengganti pengaturan, misalnya dari jendela Pengaturan.
     pub fn use_settings(&mut self, next: Settings) {
         let before = std::mem::replace(&mut self.set, next.normalize());
+        if before.language != self.set.language {
+            lang::set(lang::resolve(self.set.language));
+        }
         self.restyle();
         let now = self.now();
-        self.each_part(|p, a| p.settings_changed(a, &before, now));
+        for i in 0..self.parts.len() {
+            match self.parts[i].take() {
+                Some(mut p) => {
+                    p.settings_changed(self, &before, now);
+                    self.parts[i] = Some(p);
+                }
+                None => self.owed.push((i, before.clone())),
+            }
+        }
         if before.lyrics_online != self.set.lyrics_online {
             self.find_lyrics();
         }
@@ -1609,6 +1639,7 @@ impl App {
                         self.load_note();
                         self.store.save("catatan.json", &self.notes);
                     }
+                    Some((_, Undo::Call(c), _)) => self.order(c),
                     None => {}
                 };
             }
@@ -1909,6 +1940,14 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
         a.entered(0.0);
         shot(&mut a, &format!("buka-{}", name.to_lowercase().replace(' ', "-")));
     }
+    sample_tools(&mut a);
+    for (page, name) in [(Page::Prompter, "prompter-naskah"), (Page::Color, "warna-menyala")] {
+        a.page = page;
+        shot(&mut a, name);
+    }
+    a.show_all = true;
+    shot(&mut a, "semua-halaman");
+    a.show_all = false;
     a.sample();
     a.page = Page::Music;
     shot(&mut a, "lagu-musik");
@@ -1951,6 +1990,19 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
         film(a, &ffmpeg, &to.join("demo.gif"));
     }
     Ok(())
+}
+
+/// Naskah dan gambar kamera karangan.
+#[cfg(test)]
+fn sample_tools(a: &mut App) {
+    if let Some(p) = a.part_mut::<parts::prompter::Prompter>() {
+        p.sample();
+    }
+    a.with_part("warna", |p, a| {
+        if let Some(c) = (p as &mut dyn std::any::Any).downcast_mut::<parts::color::ColorCamera>() {
+            c.sample(a);
+        }
+    });
 }
 
 /// Gaya notch yang hanya muncul setelah pengaturannya diubah.
