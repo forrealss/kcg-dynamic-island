@@ -205,7 +205,8 @@ pub fn cities(name: &str) -> Option<Vec<Place>> {
     )
 }
 
-pub fn degrees(t: f64) -> String {
+pub fn degrees(celsius: f64, fahrenheit: bool) -> String {
+    let t = if fahrenheit { celsius * 9.0 / 5.0 + 32.0 } else { celsius };
     // Tanpa penambahan nol, -0,3 tertulis "-0°".
     format!("{:.0}°", t.round() + 0.0)
 }
@@ -222,7 +223,7 @@ mod tests {
         assert_eq!((r.offset, r.temp, r.humidity, r.sky, r.day), (25_200, 25.7, 91, Sky::Partly, false));
         assert_eq!(r.hours[0].at, days(2026, 12, 23) * DAY + 23 * 3600, "mulai jam yang sedang berjalan");
         assert!(!r.days.is_empty() && r.days[0].most >= r.days[0].least);
-        assert_eq!(degrees(-0.3), "0°");
+        assert_eq!((degrees(-0.3, false), degrees(30.0, true)), ("0°".into(), "86°".into()));
         assert!(read(b"{}", now).is_none());
     }
 

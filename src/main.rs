@@ -9,6 +9,7 @@ mod gfx;
 mod motion;
 mod news;
 mod notch;
+mod options;
 mod pages;
 mod settings;
 mod theme;
@@ -17,7 +18,6 @@ mod win;
 
 pub use field::Field;
 use serde::{Deserialize, Serialize};
-use settings::{Look, Slot};
 use std::path::PathBuf;
 use windows::{
     Win32::{
@@ -45,8 +45,6 @@ pub enum Page {
     Prayer,
     Weather,
     System,
-    /// Dibuka lewat tombol roda gigi, tidak ada di baris navigasi.
-    Settings,
 }
 
 impl Page {
@@ -99,13 +97,16 @@ pub enum Act {
     Dismiss,
     Focus(FieldId),
     Open(&'static str),
+    Launch(String),
+    Settings,
+    WebPlayer,
     // Musik
     Previous,
     Toggle,
     Next,
     Seek,
     LyricAt(i64),
-    LyricShift(i64),
+    LyricShift(i32),
     LyricRetry,
     // Pusat Kontrol
     Volume,
@@ -113,6 +114,9 @@ pub enum Act {
     Brightness,
     Wifi(bool),
     Bluetooth(bool),
+    Airplane(bool),
+    Hotspot(bool),
+    Quiet(bool),
     Light(bool),
     WinKey(u16),
     PowerMenu(bool),
@@ -137,19 +141,6 @@ pub enum Act {
     PickCity(bool),
     City(usize),
     Refresh,
-    // Pengaturan
-    Look(Look),
-    Accent(u32),
-    Scale(u32),
-    ByClick(bool),
-    LeftSlot(Slot),
-    RightSlot(Slot),
-    HideFullscreen(bool),
-    LyricsOnline(bool),
-    PrayerAlerts(bool),
-    Early(i64),
-    Hijri(i64),
-    Startup(bool),
 }
 
 fn main() {

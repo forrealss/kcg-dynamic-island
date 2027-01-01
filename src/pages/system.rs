@@ -2,18 +2,29 @@
 use crate::{
     Act, Page,
     app::App,
-    clock::{self, unix_ms},
-    core::{prayer, weather::degrees},
+    clock,
+    core::weather::degrees,
     geom::{Rect, rect},
     gfx::Txt,
+    settings::Shortcut,
     theme::RED,
     ui::Ui,
 };
+
+pub fn home_height(a: &App) -> f32 {
+    if a.set.home_wide { 314.0 } else { 248.0 }
+}
+
+fn shortcut(ui: &mut Ui, r: Rect, s: &Shortcut) {
+    let web = crate::settings::is_web(&s.target);
+    ui.tile(r, s.glyph.as_deref().unwrap_or(if web { "\u{E774}" } else { "\u{E8A7}" }), &s.name, None, Act::Launch(s.target.clone()), true);
+}
 
 pub fn home(a: &App, ui: &mut Ui, r: Rect) {
     let local = clock::local();
     let mut r = rect(r.x + 24.0, r.y, r.w - 48.0, r.h - 14.0);
     let foot = r.cut_bottom(42.0);
+    let strip = if a.set.home_wide { r.cut_bottom(66.0) } else { rect(0.0, 0.0, 0.0, 0.0) };
     let time = Txt { weight: 600, ..ui.plain(58.0) };
     ui.text(&clock::hm(local), rect(r.x + 10.0, r.cy() - 44.0, 220.0, 62.0), time);
     ui.text(&clock::long_date(local), rect(r.x + 13.0, r.cy() + 20.0, 260.0, 22.0), ui.dim(15.0));
@@ -35,23 +46,30 @@ pub fn home(a: &App, ui: &mut Ui, r: Rect) {
         ui.icon_button(rect(side.x + 25.0, y, 34.0, 30.0), if t.playing { "\u{E769}" } else { "\u{E768}" }, 15.0, ui.th.fg, Act::Toggle, true);
         ui.icon_button(rect(side.x + 59.0, y, 34.0, 30.0), "\u{E893}", 15.0, ui.th.fg, Act::Next, t.can_next);
     } else {
-        for (icon, name, what) in [("\u{E8B7}", "File", "explorer.exe"), ("\u{E8EF}", "Kalkulator", "calc.exe"), ("\u{E770}", "Windows", "ms-settings:")].into_iter().rev() {
-            let b = side.cut_right(92.0);
-            ui.tile(rect(b.x, b.cy() - 32.0, 84.0, 64.0), icon, name, None, Act::Open(what), true);
+        let n = a.set.shortcuts.len().min(if a.set.home_wide { 0 } else { 4 });
+        for s in a.set.shortcuts[..n].iter().rev() {
+            let b = side.cut_right(if n > 3 { 82.0 } else { 92.0 });
+            shortcut(ui, rect(b.x, b.cy() - 32.0, b.w - 8.0, 64.0), s);
+        }
+    }
+    if a.set.home_wide {
+        let mut x = strip.x;
+        for s in a.set.shortcuts.iter().take(7) {
+            shortcut(ui, rect(x, strip.y, 86.0, 58.0), s);
+            x += 94.0;
         }
     }
 
     // Ringkasan hari ini; tiap bagian membuka halamannya.
     let left = a.tasks.left_today(local);
+    let degrees = |t: f64| degrees(t, a.set.fahrenheit);
     let mut parts = vec![(Page::Tasks, "\u{E9D5}", if left == 0 { "Tidak ada tugas hari ini".into() } else { format!("{left} tugas hari ini") })];
-    if let Some(p) = &a.set.place {
-        let (now, off) = (unix_ms() / 1000, a.place_offset());
-        if let Some(x) = prayer::around(p, now, off) {
-            parts.push((Page::Prayer, "\u{E823}", format!("{} {}", prayer::NAMES[x.next], clock::hm(x.times[x.next] + off))));
-        }
-        if let Some(w) = &a.weather {
-            parts.push((Page::Weather, sky_icon(w.sky, w.day), format!("{} {}", degrees(w.temp), w.sky.name())));
-        }
+    if let Some(x) = a.worship() {
+        let t = &x.times[x.next];
+        parts.push((Page::Prayer, "\u{E823}", format!("{} {}", t.name, clock::hm(t.at + a.place_offset()))));
+    }
+    if let Some(w) = &a.weather {
+        parts.push((Page::Weather, sky_icon(w.sky, w.day), format!("{} {}", degrees(w.temp), w.sky.name())));
     }
     ui.g.fill(foot, 12.0, ui.th.wash);
     let wide = foot.w / parts.len() as f32;

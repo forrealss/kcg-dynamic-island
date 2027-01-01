@@ -9,12 +9,18 @@ use std::{
 use windows::{
     Win32::{
         Foundation::*,
-        Graphics::Gdi::*,
-        System::LibraryLoader::GetModuleHandleW,
+        Graphics::{
+            Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
+            Gdi::*,
+        },
+        System::{
+            LibraryLoader::GetModuleHandleW,
+            Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW},
+        },
         UI::{
             Controls::WM_MOUSELEAVE,
             HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
-            Input::KeyboardAndMouse::*,
+            Input::{KeyboardAndMouse::*, *},
             WindowsAndMessaging::*,
         },
     },
@@ -40,6 +46,12 @@ pub enum Input {
     Char(u16),
     Blur,
     Display,
+    /// Tema, wallpaper, atau setelan Windows lain berubah.
+    Look,
+    /// Caps Lock baru saja ditekan.
+    Caps,
+    /// Dari jendela Pengaturan.
+    Pane(Pane),
     News,
     Tray(u32),
     Show,
@@ -48,6 +60,21 @@ pub enum Input {
 
 static TASKBAR: AtomicU32 = AtomicU32::new(u32::MAX);
 
+/// Masukan untuk jendela biasa.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Pane {
+    Move(i32, i32),
+    Leave,
+    Down(i32, i32),
+    Up(i32, i32),
+    Wheel(f32),
+    Key(u16),
+    Char(u16),
+    Paint,
+    Blur,
+    Close,
+}
+
 thread_local! {
     static QUEUE: RefCell<VecDeque<Input>> = const { RefCell::new(VecDeque::new()) };
 }
@@ -55,10 +82,11 @@ thread_local! {
 pub fn next() -> Option<Input> {
     QUEUE.with_borrow_mut(|q| q.pop_front())
 }
-fn push(i: Input) {
+pub fn push(i: Input) {
     QUEUE.with_borrow_mut(|q| {
         // Gerakan mouse yang beruntun cukup diwakili yang terakhir.
-        if let (Input::Move(..), Some(last @ Input::Move(..))) = (i, q.back_mut()) {
+        let same = matches!((i, q.back()), (Input::Move(..), Some(Input::Move(..))) | (Input::Pane(Pane::Move(..)), Some(Input::Pane(Pane::Move(..)))) | (Input::Pane(Pane::Paint), Some(Input::Pane(Pane::Paint))));
+        if let (true, Some(last)) = (same, q.back_mut()) {
             *last = i;
             return;
         }
@@ -66,29 +94,61 @@ fn push(i: Input) {
     });
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Monitor {
+    /// Nama perangkatnya, misalnya \\.\DISPLAY1.
+    pub device: String,
+    pub primary: bool,
     pub left: i32,
     pub top: i32,
     pub w: i32,
     pub h: i32,
+    /// Area tanpa taskbar: kiri, atas, kanan, bawah.
+    pub work: (i32, i32, i32, i32),
     pub dpi: f32,
     pub hz: u32,
 }
 
-/// Layar utama.
-pub fn monitor() -> Monitor {
+fn measure(handle: HMONITOR) -> Monitor {
     unsafe {
-        let handle = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
-        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let _ = GetMonitorInfoW(handle, &mut info);
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        let _ = GetMonitorInfoW(handle, (&raw mut info).cast());
         let (mut x, mut y) = (96, 96);
         let _ = GetDpiForMonitor(handle, MDT_EFFECTIVE_DPI, &mut x, &mut y);
         let mut mode = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
-        let _ = EnumDisplaySettingsW(None, ENUM_CURRENT_SETTINGS, &mut mode);
-        let r = info.rcMonitor;
-        Monitor { left: r.left, top: r.top, w: r.right - r.left, h: r.bottom - r.top, dpi: x as f32 / 96.0, hz: mode.dmDisplayFrequency.clamp(30, 240) }
+        let _ = EnumDisplaySettingsW(PCWSTR(info.szDevice.as_ptr()), ENUM_CURRENT_SETTINGS, &mut mode);
+        let (r, w) = (info.monitorInfo.rcMonitor, info.monitorInfo.rcWork);
+        Monitor {
+            device: String::from_utf16_lossy(info.szDevice.split(|c| *c == 0).next().unwrap_or_default()),
+            primary: info.monitorInfo.dwFlags & 1 != 0,
+            left: r.left,
+            top: r.top,
+            w: r.right - r.left,
+            h: r.bottom - r.top,
+            work: (w.left, w.top, w.right, w.bottom),
+            dpi: x as f32 / 96.0,
+            hz: mode.dmDisplayFrequency.clamp(30, 240),
+        }
     }
+}
+
+/// Semua layar, yang utama lebih dulu.
+pub fn monitors() -> Vec<Monitor> {
+    extern "system" fn add(m: HMONITOR, _: HDC, _: *mut RECT, all: LPARAM) -> BOOL {
+        unsafe { (*(all.0 as *mut Vec<Monitor>)).push(measure(m)) };
+        TRUE
+    }
+    let mut all: Vec<Monitor> = vec![];
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(add), LPARAM(&raw mut all as isize)) };
+    all.sort_by_key(|m| !m.primary);
+    all
+}
+/// Layar pilihan pengguna, atau layar utama bila yang dipilih sedang dilepas.
+pub fn monitor(device: &str) -> Monitor {
+    let mut all = monitors();
+    let at = all.iter().position(|m| m.device == device).unwrap_or(0);
+    if all.is_empty() { measure(unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) }) } else { all.swap_remove(at) }
 }
 
 pub struct Window {
@@ -164,22 +224,126 @@ pub fn held(key: VIRTUAL_KEY) -> bool {
     unsafe { GetKeyState(key.0 as i32) < 0 }
 }
 
-/// Aplikasi lain sedang memenuhi seluruh layar utama.
-pub fn fullscreen(m: &Monitor, own: HWND) -> bool {
+pub fn cursor() -> (i32, i32) {
+    let mut p = POINT::default();
+    let _ = unsafe { GetCursorPos(&mut p) };
+    (p.x, p.y)
+}
+
+fn bounds(hwnd: HWND) -> RECT {
+    let mut r = RECT::default();
+    let _ = unsafe { GetWindowRect(hwnd, &mut r) };
+    r
+}
+fn style(hwnd: HWND, which: WINDOW_LONG_PTR_INDEX) -> u32 {
+    unsafe { GetWindowLongPtrW(hwnd, which) as u32 }
+}
+
+/// Jendela milik aplikasi lain, bukan desktop atau taskbar.
+fn is_app(hwnd: HWND) -> bool {
     unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd.is_invalid() || hwnd == own || hwnd == GetShellWindow() || hwnd == GetDesktopWindow() {
-            return false;
-        }
+        let mut id = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut id));
         let mut name = [0u16; 64];
         let n = GetClassNameW(hwnd, &mut name) as usize;
-        let name = String::from_utf16_lossy(&name[..n]);
-        if ["WorkerW", "Progman", "XamlExplorerHostIslandWindow", "MultitaskingViewFrame", "Windows.UI.Core.CoreWindow"].contains(&name.as_str()) {
-            return false;
-        }
-        let mut r = RECT::default();
-        GetWindowRect(hwnd, &mut r).is_ok() && r.left <= m.left && r.top <= m.top && r.right >= m.left + m.w && r.bottom >= m.top + m.h
+        !hwnd.is_invalid() && hwnd != GetShellWindow() && id != std::process::id() && !["WorkerW", "Progman", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"].contains(&String::from_utf16_lossy(&name[..n]).as_str())
     }
+}
+
+fn covers(hwnd: HWND, m: &Monitor) -> bool {
+    let (r, s) = (bounds(hwnd), style(hwnd, GWL_STYLE));
+    // Jendela maksimal biasa juga menutupi layar saat taskbar bersembunyi.
+    let whole = m.work == (m.left, m.top, m.left + m.w, m.top + m.h);
+    let maximized = s & WS_MAXIMIZE.0 != 0 && (s & WS_CAPTION.0 == WS_CAPTION.0 || s & WS_THICKFRAME.0 != 0 && whole);
+    !maximized && r.left <= m.left && r.top <= m.top && r.right >= m.left + m.w && r.bottom >= m.top + m.h
+}
+
+/// Jendela aplikasi yang tampak di layar ini, yang terdepan lebih dulu.
+fn visible(m: &Monitor, most: usize) -> Vec<HWND> {
+    extern "system" fn add(hwnd: HWND, all: LPARAM) -> BOOL {
+        unsafe { (*(all.0 as *mut Vec<HWND>)).push(hwnd) };
+        TRUE
+    }
+    let mut all: Vec<HWND> = vec![];
+    let _ = unsafe { EnumWindows(Some(add), LPARAM(&raw mut all as isize)) };
+    all.into_iter()
+        .filter(|h| unsafe { IsWindowVisible(*h).as_bool() && !IsIconic(*h).as_bool() })
+        .filter(|h| style(*h, GWL_EXSTYLE) & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT).0 == 0)
+        .filter(|h| {
+            let mut hidden = 0u32;
+            unsafe { DwmGetWindowAttribute(*h, DWMWA_CLOAKED, (&raw mut hidden).cast(), 4) }.is_err() || hidden == 0
+        })
+        .filter(|h| {
+            let r = bounds(*h);
+            r.left < m.left + m.w && r.right > m.left && r.top < m.top + m.h && r.bottom > m.top && r.right > r.left && r.bottom > r.top
+        })
+        .filter(|h| is_app(*h))
+        .take(most)
+        .collect()
+}
+
+/// Nama program aplikasi yang memenuhi layar ini, juga saat pengguna sedang memakai layar lain.
+pub fn fullscreen(m: &Monitor) -> Option<String> {
+    let front = foreground();
+    let found = if is_app(front) && covers(front, m) {
+        front
+    } else {
+        // Panel kecil yang selalu di atas tidak ikut menentukan.
+        *visible(m, 8).iter().find(|h| covers(**h, m) || style(**h, GWL_EXSTYLE) & WS_EX_TOPMOST.0 == 0).filter(|h| covers(**h, m))?
+    };
+    unsafe {
+        let mut id = 0;
+        GetWindowThreadProcessId(found, Some(&mut id));
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id).ok();
+        let (mut path, mut n) = ([0u16; 520], 520u32);
+        if let Some(p) = p {
+            let _ = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut n);
+            let _ = CloseHandle(p);
+        } else {
+            n = 0;
+        }
+        let path = String::from_utf16_lossy(&path[..n as usize]).to_lowercase();
+        Some(path.rsplit('\\').next().unwrap_or_default().trim_end_matches(".exe").to_owned())
+    }
+}
+
+/// Dua jendela terdepan berdampingan memenuhi lebar layar, seperti setelah Win+Kiri dan Win+Kanan.
+pub fn split(m: &Monitor) -> bool {
+    let all = visible(m, 2);
+    let [a, b] = all.as_slice() else { return false };
+    let frame = |h: HWND| {
+        let mut r = RECT::default();
+        if unsafe { DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, (&raw mut r).cast(), size_of::<RECT>() as u32) }.is_err() {
+            r = bounds(h);
+        }
+        r
+    };
+    let (mut a, mut b) = (frame(*a), frame(*b));
+    if a.left > b.left {
+        std::mem::swap(&mut a, &mut b);
+    }
+    side_by_side([a.left, a.top, a.right, a.bottom], [b.left, b.top, b.right, b.bottom], m.work)
+}
+fn side_by_side(a: [i32; 4], b: [i32; 4], (l, t, r, bottom): (i32, i32, i32, i32)) -> bool {
+    let (w, h) = ((r - l) as f32, (bottom - t) as f32);
+    let side = |x: [i32; 4]| (x[1] - t).abs() <= 16 && (x[3] - x[1]) as f32 >= h * 0.45 && (0.18..=0.82).contains(&((x[2] - x[0]) as f32 / w));
+    side(a) && side(b) && (a[0] - l).abs() <= 16 && (b[2] - r).abs() <= 16 && (a[2] - b[0]).abs() <= 24
+}
+
+/// Mendengar Caps Lock dari semua aplikasi. Windows mengirim setiap ketukan, tetapi hanya Caps Lock yang diperiksa.
+pub fn hear_caps(hwnd: HWND, on: bool) {
+    let device = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: if on { RIDEV_INPUTSINK } else { RIDEV_REMOVE }, hwndTarget: if on { hwnd } else { HWND::default() } };
+    let _ = unsafe { RegisterRawInputDevices(&[device], size_of::<RAWINPUTDEVICE>() as u32) };
+}
+fn is_caps(l: LPARAM) -> bool {
+    let (mut raw, mut size) = (RAWINPUT::default(), size_of::<RAWINPUT>() as u32);
+    unsafe {
+        let n = GetRawInputData(HRAWINPUT(l.0 as *mut _), RID_INPUT, Some((&raw mut raw).cast()), &mut size, size_of::<RAWINPUTHEADER>() as u32);
+        n != u32::MAX && raw.header.dwType == RIM_TYPEKEYBOARD.0 && raw.data.keyboard.VKey == VK_CAPITAL.0 && raw.data.keyboard.Flags & 1 != 0
+    }
+}
+pub fn caps_on() -> bool {
+    unsafe { GetKeyState(VK_CAPITAL.0 as i32) & 1 != 0 }
 }
 
 extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -208,6 +372,13 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
         WM_NEWS => push(Input::News),
         WM_TRAY => push(Input::Tray(l.0 as u32)),
         WM_SHOW => push(Input::Show),
+        WM_INPUT => {
+            if is_caps(l) {
+                push(Input::Caps);
+            }
+            return unsafe { DefWindowProcW(hwnd, msg, w, l) };
+        }
+        WM_SETTINGCHANGE => push(Input::Look),
         WM_CLOSE | WM_ENDSESSION => push(Input::Quit),
         // Explorer dimulai ulang: ikon di dekat jam harus dipasang lagi.
         _ if msg == TASKBAR.load(Ordering::Relaxed) => push(Input::Display),
@@ -215,4 +386,18 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
         _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },
     }
     LRESULT(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::side_by_side;
+
+    #[test]
+    fn dua_jendela_berbagi_layar() {
+        let work = (0, 0, 1920, 1032);
+        assert!(side_by_side([0, 0, 960, 1032], [960, 0, 1920, 1032], work));
+        assert!(side_by_side([0, 0, 1280, 1032], [1287, 0, 1920, 1032], work));
+        assert!(!side_by_side([0, 0, 1920, 1032], [960, 0, 1920, 1032], work), "satu jendela maksimal");
+        assert!(!side_by_side([100, 200, 900, 800], [960, 0, 1920, 1032], work), "jendela biasa");
+    }
 }

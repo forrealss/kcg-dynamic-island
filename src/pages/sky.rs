@@ -7,44 +7,68 @@ use crate::{
     geom::{Rect, rect},
     gfx::Txt,
     pages::{CITY, system::sky_icon},
+    settings::{PrayerStyle, WorshipMode},
     theme::{Color, WHITE, rgb, rgba},
     ui::Ui,
 };
 
 pub fn prayer(a: &App, ui: &mut Ui, r: Rect) {
     let (now, off) = (unix_ms() / 1000, a.place_offset());
-    let Some(p) = &a.set.place else {
+    let custom = a.set.worship == WorshipMode::Custom;
+    if custom && a.set.custom_times.is_empty() {
+        let y = ui.empty(r, "Jadwal ibadah masih kosong", "Isi waktunya di Pengaturan, bagian Ibadah.", 46.0);
+        return ui.primary_button(rect(r.cx() - 75.0, y + 14.0, 150.0, 32.0), "Buka Pengaturan", Act::Settings);
+    }
+    if !custom && a.set.place.is_none() {
         let y = ui.empty(r, "Pilih kota untuk jadwal salat", "Waktunya dihitung di komputer ini, tanpa internet.", 46.0);
         return ui.primary_button(rect(r.cx() - 55.0, y + 14.0, 110.0, 32.0), "Pilih kota", Act::PickCity(true));
     };
-    let Some(x) = prayer::around(p, now, off) else {
+    let Some(x) = a.worship() else {
         ui.empty(r, "Jadwal tidak tersedia di lintang ini", "Matahari tidak terbit atau tidak terbenam di sana hari ini.", 0.0);
         return;
     };
     let mut r = rect(r.x + 24.0, r.y + 4.0, r.w - 48.0, r.h - 18.0);
     let sky = r.cut_top(112.0);
     let hour = |t: i64| (t + off).rem_euclid(DAY) as f32 / 3600.0;
-    dome(ui, sky, hour(now), hour(x.times[2]), hour(x.times[5]), &x.times.iter().enumerate().filter(|(i, _)| prayer::ALERTS[*i]).map(|(i, t)| (hour(*t), i == x.next)).collect::<Vec<_>>());
-    ui.text(&format!("{}  {}", prayer::NAMES[x.next], hm(x.times[x.next] + off)), rect(sky.x + 18.0, sky.y + 12.0, 300.0, 26.0), Txt::new(19.0, WHITE).bold());
-    ui.text(&format!("{} lagi", left(x.times[x.next] - now)), rect(sky.x + 18.0, sky.y + 38.0, 300.0, 18.0), Txt::new(13.0, WHITE));
+    let next = &x.times[x.next];
+    let (title, rest) = (format!("{}  {}", next.name, hm(next.at + off)), next.at - now);
+    if a.set.prayer_style == PrayerStyle::Ring {
+        let ring = rect(sky.x + 10.0, sky.y + 3.0, 106.0, 106.0);
+        ui.g.ring(ring, (now - x.before) as f32 / (next.at - x.before).max(1) as f32, ui.th.accent, ui.th.track);
+        let text = if rest >= 3600 { format!("{}:{:02}", rest / 3600, rest / 60 % 60) } else { format!("{:02}:{:02}", rest / 60, rest % 60) };
+        ui.text(&text, ring, ui.strong(20.0).center());
+        ui.text(&title, rect(ring.right() + 24.0, sky.cy() - 24.0, 400.0, 30.0), ui.strong(22.0));
+        ui.text(&format!("{} lagi", left(rest)), rect(ring.right() + 24.0, sky.cy() + 8.0, 400.0, 18.0), ui.dim(13.0));
+    } else {
+        let at = |name: &str, other: f32| x.times.iter().find(|t| !custom && t.name == name).map_or(other, |t| hour(t.at));
+        dome(ui, sky, hour(now), at("Terbit", 6.0), at("Magrib", 18.0), &x.times.iter().enumerate().filter(|(_, t)| t.alerts).map(|(i, t)| (hour(t.at), i == x.next)).collect::<Vec<_>>());
+        ui.text(&title, rect(sky.x + 18.0, sky.y + 12.0, 300.0, 26.0), Txt::new(19.0, WHITE).bold());
+        ui.text(&format!("{} lagi", left(rest)), rect(sky.x + 18.0, sky.y + 38.0, 300.0, 18.0), Txt::new(13.0, WHITE));
+    }
 
     let foot = r.cut_bottom(28.0);
     r.cut_top(10.0);
     r.cut_bottom(6.0);
-    let wide = r.w / 7.0;
+    let wide = r.w / x.times.len() as f32;
     for (i, t) in x.times.iter().enumerate() {
         let c = rect(r.x + i as f32 * wide, r.y, wide, r.h);
         if i == x.next {
             ui.g.fill(c, 12.0, ui.th.soft);
         }
-        ui.text(prayer::NAMES[i], rect(c.x, c.cy() - 20.0, wide, 18.0), ui.dim(12.5).center());
-        let quiet = *t <= now || !prayer::ALERTS[i];
-        ui.text(&hm(t + off), rect(c.x, c.cy() - 1.0, wide, 22.0), Txt { color: if quiet { ui.th.dim } else { ui.th.fg }, ..ui.strong(16.0) }.center());
+        ui.text(&t.name, rect(c.x, c.cy() - 20.0, wide, 18.0), ui.dim(12.5).center());
+        let quiet = t.at <= now || !t.alerts;
+        ui.text(&hm(t.at + off), rect(c.x, c.cy() - 1.0, wide, 22.0), Txt { color: if quiet { ui.th.dim } else { ui.th.fg }, ..ui.strong(16.0) }.center());
     }
-    let day = day_of(x.times[3] + off);
-    let text = format!("{}{}  ·  Kemenag RI  ·  {}", if x.tomorrow { "Besok  ·  " } else { "" }, p.name, prayer::hijri(day, a.set.hijri_correction));
+    let day = day_of(x.times[0].at + off);
+    let soon = if x.tomorrow { "Besok  ·  " } else { "" };
+    let text = match &a.set.place {
+        Some(p) if !custom => format!("{soon}{}  ·  {}  ·  {}", p.name, prayer::method_name(a.set.prayer_method), prayer::hijri(day, a.set.hijri_correction as i64)),
+        _ => format!("{soon}Jadwal kustom"),
+    };
     ui.text(&text, rect(foot.x + 10.0, foot.y, foot.w - 110.0, foot.h), ui.dim(12.5));
-    ui.icon_text(rect(foot.right() - 92.0, foot.y, 92.0, 28.0), "Ganti kota", Act::PickCity(true));
+    if !custom {
+        ui.icon_text(rect(foot.right() - 92.0, foot.y, 92.0, 28.0), "Ganti kota", Act::PickCity(true));
+    }
 }
 
 /// Langit menurut jam, dengan lintasan matahari dan titik tiap waktu salat.
@@ -79,7 +103,7 @@ fn dome(ui: &Ui, r: Rect, now: f32, rise: f32, set: f32, marks: &[(f32, bool)]) 
 
 pub fn weather(a: &App, ui: &mut Ui, r: Rect) {
     let Some(w) = &a.weather else {
-        let (title, note, label, act) = if a.set.place.is_none() {
+        let (title, note, label, act) = if a.weather_city().is_none() {
             ("Cuaca di mana?", "Pilih kota, lalu prakiraannya muncul di sini.", "Pilih kota", Act::PickCity(true))
         } else if a.weather_busy {
             ui.empty(r, "Mengambil cuaca", "Sebentar.", 0.0);
@@ -90,6 +114,7 @@ pub fn weather(a: &App, ui: &mut Ui, r: Rect) {
         let y = ui.empty(r, title, note, 46.0);
         return ui.primary_button(rect(r.cx() - 55.0, y + 14.0, 110.0, 32.0), label, act);
     };
+    let degrees = |t: f64| degrees(t, a.set.fahrenheit);
     let now = unix_ms() / 1000;
     let there = now + w.offset;
     let mut r = rect(r.x + 24.0, r.y + 4.0, r.w - 48.0, r.h - 18.0);
@@ -120,7 +145,7 @@ pub fn weather(a: &App, ui: &mut Ui, r: Rect) {
         small(ui, rect(c.x, c.cy() - 45.0, c.w, 90.0), &name, sky_icon(d.sky, true), &format!("{}  {}", degrees(d.most), degrees(d.least)), d.rain);
     }
     let at = hm(w.at + offset());
-    let name = a.set.place.as_ref().map_or("", |p| &p.name);
+    let name = a.weather_city().map_or("", |p| &p.name);
     let text = if now - w.at > 7200 { format!("{name}  ·  data pukul {at}, belum bisa diperbarui") } else { format!("{name}  ·  Open-Meteo, pukul {at}") };
     ui.text(&text, rect(foot.x + 12.0, foot.y, foot.w - 110.0, foot.h), ui.dim(12.5));
     ui.icon_text(rect(foot.right() - 92.0, foot.y, 92.0, 28.0), "Ganti kota", Act::PickCity(true));

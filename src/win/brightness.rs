@@ -16,8 +16,13 @@ pub fn start(link: Link) -> Sender<Option<u8>> {
     let (to, from) = channel::<Option<u8>>();
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let Ok(wmi) = connect() else { return link.send(News::Brightness(None)) };
-        link.send(News::Brightness(read(&wmi).ok()));
+        let Ok(wmi) = connect() else { return link.send(News::Brightness(None, false)) };
+        let now = read(&wmi).ok();
+        link.send(News::Brightness(now, false));
+        if now.is_some() {
+            let link = link.clone();
+            std::thread::spawn(move || watch(link));
+        }
         while let Ok(mut ask) = from.recv() {
             while let Ok(next) = from.try_recv() {
                 ask = next.or(ask);
@@ -26,11 +31,33 @@ pub fn start(link: Link) -> Sender<Option<u8>> {
                 Some(percent) => {
                     let _ = write(&wmi, percent);
                 }
-                None => link.send(News::Brightness(read(&wmi).ok())),
+                None => link.send(News::Brightness(read(&wmi).ok(), false)),
             }
         }
     });
     to
+}
+
+/// Kabar saat kecerahannya berubah, misalnya lewat tombol di keyboard.
+fn watch(link: Link) {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let Ok(wmi) = connect() else { return };
+        let Ok(events) = wmi.ExecNotificationQuery(&BSTR::from("WQL"), &BSTR::from("SELECT Brightness FROM WmiMonitorBrightnessEvent"), WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, None) else { return };
+        loop {
+            let (mut row, mut n) = ([None], 0);
+            if events.Next(WBEM_INFINITE, &mut row, &mut n).is_err() {
+                return;
+            }
+            let mut v = VARIANT::default();
+            if let Some(row) = &row[0]
+                && row.Get(w!("Brightness"), 0, &mut v, None, None).is_ok()
+                && let Ok(b) = u32::try_from(&v)
+            {
+                link.send(News::Brightness(Some(b.min(100) as u8), true));
+            }
+        }
+    }
 }
 
 unsafe fn connect() -> Result<IWbemServices> {

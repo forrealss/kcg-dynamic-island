@@ -1,3 +1,5 @@
+use crate::settings::{NotchTheme, Settings, SurfaceFill};
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Color {
     pub r: f32,
@@ -37,13 +39,21 @@ pub const DEEP_RED: Color = rgb(0xC4271D);
 pub const BLUE: Color = rgb(0x0A84FF);
 pub const WHITE: Color = rgb(0xFFFFFF);
 pub const BLACK: Color = rgb(0);
-/// Pilihan aksen, sama dengan versi aslinya.
-pub const ACCENTS: [u32; 5] = [0x34C759, 0x0A84FF, 0xFF9F0A, 0xFF6482, 0xBF5AF2];
+pub const ORANGE: Color = rgb(0xFF9F0A);
+
+/// "#16213A" menjadi warna.
+pub fn hex(s: &str) -> Color {
+    rgb(u32::from_str_radix(s.trim_start_matches('#'), 16).unwrap_or(0))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
     pub light: bool,
     pub surface: Color,
+    /// Warna di tepi bawah; sama dengan surface bila tanpa gradasi.
+    pub bottom: Color,
+    /// Latar panel yang dibuka di atas notch.
+    pub panel: Color,
     pub fg: Color,
     pub dim: Color,
     pub faint: Color,
@@ -57,11 +67,12 @@ pub struct Theme {
 }
 
 impl Theme {
-    pub fn new(light: bool, accent: u32) -> Theme {
-        let accent = rgb(accent);
+    fn plain(light: bool, accent: Color) -> Theme {
         let base = Theme {
             light,
             surface: BLACK,
+            bottom: BLACK,
+            panel: rgb(0x1A1A1D),
             fg: rgb(0xF5F5F7),
             dim: rgb(0xB4B4BC),
             faint: rgb(0x8E8E96),
@@ -79,6 +90,8 @@ impl Theme {
         let surface = rgb(0xF7F7F9);
         Theme {
             surface,
+            bottom: surface,
+            panel: surface,
             fg: rgb(0x1C1C1E),
             dim: rgb(0x5C5C63),
             faint: rgb(0x6E6E76),
@@ -89,6 +102,49 @@ impl Theme {
             accent_text: readable(accent, surface, true),
             ..base
         }
+    }
+
+    /// Warna latar dan warna teks yang tetap terbaca di atasnya, apa pun pilihan pengguna.
+    /// `light` adalah tema aplikasi di Windows.
+    pub fn of(s: &Settings, light: bool) -> Theme {
+        let (own, accent) = (s.theme == NotchTheme::Custom, hex(&s.accent));
+        let (mut top, second) = (hex(&s.surface_color), hex(&s.surface_color2));
+        let light = match s.theme {
+            NotchTheme::Windows => light,
+            NotchTheme::Dark => false,
+            NotchTheme::Light => true,
+            NotchTheme::Custom if s.surface_fill == SurfaceFill::Full => (top.luminance() + second.luminance()) / 2.0 > 0.3,
+            NotchTheme::Custom => top.luminance() > 0.3,
+        };
+        let plain = Theme::plain(light, accent);
+        if !own {
+            top = plain.surface;
+        }
+        let bottom = match s.surface_fill {
+            SurfaceFill::Soft => top.mix(accent, if light { 0.2 } else { 0.22 }),
+            SurfaceFill::Full => second,
+            SurfaceFill::Plain => top,
+        };
+        if !own && s.surface_fill == SurfaceFill::Plain {
+            return plain;
+        }
+        let (top, bottom) = (fit(top, plain.fg, light, 8.5), fit(bottom, plain.fg, light, 8.5));
+        // Bagian yang paling dekat dengan warna teks menentukan keterbacaan; tengah gradasi bisa lebih gelap daripada kedua ujungnya.
+        let hard = (0..5).map(|i| top.mix(bottom, i as f32 / 4.0)).min_by(|a, b| a.contrast(plain.fg).total_cmp(&b.contrast(plain.fg))).unwrap_or(top);
+        Theme {
+            surface: top,
+            bottom,
+            panel: if light { top.mix(WHITE, 0.35) } else { top.mix(WHITE, 0.07) },
+            dim: faded(plain.fg, hard, 6.0),
+            faint: faded(plain.fg, hard, 4.6),
+            accent_text: readable(accent, hard, light),
+            ..plain
+        }
+    }
+
+    /// Kepekatan warna di atas kaca, dinaikkan seperlunya supaya teks redup pun tetap terbaca.
+    pub fn tint_over(&self, glass: Color, wanted: f32) -> f32 {
+        (0..20).map(|i| (wanted + i as f32 * 0.05).min(1.0)).find(|t| [self.surface, self.bottom].iter().all(|s| self.dim.contrast(glass.mix(*s, *t)) >= 5.0)).unwrap_or(1.0)
     }
 
     /// Warna sampul lagu yang sudah digelapkan atau diterangkan supaya teks di atasnya tetap terbaca.
@@ -123,15 +179,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn teks_terbaca_di_semua_tema_dan_warna_sampul() {
-        for light in [false, true] {
-            for accent in ACCENTS {
-                let t = Theme::new(light, accent);
-                assert!(t.dim.contrast(t.surface) >= 4.5 && t.faint.contrast(t.surface) >= 4.5 && t.accent_text.contrast(t.surface) >= 4.4);
-                for cover in [0xFFFFFF, 0, 0xE0C020, 0x2040D0, 0x808080] {
-                    let (glow, tint) = (t.glow(rgb(cover)), t.tinted(rgb(cover)));
-                    assert!(tint.fg.contrast(glow) >= 6.4, "{cover:06X}");
-                    assert!(tint.dim.contrast(glow) >= 4.4, "{cover:06X}");
+    fn kaca_dipekatkan_di_wallpaper_terang() {
+        let t = Theme::of(&Settings::default(), false);
+        assert_eq!(t.tint_over(rgb(0x101018), 0.45), 0.45, "wallpaper gelap tidak mengubah pilihan pengguna");
+        let bright = t.tint_over(WHITE, 0.45);
+        assert!(bright > 0.5 && t.dim.contrast(WHITE.mix(t.surface, bright)) >= 5.0);
+    }
+
+    #[test]
+    fn teks_terbaca_di_semua_tema_warna_dan_sampul() {
+        for theme in [NotchTheme::Dark, NotchTheme::Light, NotchTheme::Custom] {
+            for fill in SurfaceFill::ALL {
+                for (accent, _) in crate::settings::ACCENTS {
+                    for surface in ["#16213A", "#F3E9D8", "#808080", "#FFFFFF"] {
+                        let t = Theme::of(&Settings { theme, surface_fill: *fill, accent: accent.into(), surface_color: surface.into(), ..Default::default() }, false);
+                        for c in [t.surface, t.surface.mix(t.bottom, 0.5), t.bottom] {
+                            assert!(t.fg.contrast(c) >= 8.0 && t.dim.contrast(c) >= 4.5 && t.faint.contrast(c) >= 4.4 && t.accent_text.contrast(c) >= 4.3, "{theme:?} {fill:?} {accent} {surface}");
+                        }
+                        for cover in [0xFFFFFF, 0, 0xE0C020, 0x2040D0] {
+                            let (glow, tint) = (t.glow(rgb(cover)), t.tinted(rgb(cover)));
+                            assert!(tint.fg.contrast(glow) >= 6.4 && tint.dim.contrast(glow) >= 4.4, "{cover:06X}");
+                        }
+                    }
                 }
             }
         }

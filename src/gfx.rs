@@ -44,7 +44,7 @@ pub struct Txt {
 }
 
 impl Txt {
-    pub fn new(size: f32, color: Color) -> Txt {
+    pub const fn new(size: f32, color: Color) -> Txt {
         Txt { size, weight: 400, color, align: Align::Left, wrap: false, icon: false, top: false }
     }
     pub fn bold(self) -> Txt {
@@ -73,6 +73,19 @@ pub struct Picture {
     pub h: u32,
     pub pixels: Vec<u8>,
     pub id: u64,
+}
+
+/// Tampilan latar notch.
+pub struct Skin<'a> {
+    pub floating: bool,
+    /// Tinggi saat tertutup, yang menentukan lengkung gaya melayang.
+    pub closed: f32,
+    pub top: Color,
+    pub bottom: Color,
+    pub glow: Option<Color>,
+    pub grain: i32,
+    /// Wallpaper yang diburamkan dan letaknya terhadap notch.
+    pub glass: Option<(&'a Picture, Rect)>,
 }
 
 /// Bitmap di memori yang dikirim ke layar.
@@ -133,7 +146,7 @@ pub struct Gfx {
     text_font: HSTRING,
     icon_font: HSTRING,
     formats: RefCell<HashMap<(bool, u16, u32), Format>>,
-    picture: RefCell<Option<(u64, ID2D1Bitmap)>>,
+    pictures: RefCell<Vec<(u64, ID2D1Bitmap)>>,
     /// Kepekatan untuk semua yang dilukis berikutnya.
     pub alpha: Cell<f32>,
 }
@@ -176,7 +189,7 @@ impl Gfx {
                 round,
                 tabular,
                 formats: Default::default(),
-                picture: Default::default(),
+                pictures: Default::default(),
                 alpha: Cell::new(1.0),
             })
         }
@@ -297,64 +310,171 @@ impl Gfx {
         }
     }
 
-    /// Bentuk notch yang menempel ke tepi atas lewat lengkung cekung, dengan sudut bawah membulat.
-    /// Warnanya bergradasi dari atas ke bawah bila `glow` diisi.
-    pub fn notch(&self, r: Rect, progress: f32, surface: Color, glow: Option<Color>) {
+    /// Latar notch: kaca, warna, warna sampul, lalu butiran, semuanya dalam bentuk yang sama.
+    pub fn notch(&self, r: Rect, progress: f32, skin: &Skin) {
         let lerp = |a: f32, b: f32| a + (b - a) * progress;
-        let (shoulder, c) = (lerp(7.0, 14.0).min(r.h / 2.0), lerp(13.0, 28.0).min(r.h / 2.0));
-        let corner = |x: f32, y: f32| D2D1_ARC_SEGMENT {
-            point: v(x, y),
-            size: D2D_SIZE_F { width: c, height: c },
-            rotationAngle: 0.0,
-            sweepDirection: D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
-            arcSize: D2D1_ARC_SIZE_SMALL,
-        };
-        let _ = self.path(
-            |p| unsafe {
+        let build = |p: &ID2D1GeometrySink| unsafe {
+            let corner = |x: f32, y: f32, c: f32, sweep| D2D1_ARC_SEGMENT { point: v(x, y), size: D2D_SIZE_F { width: c, height: c }, rotationAngle: 0.0, sweepDirection: sweep, arcSize: D2D1_ARC_SIZE_SMALL };
+            if skin.floating {
+                let c = lerp(skin.closed / 2.0, 30.0).clamp(0.0, (r.h / 2.0).min(r.w / 2.0));
+                let turn = D2D1_SWEEP_DIRECTION_CLOCKWISE;
+                p.BeginFigure(v(r.x + c, r.y), D2D1_FIGURE_BEGIN_FILLED);
+                p.AddLine(v(r.right() - c, r.y));
+                p.AddArc(&corner(r.right(), r.y + c, c, turn));
+                p.AddLine(v(r.right(), r.bottom() - c));
+                p.AddArc(&corner(r.right() - c, r.bottom(), c, turn));
+                p.AddLine(v(r.x + c, r.bottom()));
+                p.AddArc(&corner(r.x, r.bottom() - c, c, turn));
+                p.AddLine(v(r.x, r.y + c));
+                p.AddArc(&corner(r.x + c, r.y, c, turn));
+            } else {
+                // Tepi atas menempel ke layar lewat lengkung cekung, sudut bawah membulat.
+                let (shoulder, c) = (lerp(7.0, 14.0).min(r.h / 2.0), lerp(13.0, 28.0).min(r.h / 2.0));
+                let turn = D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE;
                 p.BeginFigure(v(r.x - shoulder, 0.0), D2D1_FIGURE_BEGIN_FILLED);
                 p.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT { point1: v(r.x, 0.0), point2: v(r.x, shoulder) });
                 p.AddLine(v(r.x, r.h - c));
-                p.AddArc(&corner(r.x + c, r.h));
+                p.AddArc(&corner(r.x + c, r.h, c, turn));
                 p.AddLine(v(r.right() - c, r.h));
-                p.AddArc(&corner(r.right(), r.h - c));
+                p.AddArc(&corner(r.right(), r.h - c, c, turn));
                 p.AddLine(v(r.right(), shoulder));
                 p.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT { point1: v(r.right(), 0.0), point2: v(r.right() + shoulder, 0.0) });
-                p.EndFigure(D2D1_FIGURE_END_CLOSED);
-            },
-            |path| unsafe {
-                self.target.FillGeometry(path, self.ink(surface), None);
-                if let Some(glow) = glow {
-                    let at = |position: f32, share: f32| D2D1_GRADIENT_STOP { position, color: D2D1_COLOR_F { r: glow.r, g: glow.g, b: glow.b, a: glow.a * share } };
-                    let Ok(stops) = self.target.CreateGradientStopCollection(&[at(0.0, 0.3), at(1.0, 1.0)], D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
-                    let line = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: v(r.x + r.w * 0.3, 0.0), endPoint: v(r.x + r.w * 0.7, r.h) };
-                    if let Ok(brush) = self.target.CreateLinearGradientBrush(&line, None, &stops) {
-                        self.target.FillGeometry(path, &brush, None);
-                    }
-                }
-            },
-        );
+            }
+            p.EndFigure(D2D1_FIGURE_END_CLOSED);
+        };
+        let _ = self.path(build, |path| unsafe {
+            if let Some((pic, at)) = skin.glass
+                && let Some(brush) = self.bitmap_brush(pic, at)
+            {
+                self.target.FillGeometry(path, &brush, None);
+            }
+            if skin.top == skin.bottom {
+                self.target.FillGeometry(path, self.ink(skin.top), None);
+            } else if let Some(b) = self.gradient(skin.top, skin.bottom, (r.x + r.w * 0.35, r.y), (r.x + r.w * 0.65, r.bottom())) {
+                self.target.FillGeometry(path, &b, None);
+            }
+            if let Some(glow) = skin.glow
+                && let Some(b) = self.gradient(glow.fade(0.3), glow, (r.x + r.w * 0.3, r.y), (r.x + r.w * 0.7, r.bottom()))
+            {
+                self.target.FillGeometry(path, &b, None);
+            }
+            if skin.grain > 0
+                && let Some(b) = self.grain(skin.grain)
+            {
+                self.target.FillGeometry(path, &b, None);
+            }
+            if skin.glass.is_some()
+                && let Some(b) = self.gradient(crate::theme::rgba(0xFFFFFF, 38), crate::theme::rgba(0xFFFFFF, 12), (r.x + r.w * 0.2, r.y), (r.x + r.w * 0.8, r.bottom()))
+            {
+                self.target.FillGeometry(path, &b, None);
+            }
+        });
     }
 
-    /// Gambar bersudut bulat yang memenuhi kotaknya. Hanya satu yang disimpan, yaitu sampul lagu sekarang.
-    pub fn picture(&self, pic: &Picture, r: Rect, radius: f32) {
-        let mut kept = self.picture.borrow_mut();
-        if kept.as_ref().is_none_or(|k| k.0 != pic.id) {
-            let props = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
-            let size = D2D_SIZE_U { width: pic.w, height: pic.h };
-            *kept = unsafe { self.target.CreateBitmap(size, Some(pic.pixels.as_ptr().cast()), pic.w * 4, &props) }.ok().map(|b| (pic.id, b));
+    fn gradient(&self, a: Color, b: Color, from: (f32, f32), to: (f32, f32)) -> Option<ID2D1LinearGradientBrush> {
+        let at = |position: f32, c: Color| D2D1_GRADIENT_STOP { position, color: D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a * self.alpha.get() } };
+        unsafe {
+            let stops = self.target.CreateGradientStopCollection(&[at(0.0, a), at(1.0, b)], D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
+            self.target.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: v(from.0, from.1), endPoint: v(to.0, to.1) }, None, &stops).ok()
         }
-        let Some((_, bitmap)) = kept.as_ref() else { return };
+    }
+
+    /// Cahaya bulat yang memudar ke tepinya.
+    pub fn halo(&self, x: f32, y: f32, rx: f32, ry: f32, c: Color) {
+        let at = |position: f32, share: f32| D2D1_GRADIENT_STOP { position, color: D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a * share * self.alpha.get() } };
+        unsafe {
+            let Ok(stops) = self.target.CreateGradientStopCollection(&[at(0.0, 1.0), at(0.45, 0.56), at(1.0, 0.0)], D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+            let round = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: v(x, y), gradientOriginOffset: v(0.0, 0.0), radiusX: rx, radiusY: ry };
+            if let Ok(brush) = self.target.CreateRadialGradientBrush(&round, None, &stops) {
+                self.target.FillEllipse(&D2D1_ELLIPSE { point: v(x, y), radiusX: rx, radiusY: ry }, &brush);
+            }
+        }
+    }
+    pub fn oval(&self, x: f32, y: f32, rx: f32, ry: f32, c: Color) {
+        unsafe { self.target.FillEllipse(&D2D1_ELLIPSE { point: v(x, y), radiusX: rx, radiusY: ry }, self.ink(c)) }
+    }
+
+    /// Logo HanzDeck: huruf H dari tujuh ubin, selebar `w`.
+    pub fn logo(&self, x: f32, y: f32, w: f32, c: Color) {
+        let k = w / 20.0;
+        for (column, row) in [(0, 0), (0, 1), (0, 2), (1, 1), (2, 0), (2, 1), (2, 2)] {
+            self.fill(crate::geom::rect(x + column as f32 * 7.0 * k, y + row as f32 * 7.0 * k, 6.0 * k, 6.0 * k), 1.5 * k, c);
+        }
+    }
+
+    /// Butiran halus; bintik terang dan gelapnya sama banyak, jadi warna latarnya tidak bergeser.
+    fn grain(&self, percent: i32) -> Option<ID2D1BitmapBrush> {
+        const SIDE: u32 = 160;
+        let id = u64::MAX - percent as u64;
+        if !self.pictures.borrow().iter().any(|p| p.0 == id) {
+            let mut seed = 0x9E37_79B9u32;
+            let mut random = || {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                seed as f32 / u32::MAX as f32
+            };
+            let pixels: Vec<u8> = (0..SIDE * SIDE)
+                .flat_map(|_| {
+                    let a = (random() * random() * 1.3 * percent as f32).min(255.0) as u8;
+                    let shade = if random() < 0.5 { a } else { 0 };
+                    [shade, shade, shade, a]
+                })
+                .collect();
+            self.keep(&Picture { w: SIDE, h: SIDE, pixels, id });
+        }
+        let all = self.pictures.borrow();
+        let bitmap = &all.iter().find(|p| p.0 == id)?.1;
+        unsafe {
+            let brush = self.target.CreateBitmapBrush(bitmap, None, None).ok()?;
+            brush.SetExtendModeX(D2D1_EXTEND_MODE_WRAP);
+            brush.SetExtendModeY(D2D1_EXTEND_MODE_WRAP);
+            brush.SetTransform(&Matrix3x2 { m11: 0.8, m12: 0.0, m21: 0.0, m22: 0.8, m31: 0.0, m32: 0.0 });
+            brush.SetOpacity(self.alpha.get());
+            Some(brush)
+        }
+    }
+
+    /// Menyimpan gambar di sasaran; hanya beberapa yang terakhir dipakai yang dipertahankan.
+    fn keep(&self, pic: &Picture) {
+        let mut all = self.pictures.borrow_mut();
+        if let Some(i) = all.iter().position(|p| p.0 == pic.id) {
+            let p = all.remove(i);
+            all.push(p);
+            return;
+        }
+        let props = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
+        if let Ok(b) = unsafe { self.target.CreateBitmap(D2D_SIZE_U { width: pic.w, height: pic.h }, Some(pic.pixels.as_ptr().cast()), pic.w * 4, &props) } {
+            if all.len() >= 4 {
+                all.remove(0);
+            }
+            all.push((pic.id, b));
+        }
+    }
+
+    /// Kuas dari gambar yang memenuhi kotak `r`, dipotong di tengah bila perbandingannya berbeda.
+    fn bitmap_brush(&self, pic: &Picture, r: Rect) -> Option<ID2D1BitmapBrush> {
+        self.keep(pic);
+        let all = self.pictures.borrow();
+        let bitmap = &all.iter().find(|p| p.0 == pic.id)?.1;
         let k = (r.w / pic.w as f32).max(r.h / pic.h as f32);
         unsafe {
-            let Ok(brush) = self.target.CreateBitmapBrush(bitmap, None, None) else { return };
+            let brush = self.target.CreateBitmapBrush(bitmap, None, None).ok()?;
             brush.SetInterpolationMode(D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             brush.SetTransform(&Matrix3x2 { m11: k, m12: 0.0, m21: 0.0, m22: k, m31: r.cx() - pic.w as f32 * k / 2.0, m32: r.cy() - pic.h as f32 * k / 2.0 });
             brush.SetOpacity(self.alpha.get());
-            self.target.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: area(r), radiusX: radius, radiusY: radius }, &brush);
+            Some(brush)
         }
     }
-    pub fn forget_picture(&self) {
-        *self.picture.borrow_mut() = None;
+
+    /// Gambar bersudut bulat yang memenuhi kotaknya.
+    pub fn picture(&self, pic: &Picture, r: Rect, radius: f32) {
+        if let Some(brush) = self.bitmap_brush(pic, r) {
+            unsafe { self.target.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: area(r), radiusX: radius, radiusY: radius }, &brush) };
+        }
+    }
+    pub fn forget_pictures(&self) {
+        self.pictures.borrow_mut().clear();
     }
 
     fn format(&self, t: &Txt) -> Result<Format> {

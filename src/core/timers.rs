@@ -83,9 +83,11 @@ pub struct Plan {
     pub focus: i64,
     pub short: i64,
     pub long: i64,
+    /// Banyaknya sesi fokus sebelum jeda panjang.
+    pub every: u32,
+    /// Fase berikutnya langsung berjalan.
+    pub auto: bool,
 }
-/// Banyaknya sesi fokus sebelum jeda panjang.
-pub const ROUND: u32 = 4;
 
 impl Plan {
     fn length(&self, p: Phase) -> i64 {
@@ -116,12 +118,14 @@ impl Pomodoro {
         *self = Pomodoro::default();
         self.prepare(plan);
     }
-    /// Fase yang baru saja selesai; fase berikutnya langsung berjalan.
+    /// Fase yang baru saja selesai.
     pub fn tick(&mut self, plan: &Plan, now: i64) -> Option<Phase> {
         self.clock.tick(now).then(|| {
             let over = self.phase;
             self.advance(plan);
-            self.clock.start(now);
+            if plan.auto {
+                self.clock.start(now);
+            }
             over
         })
     }
@@ -136,7 +140,7 @@ impl Pomodoro {
     fn advance(&mut self, plan: &Plan) {
         if self.phase == Phase::Focus {
             self.done += 1;
-            self.phase = if self.done.is_multiple_of(ROUND) { Phase::Long } else { Phase::Short };
+            self.phase = if self.done.is_multiple_of(plan.every) { Phase::Long } else { Phase::Short };
         } else {
             if self.phase == Phase::Long {
                 self.done = 0;
@@ -145,8 +149,8 @@ impl Pomodoro {
         }
         self.clock.length = plan.length(self.phase);
     }
-    pub fn done_shown(&self) -> u32 {
-        if self.phase == Phase::Long { ROUND } else { self.done % ROUND }
+    pub fn done_shown(&self, every: u32) -> u32 {
+        if self.phase == Phase::Long { every } else { self.done % every }
     }
 }
 
@@ -219,7 +223,7 @@ pub fn precise(ms: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const PLAN: Plan = Plan { focus: 25, short: 5, long: 15 };
+    const PLAN: Plan = Plan { focus: 25, short: 5, long: 15, every: 4, auto: true };
 
     #[test]
     fn hitung_mundur_dijeda_dan_dilanjutkan() {

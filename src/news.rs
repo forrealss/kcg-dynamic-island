@@ -8,8 +8,15 @@ pub enum News {
     /// Sampul lagu beserta warna yang paling terasa darinya.
     Cover(Option<(Picture, Color)>),
     Volume { level: Option<f32>, muted: bool, by_user: bool },
-    Brightness(Option<u8>),
-    Radios { wifi: Option<bool>, bluetooth: Option<bool>, network: String },
+    /// Persen, dan apakah diubah dari luar HanzDeck.
+    Brightness(Option<u8>, bool),
+    Radios { wifi: Option<bool>, bluetooth: Option<bool>, network: String, hotspot: Option<bool> },
+    /// None berarti internetnya terputus.
+    Network(Option<crate::win::radio::Network>),
+    /// Headset baru dipasang atau dilepas.
+    Headset(bool),
+    /// Wallpaper yang sudah diburamkan, beserta kunci setelannya.
+    Glass(String, Option<Picture>),
     Lyrics(String, Found),
     Weather(Place, Option<Report>),
     Places(String, Option<Vec<Place>>),

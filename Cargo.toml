@@ -1,6 +1,6 @@
 [package]
 name = "hanzdeck"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "HanzDeck versi Rust: notch ringan untuk Windows"
 
@@ -16,13 +16,17 @@ features = [
     "Devices_Radios",
     "Foundation_Collections",
     "Media_Control",
+    "Media_Core",
+    "Media_Playback",
     "Networking_Connectivity",
+    "Networking_NetworkOperators",
     "Storage_Streams",
     "Win32_Devices_Properties",
     "Win32_Foundation",
     "Win32_Globalization",
     "Win32_Graphics_Direct2D_Common",
     "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dwm",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Imaging",
@@ -47,6 +51,7 @@ features = [
     "Win32_UI_Controls",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell_Common",
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ]

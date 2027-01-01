@@ -58,6 +58,18 @@ impl Lyrics {
         }
         self.lines.partition_point(|l| l.0 <= at).checked_sub(1)
     }
+    /// Baris yang ditampilkan; untuk lirik tanpa penanda waktu, diperkirakan dari posisi lagunya.
+    pub fn preview(&self, at: i64, length: i64) -> Option<usize> {
+        if self.synced {
+            return self.index(at);
+        }
+        let last = self.lines.len() - 1;
+        let mut i = if length <= 0 { 0 } else { (at as f64 / length as f64 * self.lines.len() as f64) as usize }.min(last);
+        while i < last && self.lines[i].1.is_empty() {
+            i += 1;
+        }
+        Some(i)
+    }
     pub fn next_at(&self, at: i64) -> Option<i64> {
         self.synced.then(|| self.lines.get(self.lines.partition_point(|l| l.0 <= at)).map(|l| l.0)).flatten()
     }

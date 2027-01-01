@@ -2,9 +2,10 @@ use crate::{
     Act, Clockwork,
     app::App,
     clock::{hm, offset, unix_ms},
-    core::timers::{Phase, ROUND, countdown, precise},
+    core::timers::{Phase, countdown, precise},
     geom::{Rect, rect},
     gfx::Txt,
+    settings::PomodoroStyle,
     theme::{BLUE, Color},
     ui::Ui,
 };
@@ -66,21 +67,31 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
             let left = p.clock.remaining(now);
             let c = if p.phase == Phase::Focus { ui.th.accent } else { BLUE };
             let gone = if p.clock.active() { 1.0 - left as f32 / p.clock.length as f32 } else { 0.0 };
-            blocks(ui, rect(body.x, body.cy() - 52.0, 104.0, 104.0), gone, (p.clock.length / 60_000) as usize, c);
-            body.cut_left(126.0);
-            ui.text(&countdown(left), rect(body.x, body.cy() - 50.0, body.w, 52.0), Txt { weight: 600, ..ui.plain(46.0) });
-            ui.text(p.phase.name(), rect(body.x + 2.0, body.cy() + 3.0, body.w, 23.0), ui.strong(17.0));
+            let wheel = a.set.pomodoro_style == PomodoroStyle::Wheel;
+            if wheel {
+                let ring = rect(body.x, body.cy() - 59.0, 118.0, 118.0);
+                ui.g.ring(ring, 1.0 - gone, c, ui.th.track);
+                ui.text(&countdown(left), ring, Txt { weight: 600, ..ui.plain(26.0) }.center());
+                body.cut_left(140.0);
+                ui.text(p.phase.name(), rect(body.x + 2.0, body.cy() - 21.0, body.w, 23.0), ui.strong(17.0));
+            } else {
+                blocks(ui, rect(body.x, body.cy() - 52.0, 104.0, 104.0), gone, (p.clock.length / 60_000) as usize, c);
+                body.cut_left(126.0);
+                ui.text(&countdown(left), rect(body.x, body.cy() - 50.0, body.w, 52.0), Txt { weight: 600, ..ui.plain(46.0) });
+                ui.text(p.phase.name(), rect(body.x + 2.0, body.cy() + 3.0, body.w, 23.0), ui.strong(17.0));
+            }
             let caption = match p.clock.ends {
                 Some(e) => format!("Sampai pukul {}", until(e)),
                 None if p.clock.active() => "Dijeda".into(),
                 None => "Siap dimulai".into(),
             };
-            ui.text(&caption, rect(body.x + 2.0, body.cy() + 28.0, body.w, 18.0), ui.dim(13.0));
-            let done = p.done_shown();
-            for i in 0..ROUND {
+            ui.text(&caption, rect(body.x + 2.0, body.cy() + if wheel { 4.0 } else { 28.0 }, body.w, 18.0), ui.dim(13.0));
+            let every = a.plan().every;
+            let done = p.done_shown(every);
+            for i in 0..every {
                 ui.g.fill(rect(foot.x + 12.0 + i as f32 * 40.0, foot.cy() - 3.0, 34.0, 6.0), 3.0, if i < done { ui.th.accent } else { ui.th.track });
             }
-            ui.text(&format!("{done} dari {ROUND} sesi fokus"), rect(foot.x + 12.0 + ROUND as f32 * 40.0 + 6.0, foot.y, 200.0, foot.h), ui.dim(13.0));
+            ui.text(&format!("{done} dari {every} sesi fokus"), rect(foot.x + 12.0 + every as f32 * 40.0 + 6.0, foot.y, 200.0, foot.h), ui.dim(13.0));
         }
         Clockwork::Stopwatch => {
             let (s, n) = (&t.stopwatch, t.stopwatch.laps.len());

@@ -30,8 +30,6 @@ impl Group {
         [(Group::Overdue, "Terlambat"), (Group::Today, "Hari ini"), (Group::Tomorrow, "Besok"), (Group::Later, "Mendatang"), (Group::Someday, "Tanpa jadwal"), (Group::Done, "Selesai")];
 }
 
-/// Tugas seharian diingatkan pada jam ini.
-const MORNING: i64 = 8 * 3600;
 const KEPT_DONE: usize = 5;
 
 impl Task {
@@ -47,8 +45,9 @@ impl Task {
     pub fn schedule(&self, now: i64) -> String {
         schedule(self.when, self.all_day, now)
     }
-    fn alert_at(&self) -> Option<i64> {
-        self.when.map(|w| if self.all_day { w + MORNING } else { w })
+    /// `morning` adalah jam pengingat untuk tugas seharian.
+    fn alert_at(&self, morning: i32) -> Option<i64> {
+        self.when.map(|w| if self.all_day { w + morning as i64 * 3600 } else { w })
     }
 }
 
@@ -68,7 +67,7 @@ impl Tasks {
         self.last += 1;
         let mut t = Task { id: self.last, title: q.title, when: q.when, all_day: q.all_day, repeat: q.repeat, done: None, alerted: false };
         // Saat pengingat yang sudah lewat ketika dibuat tidak perlu berbunyi.
-        t.alerted = t.alert_at().is_some_and(|a| a <= now);
+        t.alerted = t.when.is_some_and(|w| w <= now);
         self.items.push(t);
         self.sort();
     }
@@ -107,15 +106,21 @@ impl Tasks {
         self.items.iter().filter(|t| matches!(t.group(now), Group::Overdue | Group::Today)).count()
     }
     /// Tugas yang pengingatnya baru saja tiba; masing-masing hanya sekali.
-    pub fn due(&mut self, now: i64) -> Vec<Task> {
+    pub fn due(&mut self, now: i64, morning: i32) -> Vec<Task> {
         let mut all = vec![];
         for t in &mut self.items {
-            if t.done.is_none() && !t.alerted && t.alert_at().is_some_and(|a| a <= now) {
+            if t.done.is_none() && !t.alerted && t.alert_at(morning).is_some_and(|a| a <= now) {
                 t.alerted = true;
                 all.push(t.clone());
             }
         }
         all
+    }
+    /// Bagian yang sudah selesai hari ini dibanding semua tugas, 0 sampai 1.
+    pub fn progress(&self, now: i64) -> f32 {
+        let done = self.items.iter().filter(|t| t.done.is_some_and(|d| day_of(d) == day_of(now))).count();
+        let all = done + self.items.iter().filter(|t| t.done.is_none()).count();
+        if all == 0 { 0.0 } else { done as f32 / all as f32 }
     }
     fn sort(&mut self) {
         self.items.sort_by_key(|t| (t.done.is_some(), t.done.map_or(0, |d| -d), t.when.is_none(), t.when, t.id));
@@ -147,9 +152,9 @@ mod tests {
     fn pengingat_hanya_sekali() {
         let (mut b, now) = (Tasks::default(), now());
         b.add(read("angkat jemuran 10 menit lagi", now), now);
-        assert!(b.due(now + 599).is_empty());
-        assert_eq!(b.due(now + 600).len(), 1);
-        assert!(b.due(now + 700).is_empty());
+        assert!(b.due(now + 599, 8).is_empty());
+        assert_eq!(b.due(now + 600, 8).len(), 1);
+        assert!(b.due(now + 700, 8).is_empty());
     }
 
     #[test]

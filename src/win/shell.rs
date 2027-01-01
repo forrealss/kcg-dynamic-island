@@ -3,8 +3,8 @@ use super::window::WM_TRAY;
 use windows::{
     Win32::{
         Foundation::*,
-        Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT},
         System::{
+            Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree},
             DataExchange::*,
             LibraryLoader::GetModuleHandleW,
             Memory::*,
@@ -13,7 +13,7 @@ use windows::{
             Registry::*,
             Shutdown::{EWX_LOGOFF, ExitWindowsEx, LockWorkStation, SHTDN_REASON_FLAG_PLANNED},
         },
-        UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
+        UI::{Input::KeyboardAndMouse::*, Shell::{Common::COMDLG_FILTERSPEC, *}, WindowsAndMessaging::*},
     },
     core::*,
 };
@@ -122,6 +122,37 @@ pub fn set_light(on: bool) {
     }
 }
 
+/// Dialog buka atau simpan bawaan Windows. `kind` nama jenis berkas dan polanya.
+fn dialog(owner: HWND, class: &GUID, title: &str, kind: Option<(&str, &str)>, name: Option<&str>, flags: FILEOPENDIALOGOPTIONS) -> Option<String> {
+    unsafe {
+        let d: IFileDialog = CoCreateInstance(class, None, CLSCTX_INPROC_SERVER).ok()?;
+        d.SetTitle(&HSTRING::from(title)).ok()?;
+        d.SetOptions(d.GetOptions().ok()? | flags | FOS_FORCEFILESYSTEM).ok()?;
+        let (label, spec) = kind.map_or((HSTRING::new(), HSTRING::new()), |k| (HSTRING::from(k.0), HSTRING::from(k.1)));
+        if kind.is_some() {
+            d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(label.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) }]).ok()?;
+        }
+        if let Some(n) = name {
+            d.SetFileName(&HSTRING::from(n)).ok()?;
+            d.SetDefaultExtension(w!("json")).ok()?;
+        }
+        d.Show(Some(owner)).ok()?;
+        let path = d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let text = path.to_string().ok();
+        CoTaskMemFree(Some(path.0.cast()));
+        text
+    }
+}
+pub fn pick_file(owner: HWND, title: &str, kind: (&str, &str)) -> Option<String> {
+    dialog(owner, &FileOpenDialog, title, Some(kind), None, FOS_FILEMUSTEXIST)
+}
+pub fn pick_folder(owner: HWND, title: &str) -> Option<String> {
+    dialog(owner, &FileOpenDialog, title, None, None, FOS_PICKFOLDERS)
+}
+pub fn save_file(owner: HWND, title: &str, name: &str, kind: (&str, &str)) -> Option<String> {
+    dialog(owner, &FileSaveDialog, title, Some(kind), Some(name), FOS_OVERWRITEPROMPT)
+}
+
 pub fn open(target: &str) {
     unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(target), None, None, SW_SHOWNORMAL) };
 }
@@ -155,10 +186,6 @@ pub fn win_key(key: u16) {
     };
     let win = VK_LWIN.0;
     unsafe { SendInput(&[press(win, false), press(key, false), press(key, true), press(win, true)], size_of::<INPUT>() as i32) };
-}
-
-pub fn ding() {
-    let _ = unsafe { PlaySoundW(w!("SystemNotification"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT) };
 }
 
 pub fn copy(hwnd: HWND, text: &str) {

@@ -1,0 +1,515 @@
+//! Notch saat tertutup: tiga slot, kegiatan yang berlangsung, indikator, sapaan, dan mata.
+use super::{App, LEAST_WIDTH};
+use crate::{
+    clock::{self, unix_ms},
+    core::lyrics::Found,
+    geom::{Rect, rect},
+    gfx::{Gfx, Txt},
+    motion::Ease,
+    pages,
+    settings::{EyeStyle, FullscreenMode, IdleSlot, NotchTrigger, StatusRing},
+    theme::{ORANGE, RED, Theme, WHITE, rgba},
+    win::window,
+};
+
+/// Bentuk notch saat tertutup.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Look {
+    Full,
+    Minimal,
+    Thin,
+    Hidden,
+}
+
+const THIN_WIDTH: f32 = 116.0;
+const THIN_HEIGHT: f32 = 12.0;
+const LYRIC_WIDTH: f32 = 240.0;
+const LYRIC_LEAST: f32 = 150.0;
+const LYRIC_MOST: f32 = 480.0;
+/// Lama notch mengintip, milidetik.
+const GLANCE: f64 = 6000.0;
+const GREET_AT: f64 = 500.0;
+const GREET_END: f64 = 3100.0;
+
+/// Pesan singkat, seperti volume atau pengisi daya.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Hud {
+    pub icon: &'static str,
+    pub text: String,
+    /// 0 sampai 1 untuk menampilkan bilah; None untuk teks.
+    pub level: Option<f32>,
+    pub value: String,
+    pub warn: bool,
+}
+
+impl Hud {
+    pub fn text(icon: &'static str, text: impl Into<String>) -> Hud {
+        Hud { icon, text: text.into(), level: None, value: String::new(), warn: false }
+    }
+    pub fn level(icon: &'static str, level: f32) -> Hud {
+        Hud { icon, text: String::new(), level: Some(level), value: format!("{:.0}%", level * 100.0), warn: false }
+    }
+    pub fn volume(level: f32, muted: bool) -> Hud {
+        if muted { Hud { value: "Disenyapkan".into(), level: Some(0.0), ..Hud::text("\u{E74F}", "") } } else { Hud::level(pages::volume_icon(level), level) }
+    }
+    pub fn width(&self, g: &Gfx, t: Txt) -> f32 {
+        if self.level.is_some() {
+            return 272.0;
+        }
+        let value = if self.value.is_empty() { 0.0 } else { g.width(&self.value, t) + 12.0 };
+        16.0 + 16.0 + 10.0 + g.width(&self.text, t).min(280.0) + value + 16.0 + 4.0
+    }
+    /// Digambar di dalam kotak setinggi notch tertutup.
+    pub fn paint(&self, g: &Gfx, th: &Theme, mut r: Rect) {
+        let t = Txt::new(13.0, th.fg).bold();
+        r.cut_left(16.0);
+        g.text(self.icon, r.cut_left(16.0), Txt::icon(16.0, if self.warn { ORANGE } else { th.fg }));
+        r.cut_left(10.0);
+        r.cut_right(16.0);
+        if !self.value.is_empty() {
+            let w = g.width(&self.value, t).max(if self.level.is_some() { 38.0 } else { 0.0 });
+            g.text(&self.value, r.cut_right(w + 1.0), t.right());
+            r.cut_right(12.0);
+        }
+        match self.level {
+            Some(v) => {
+                let bar = r.center(r.w, 6.0);
+                g.fill(bar, 3.0, th.track);
+                g.fill(rect(bar.x, bar.y, bar.w * v.clamp(0.0, 1.0), 6.0), 3.0, th.accent);
+            }
+            None => g.text(&self.text, r, t),
+        }
+    }
+}
+
+/// Kapan notch melebar atau terbuka sebentar sendiri.
+#[derive(Default)]
+pub struct Glancer {
+    every: i32,
+    next: f64,
+    until: f64,
+    pub on: bool,
+}
+
+impl Glancer {
+    /// `every` dalam menit; 0 berarti tidak mengintip.
+    pub fn update(&mut self, now: f64, every: i32) -> bool {
+        let gap = every as f64 * 60_000.0;
+        if every == 0 {
+            (self.every, self.on) = (0, false);
+        } else if every != self.every {
+            (self.every, self.next, self.on) = (every, now + gap, false);
+        } else if self.on && now >= self.until {
+            (self.on, self.next) = (false, now + gap);
+        } else if !self.on && now >= self.next {
+            (self.on, self.until) = (true, now + GLANCE);
+        }
+        self.on
+    }
+}
+
+/// Sepasang mata yang mengikuti mouse dan berkedip.
+pub struct Eyes {
+    sight: (f32, f32),
+    mouse: (i32, i32),
+    moved: f64,
+    drawn: f64,
+    blink: f64,
+    wander: (f32, f32),
+    wander_at: f64,
+    wander_until: f64,
+    seed: u32,
+    pub next: f64,
+}
+
+impl Default for Eyes {
+    fn default() -> Self {
+        Eyes { sight: (0.0, 0.0), mouse: (0, 0), moved: 0.0, drawn: 0.0, blink: 2000.0, wander: (0.0, 0.0), wander_at: 6000.0, wander_until: 0.0, seed: 0x1234_5678, next: 0.0 }
+    }
+}
+
+const LID: f64 = 78.0;
+
+impl Eyes {
+    fn random(&mut self) -> f32 {
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 17;
+        self.seed ^= self.seed << 5;
+        self.seed as f32 / u32::MAX as f32
+    }
+    /// Bukaan kelopak: 1 terbuka, hampir 0 saat berkedip.
+    fn lid(&self, now: f64) -> f32 {
+        let t = (now - self.blink) / LID;
+        if (0.0..2.0).contains(&t) { 1.0 - 0.94 * (1.0 - (t as f32 - 1.0).abs()) } else { 1.0 }
+    }
+    /// `here` letak matanya di layar. Mengembalikan benar bila perlu digambar lagi.
+    fn look(&mut self, now: f64, here: (i32, i32), follows: bool) -> bool {
+        let passed = ((now - self.drawn) / 1000.0).min(0.2) as f32;
+        self.drawn = now;
+        let blinking = (0.0..LID * 2.0 + 40.0).contains(&(now - self.blink));
+        if now >= self.blink + LID * 2.0 + 40.0 {
+            // Sesekali berkedip dua kali, seperti mata sungguhan.
+            self.blink = now + if self.random() < 0.2 { 160.0 } else { 2600.0 + self.random() as f64 * 4500.0 };
+        }
+        let mouse = window::cursor();
+        if mouse != self.mouse {
+            (self.mouse, self.moved, self.wander_at) = (mouse, now, now + 5000.0 + self.random() as f64 * 5000.0);
+        }
+        let still = now - self.moved > 1000.0;
+        // Mouse yang lama diam membuatnya melihat-lihat sebentar.
+        if (still || !follows) && now >= self.wander_at {
+            self.wander = (self.random() * 1.7 - 0.85, self.random() * 1.1 - 0.35);
+            self.wander_until = now + 900.0 + self.random() as f64 * 1300.0;
+            self.wander_at = self.wander_until + 4000.0 + self.random() as f64 * 6000.0;
+        }
+        // Makin jauh mouse-nya makin penuh lirikannya, tetapi tidak pernah tersentak ke ujung.
+        let toward = |d: i32, soft: f32| d as f32 / (d.abs() as f32 + soft);
+        let goal = if now < self.wander_until && (still || !follows) {
+            self.wander
+        } else if follows {
+            (toward(mouse.0 - here.0, 190.0), toward(mouse.1 - here.1, 170.0))
+        } else {
+            (0.0, 0.0)
+        };
+        let (dx, dy, share) = (goal.0 - self.sight.0, goal.1 - self.sight.1, 1.0 - (-passed / 0.075).exp());
+        let settled = dx.abs() < 0.012 && dy.abs() < 0.012;
+        if !settled {
+            self.sight = (self.sight.0 + dx * share, self.sight.1 + dy * share);
+        }
+        self.next = now + if blinking { 16.0 } else if settled && still { 140.0 } else { 30.0 };
+        !settled || blinking
+    }
+
+    fn paint(&self, g: &Gfx, th: &Theme, style: EyeStyle, mid: (f32, f32), now: f64) {
+        let glow = style == EyeStyle::Glow;
+        let ink = if glow && !th.light { WHITE } else { th.fg };
+        let ((x, y), open) = (self.sight, self.lid(now));
+        for side in [-1.0, 1.0] {
+            // Mata yang lebih dekat ke arah pandang sedikit membesar, jadi wajahnya terasa menoleh.
+            let near = 1.0 + side * x * 0.1;
+            let at = if glow { (mid.0 + side * 12.0 + x * 9.0, mid.1 + y * 3.6) } else { (mid.0 + side * 9.0, mid.1) };
+            if glow {
+                if !th.light {
+                    g.halo(at.0, at.1, 13.5 * near, 14.0 * (0.45 + 0.55 * open), rgba(0x78BEFF, 150));
+                }
+                let (w, h) = (4.7 * near, (7.4 * near * open).max(0.8));
+                g.fill(rect(at.0 - w, at.1 - h, w * 2.0, h * 2.0), 4.7, ink);
+            } else {
+                g.oval(at.0, at.1, 5.4, (6.6 * open).max(0.7), ink);
+                if open > 0.4 {
+                    g.oval(at.0 + x * 2.3, at.1 + y * 2.8, 2.7, 2.7 * open, th.surface);
+                }
+            }
+        }
+    }
+}
+
+struct Activity {
+    /// Kosong berarti sampul lagu.
+    icon: &'static str,
+    text: String,
+    sings: bool,
+}
+
+/// Isi notch tertutup pada satu saat.
+struct Parts {
+    left: String,
+    right: String,
+    center: String,
+    activity: Option<Activity>,
+    /// Nilai cincin, baterai lemah, dan petir.
+    ring: Option<(f32, bool, bool)>,
+    eyes: bool,
+}
+
+impl App {
+    pub fn greeting(&self, now: f64) -> bool {
+        self.set.greeting && (GREET_AT..GREET_END).contains(&now) && !self.ctl.open
+    }
+
+    /// Menentukan bentuk notch menurut layar penuh, layar terbagi, dan intipan berkala.
+    pub fn refresh_look(&mut self, now: f64) {
+        let s = &self.set;
+        let full = if s.fullscreen == FullscreenMode::Keep { None } else { window::fullscreen(&self.mon) };
+        let special = full.is_some_and(|name| s.fullscreen_browsers || !BROWSERS.contains(&name.as_str()));
+        let split = s.thin_on_split && !special && window::split(&self.mon);
+        let base = match s.fullscreen {
+            FullscreenMode::Hide if special => Look::Hidden,
+            FullscreenMode::Thin if special => Look::Thin,
+            _ if split => Look::Thin,
+            _ if s.notch_minimal => Look::Minimal,
+            _ => Look::Full,
+        };
+        let every = match base {
+            Look::Hidden => 0,
+            Look::Thin => s.glance_minutes,
+            _ => s.peek_minutes,
+        };
+        let before = self.glancer.on;
+        let glancing = self.glancer.update(now, every);
+        // Notch biasa sudah memperlihatkan semua isinya, jadi yang diintip halaman pertamanya.
+        if glancing && !before && base == Look::Full && !self.ctl.open {
+            self.ctl.peek(now, GLANCE);
+            self.page = self.set.pages[0];
+        }
+        let look = if glancing && matches!(base, Look::Thin | Look::Minimal) { Look::Full } else { base };
+        if look == self.look {
+            return;
+        }
+        let was = std::mem::replace(&mut self.look, look);
+        self.dirty = true;
+        self.idle_seen.clear();
+        if look == Look::Hidden {
+            self.ctl.close();
+            self.surface = None;
+        }
+        if (look == Look::Hidden) != (was == Look::Hidden) {
+            self.win.show(look != Look::Hidden);
+            if look != Look::Hidden && self.alert.is_none() && !self.alerts.is_empty() {
+                self.next_alert(now);
+            }
+        }
+    }
+
+    fn slot(&self, s: IdleSlot, local: i64) -> String {
+        match s {
+            IdleSlot::Clock => clock::hm(local),
+            IdleSlot::Date => clock::short_date(local),
+            IdleSlot::Battery => self.stats.battery.map_or(String::new(), |b| format!("{b}%")),
+            IdleSlot::Cpu => self.stats.cpu.map_or(String::new(), |c| format!("CPU {c}%")),
+            IdleSlot::Ram => format!("RAM {}%", self.stats.ram),
+            IdleSlot::Tasks => format!("{} tugas", self.tasks.left_today(local)),
+            _ => String::new(),
+        }
+    }
+
+    fn activity(&self) -> Option<Activity> {
+        let (s, unix) = (&self.set, unix_ms());
+        let music = self.track.as_ref().filter(|t| t.playing && s.show_music_in_bar);
+        let note = if self.cover.is_some() { "" } else { "\u{E8D6}" };
+        if let (true, Some(t), Found::Ready(l)) = (s.lyrics_in_bar, music, &self.lyrics) {
+            let at = t.now(unix) + s.lyrics_offset_ms as i64;
+            let line = l.preview(at, t.length).map_or(t.title.as_str(), |i| if l.lines[i].1.is_empty() { "♪" } else { &l.lines[i].1 });
+            return Some(Activity { icon: note, text: if l.synced { line.to_owned() } else { format!("≈ {line}") }, sings: true });
+        }
+        let plain = |icon, text| Some(Activity { icon, text, sings: false });
+        if let Some(t) = self.timers.running_text(unix).filter(|_| s.show_timer_in_bar) {
+            return plain("\u{E916}", t);
+        }
+        if s.prayer_in_bar
+            && let Some(a) = self.worship()
+            && let (at, now) = (a.times[a.next].at, unix / 1000)
+            && at - now < 900
+        {
+            return plain("\u{E823}", format!("{} {}", a.times[a.next].name, clock::left(at - now)));
+        }
+        music.and_then(|t| plain(note, t.title.clone()))
+    }
+
+    fn parts(&self) -> Parts {
+        let (s, local) = (&self.set, clock::local());
+        let full = self.look == Look::Full;
+        let activity = if full { self.activity() } else { None };
+        let center = if full { self.slot(s.center_slot, local) } else { clock::hm(local) };
+        let ring = match s.ring {
+            StatusRing::Battery => self.stats.battery.map(|b| (b as f32 / 100.0, self.stats.low(), self.stats.plugged)),
+            StatusRing::Tasks => Some((self.tasks.progress(local), false, false)),
+            _ => None,
+        };
+        Parts {
+            left: if full { self.slot(s.left_slot, local) } else { String::new() },
+            right: if full { self.slot(s.right_slot, local) } else { String::new() },
+            eyes: s.idle_eyes && full && activity.is_none() && center.is_empty(),
+            ring: ring.filter(|_| full),
+            center,
+            activity,
+        }
+    }
+
+    fn text_style(&self) -> Txt {
+        Txt::new(13.0, self.th.fg).bold()
+    }
+    fn side_width(&self, g: &Gfx, p: &Parts, right: bool) -> f32 {
+        let t = self.text_style();
+        let (text, slot) = if right { (&p.right, self.set.right_slot) } else { (&p.left, self.set.left_slot) };
+        let mut w = if text.is_empty() { 0.0 } else { g.width(text, t) + if self.bolt(slot) { 16.0 } else { 0.0 } };
+        if let (false, Some((v, ..))) = (right, p.ring) {
+            w += 23.0 + if self.set.ring_percent { g.width(&format!("{:.0}%", v * 100.0), t) + 8.0 } else { 0.0 };
+        }
+        if w > 0.0 { w + 14.0 } else { 0.0 }
+    }
+    fn bolt(&self, slot: IdleSlot) -> bool {
+        slot == IdleSlot::Battery && self.stats.plugged && self.stats.battery.is_some()
+    }
+
+    /// Lebar yang dibutuhkan, lebar tiap sisi, dan lebar teks tengahnya.
+    fn measure_idle(&self, g: &Gfx, p: &Parts) -> (f32, f32, f32) {
+        let t = self.text_style();
+        let side = self.side_width(g, p, false).max(self.side_width(g, p, true));
+        if self.look != Look::Full {
+            let w = g.width(&p.center, t);
+            return ((w + 28.0 + if self.set.thin_logo { 23.0 } else { 0.0 }).max(84.0), 0.0, w);
+        }
+        let extra = if p.activity.is_some() && !p.center.is_empty() { g.width(&p.center, t) + 12.0 + if self.bolt(self.set.center_slot) { 16.0 } else { 0.0 } } else { 0.0 };
+        let (mut text, lead) = match &p.activity {
+            Some(a) if a.sings => (LYRIC_WIDTH, if a.icon.is_empty() { 28.0 } else { 20.0 }),
+            Some(a) => (g.width(&a.text, t).min(260.0), if a.icon.is_empty() { 28.0 } else { 20.0 }),
+            None if p.eyes => (if self.set.eye_style == EyeStyle::Glow { 66.0 } else { 40.0 }, 0.0),
+            None if p.center.is_empty() => return ((2.0 * side + 24.0).max(LEAST_WIDTH).ceil(), side, 0.0),
+            None => (g.width(&p.center, t) + if self.bolt(self.set.center_slot) { 16.0 } else { 0.0 }, 0.0),
+        };
+        let middle = |text: f32| 28.0 + lead + text + extra;
+        if p.activity.as_ref().is_some_and(|a| a.sings) {
+            text -= (2.0 * side + middle(text) - LYRIC_MOST).clamp(0.0, LYRIC_WIDTH - LYRIC_LEAST).floor();
+        }
+        ((2.0 * side + middle(text)).max(LEAST_WIDTH).ceil(), side, text)
+    }
+
+    /// Menghitung ulang isi, lebar, dan tinggi notch tertutup; digambar lagi hanya bila berubah.
+    pub(super) fn refresh_idle(&mut self, now: f64) {
+        let normal = self.set.closed_height as f32;
+        let greeting = self.greeting(now);
+        let (p, hud) = (self.parts(), self.hud.as_ref().filter(|h| now < h.1).map(|h| h.0.clone()));
+        let (width, height) = if let Some(h) = &hud {
+            (h.width(&self.g, self.text_style()).max(LEAST_WIDTH).ceil(), normal)
+        } else if greeting {
+            ((self.g.width("Halo", self.hello()) + 60.0).max(LEAST_WIDTH).ceil(), normal)
+        } else if self.look == Look::Thin {
+            (THIN_WIDTH, THIN_HEIGHT)
+        } else {
+            (self.measure_idle(&self.g, &p).0, normal)
+        };
+        let act = p.activity.as_ref().map(|a| (a.icon, a.text.as_str()));
+        let seen = format!("{:?}{greeting}|{hud:?}|{}|{}|{}|{act:?}|{:?}|{}|{}", self.look, p.left, p.center, p.right, p.ring, self.stats.plugged, self.cover.as_ref().map_or(0, |c| c.0.id));
+        if seen != self.idle_seen {
+            (self.idle_seen, self.dirty) = (seen, true);
+        }
+        let time = self.ms(260.0);
+        self.closed_w.go(now, width, time, Ease::Smooth);
+        self.closed_h.go(now, height, time, Ease::Smooth);
+        if greeting {
+            self.dirty = true;
+        }
+        if p.eyes && hud.is_none() && now >= self.eyes.next {
+            let (k, mid) = (self.k(), self.middle());
+            let here = (mid, self.mon.top + ((self.top() + normal / 2.0) * k) as i32);
+            self.dirty |= self.eyes.look(now, here, self.set.eyes_follow);
+        }
+        self.eyes_on = p.eyes;
+    }
+
+    fn hello(&self) -> Txt {
+        Txt::new(15.0, self.th.fg).bold()
+    }
+
+    /// `r` kotak notch tertutup seukuran tujuannya.
+    pub(super) fn paint_idle(&self, g: &Gfx, r: Rect, now: f64) {
+        let (th, t) = (&self.th, self.text_style());
+        if let Some((h, _)) = self.hud.as_ref().filter(|h| now < h.1) {
+            return h.paint(g, th, r);
+        }
+        if self.greeting(now) {
+            // Terbuka dari kiri, seperti sedang ditulis.
+            let w = g.width("Halo", self.hello());
+            let share = (((now - GREET_AT - 120.0) / 900.0).clamp(0.0, 1.0)) as f32;
+            let eased = if share < 0.5 { 4.0 * share.powi(3) } else { 1.0 - (2.0 - 2.0 * share).powi(3) / 2.0 };
+            let at = rect(r.cx() - w / 2.0, r.y, w + 4.0, r.h);
+            g.clip(rect(at.x, at.y, at.w * eased, at.h));
+            g.text("Halo", at, self.hello());
+            return g.unclip();
+        }
+        if self.look == Look::Thin {
+            if self.set.thin_logo {
+                g.logo(r.cx() - 4.0, r.cy() - 4.0, 8.0, th.accent);
+            }
+            return;
+        }
+        let p = self.parts();
+        let (_, side, text) = self.measure_idle(g, &p);
+        if self.look == Look::Minimal {
+            let lead = if self.set.thin_logo { 23.0 } else { 0.0 };
+            let x = r.cx() - (text + lead) / 2.0;
+            if lead > 0.0 {
+                g.logo(x, r.cy() - 7.5, 15.0, th.accent);
+            }
+            return g.text(&p.center, rect(x + lead, r.y, text + 2.0, r.h), t);
+        }
+
+        let write = |text: &str, slot: IdleSlot, mut x: f32| {
+            if self.bolt(slot) && !text.is_empty() {
+                g.text("\u{E945}", rect(x, r.y, 14.0, r.h), Txt::icon(11.0, th.accent_text));
+                x += 16.0;
+            }
+            let low = slot == IdleSlot::Battery && self.stats.low();
+            g.text(text, rect(x, r.y, 400.0, r.h), if low { Txt { color: RED, ..t } } else { t });
+        };
+        let mut x = r.x + 14.0;
+        if let Some((v, low, bolt)) = p.ring {
+            let at = rect(x, r.cy() - 8.0, 16.0, 16.0);
+            g.ring(at, v, if low { RED } else { th.accent }, th.track);
+            if bolt {
+                g.text("\u{E945}", at, Txt::icon(8.0, th.fg));
+            }
+            x += 23.0;
+            if self.set.ring_percent {
+                let s = format!("{:.0}%", v * 100.0);
+                write(&s, IdleSlot::Empty, x - 1.0);
+                x += g.width(&s, t) + 8.0;
+            }
+        }
+        write(&p.left, self.set.left_slot, x);
+        write(&p.right, self.set.right_slot, r.right() - self.side_width(g, &p, true));
+
+        let mid = rect(r.x + side + 14.0, r.y, (r.w - 2.0 * side - 28.0).max(0.0), r.h);
+        if p.eyes {
+            return self.eyes.paint(g, th, self.set.eye_style, (mid.cx(), mid.cy()), now);
+        }
+        let Some(a) = &p.activity else { return write(&p.center, self.set.center_slot, mid.cx() - text / 2.0) };
+        let lead = if a.icon.is_empty() { 28.0 } else { 20.0 };
+        let extra = if p.center.is_empty() { 0.0 } else { g.width(&p.center, t) + 12.0 + if self.bolt(self.set.center_slot) { 16.0 } else { 0.0 } };
+        let x = mid.cx() - (lead + text + extra) / 2.0;
+        if let (true, Some((pic, _))) = (a.icon.is_empty(), &self.cover) {
+            g.picture(pic, rect(x, r.cy() - 10.0, 20.0, 20.0), 5.0);
+        } else {
+            g.text(a.icon, rect(x, r.y + 1.0, 14.0, r.h), Txt::icon(13.0, th.fg));
+        }
+        g.text(&a.text, rect(x + lead, r.y, text + 1.0, r.h), if a.sings { t.center() } else { t });
+        if extra > 0.0 {
+            write(&p.center, self.set.center_slot, x + lead + text + 12.0);
+        }
+    }
+
+    /// Lirik sedang menempati bagian tengahnya.
+    pub(super) fn sings(&self, now: f64) -> bool {
+        self.look == Look::Full && self.hud.as_ref().is_none_or(|h| now >= h.1) && !self.greeting(now) && self.activity().is_some_and(|a| a.sings)
+    }
+
+    pub fn show_hud(&mut self, h: Hud, now: f64) {
+        self.hud = Some((h, now + 1600.0));
+        self.dirty = true;
+    }
+
+    /// Cara membuka notch menurut pengaturan.
+    pub(super) fn by_click(&self) -> bool {
+        self.set.trigger == NotchTrigger::Click
+    }
+}
+
+const BROWSERS: [&str; 16] = ["chrome", "msedge", "firefox", "opera", "opera_gx", "brave", "vivaldi", "arc", "zen", "librewolf", "waterfox", "chromium", "thorium", "floorp", "iexplore", "duckduckgo"];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mengintip_berkala() {
+        let mut g = Glancer::default();
+        assert!(!g.update(0.0, 5));
+        assert!(!g.update(299_999.0, 5));
+        assert!(g.update(300_000.0, 5) && g.update(305_999.0, 5));
+        assert!(!g.update(306_000.0, 5));
+        assert!(g.update(606_000.0, 5));
+        assert!(!g.update(606_001.0, 0));
+        assert!(!g.update(900_000.0, 5), "menyalakannya lagi mulai dari awal");
+    }
+}

@@ -1,6 +1,6 @@
 # HanzDeck versi Rust
 
-Notch kecil di tengah atas layar **Windows 10/11**: jam, baterai, dan lagu yang sedang diputar, yang terbuka menjadi panel saat ditunjuk. Ini penulisan ulang [HanzDeck](https://github.com/hanzhighmekaniq/Lekuk) (C# + WPF) dengan Rust supaya jauh lebih ringan: satu berkas `.exe` di bawah 1 MB, dengan RAM sekitar 31–48 MB.
+Notch kecil di tengah atas layar **Windows 10/11**: jam, baterai, dan lagu yang sedang diputar, yang terbuka menjadi panel saat ditunjuk. Ini penulisan ulang [HanzDeck](https://github.com/hanzhighmekaniq/Lekuk) (C# + WPF) dengan Rust supaya jauh lebih ringan: satu berkas `.exe` sekitar 1 MB, dengan RAM sekitar 31–48 MB (54 MB selama jendela Pengaturan terbuka).
 
 <p align="center">
   <img src="docs/gambar/demo.gif" width="720" alt="Notch tertutup menampilkan jam, lirik, dan baterai, lalu terbuka dan berpindah ke Beranda, Pusat Kontrol, Musik, Tugas, Salat, dan Cuaca">
@@ -10,7 +10,7 @@ Notch kecil di tengah atas layar **Windows 10/11**: jam, baterai, dan lagu yang 
 
 ## Download
 
-Versi terbaru: **0.1.0**. Klik nama file untuk mengunduh.
+Rilis terbaru: **0.1.0**. Isi halaman ini mengikuti kode 0.2.0 di branch ini, yang belum dirilis; untuk mencobanya, lihat [Membangun sendiri](#membangun-sendiri).
 
 | Untuk | File |
 |---|---|
@@ -28,11 +28,11 @@ Versi Linux dan macOS belum ada.
 |---|---|
 | Notch tetap terbuka | Klik ikon pin di kanan atas |
 | Pindah halaman | Klik ikon di baris atas |
-| Ganti tema, ukuran, atau isi notch | Klik ikon roda gigi |
-| Jalan sendiri saat laptop menyala | Roda gigi → **Mulai bersama Windows** |
+| Membuka Pengaturan | Klik ikon roda gigi, atau klik kanan ikon HanzDeck di dekat jam |
+| Jalan sendiri saat laptop menyala | Roda gigi → **Mulai saat masuk Windows** |
 | Menutup aplikasi | Klik kanan ikon HanzDeck di dekat jam → **Keluar** |
 
-Kalau file `.exe`-nya dipindah, matikan lalu nyalakan lagi **Mulai bersama Windows**.
+Kalau file `.exe`-nya dipindah, matikan lalu nyalakan lagi **Mulai saat masuk Windows**.
 
 ## Isinya
 
@@ -46,17 +46,19 @@ Kalau file `.exe`-nya dipindah, matikan lalu nyalakan lagi **Mulai bersama Windo
 | **Musik** dengan lirik dari [LRCLIB](https://lrclib.net)<br><img src="docs/gambar/musik.png" alt="Halaman Musik: sampul, lirik yang mengikuti lagu, tombol putar, dan posisi lagu"> | **Waktu**: timer, Pomodoro, stopwatch<br><img src="docs/gambar/waktu.png" alt="Pomodoro dengan satu kotak untuk tiap menit"> |
 | **Tugas** dari kalimat biasa, misalnya `rapat besok jam 10` atau `buang sampah setiap senin`<br><img src="docs/gambar/tugas.png" alt="Daftar tugas yang dikelompokkan menurut harinya"> | **Catatan**<br><img src="docs/gambar/catatan.png" alt="Daftar catatan di kiri dan isinya di kanan"> |
 | **Salat** dengan jadwal metode Kemenag dan pengingat<br><img src="docs/gambar/salat.png" alt="Jadwal salat hari ini dengan lintasan matahari"> | **Cuaca** dari [Open-Meteo](https://open-meteo.com)<br><img src="docs/gambar/cuaca.png" alt="Cuaca sekarang, per jam, dan tujuh hari"> |
-| **Sistem**<br><img src="docs/gambar/sistem.png" alt="Beban CPU, RAM, dan baterai"> | **Pengaturan**<br><img src="docs/gambar/pengaturan.png" alt="Pilihan tema, warna, ukuran, isi notch, dan pengingat salat"> |
+| **Sistem**<br><img src="docs/gambar/sistem.png" alt="Beban CPU, RAM, dan baterai"> | **Gaya kaca** dengan jadwal salat bergaya cincin<br><img src="docs/gambar/kaca.png" alt="Notch dengan latar kaca buram dan hitung mundur salat dalam cincin"> |
 
-Tema terang juga tersedia:
+### Pengaturan
 
-<p align="center"><img src="docs/gambar/tema-terang.png" width="640" alt="Halaman Tugas dengan tema terang"></p>
+Susunan, nama, dan perilakunya mengikuti HanzDeck versi C#: tema dan warna, gaya klasik, melayang, atau kaca buram, isi tiap sisi notch, mata yang berkedip, urutan halaman dan modul Pusat Kontrol, indikator, peringatan, Pomodoro, sembilan metode jadwal salat, jadwal ibadah kustom, dan lainnya. Ada pencarian, susunan siap pakai, ekspor dan impor, serta tombol urungkan. Berkas setelannya memakai format yang sama dengan versi C#.
+
+<p align="center"><img src="docs/gambar/pengaturan.png" width="720" alt="Jendela Pengaturan, bagian Tampilan, dengan pratinjau notch"></p>
 
 Semua gambar memakai data contoh.
 
 ### Yang belum ada
 
-Dibanding HanzDeck 1.6.0, versi ini belum punya Dock, bar atas, Menu Mulai, Stage Manager, widget, wallpaper, pencarian, Tanya AI, status AI coding, kalender, air minum, rak dan riwayat salinan, pengingat berulang, notifikasi Windows, keuangan, prompter, kamera warna, lirik melayang, bahasa selain Indonesia, dan pembaruan otomatis. Notch hanya tampil di layar utama.
+Dibanding HanzDeck 1.6.0, versi ini belum punya Dock, bar atas, Menu Mulai, Stage Manager, widget, wallpaper, pencarian, Tanya AI, status AI coding, kalender, air minum, rak dan riwayat salinan, pengingat berulang, notifikasi Windows, keuangan, prompter, kamera warna, lirik melayang, pintasan keyboard, cadangan data, bahasa selain Indonesia, dan pembaruan otomatis. Setelan untuk fitur itu belum ditampilkan di Pengaturan.
 
 ## Data dan privasi
 
@@ -78,6 +80,7 @@ Hasilnya `target\release\hanzdeck.exe`.
 |---|---|
 | `src/app.rs` | keadaan aplikasi, lingkaran utama, penggambaran notch, perintah |
 | `src/pages/` | tampilan tiap halaman |
+| `src/options/` | jendela Pengaturan |
 | `src/core/` | logika tanpa tampilan: salat, cuaca, lirik, tugas, timer, catatan |
 | `src/win/` | hubungan ke Windows: jendela, suara, kecerahan, musik, jaringan, tray |
 | `src/gfx.rs`, `src/ui.rs` | Direct2D dan blok bangun tampilan |
@@ -93,7 +96,7 @@ cargo test
 | Tes tambahan | Perintah |
 |---|---|
 | Open-Meteo dan LRCLIB sungguhan | `cargo test online -- --ignored` |
-| Volume, kecerahan, dan mulai bersama Windows; diubah sekejap lalu dikembalikan | `cargo test laptop -- --ignored` |
+| Volume, kecerahan, dan mulai saat masuk Windows; diubah sekejap lalu dikembalikan | `cargo test laptop -- --ignored` |
 | Memotret semua halaman dengan data contoh | isi `HANZDECK_FOTO` dengan folder tujuan, lalu `cargo test foto` |
 
 Jadwal salatnya diuji terhadap 20 jadwal resmi Kemenag: selisihnya paling banyak satu menit, atau dua menit untuk waktu terbit di dataran tinggi.

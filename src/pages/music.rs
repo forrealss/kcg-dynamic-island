@@ -4,6 +4,8 @@ use crate::{
     core::{lyrics::Found, media::clock},
     geom::{Rect, rect},
     gfx::Txt,
+    settings::MusicStyle,
+    theme::rgb,
     ui::Ui,
 };
 
@@ -18,7 +20,11 @@ pub fn height(a: &App) -> f32 {
 
 pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
     let Some(t) = &a.track else {
-        ui.empty(r, "Belum ada musik yang diputar", "Putar lagu di Spotify, browser, atau pemutar lain. Kontrolnya muncul di sini.", 20.0);
+        let web = !a.set.music_web_url.is_empty();
+        let y = ui.empty(r, "Belum ada musik yang diputar", "Putar lagu di Spotify, browser, atau pemutar lain. Kontrolnya muncul di sini.", if web { 44.0 } else { 20.0 });
+        if web {
+            ui.primary_button(rect(r.cx() - 75.0, y + 12.0, 150.0, 32.0), "Buka pemutar web", Act::WebPlayer);
+        }
         return;
     };
     let mut r = rect(r.x + 26.0, r.y + 2.0, r.w - 50.0, r.h - 16.0);
@@ -30,11 +36,15 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
     ui.slider(rect(line.x + 44.0, line.y, line.w - 88.0, line.h), if t.length > 0 { at as f32 / t.length as f32 } else { 0.0 }, Act::Seek, t.can_seek);
     r.cut_bottom(8.0);
 
-    let cover = rect(r.x, r.cy() - 68.0, 136.0, 136.0);
-    ui.g.fill(cover, 14.0, ui.th.soft);
-    match &a.cover {
-        Some((pic, _)) => ui.g.picture(pic, cover, 14.0),
-        None => ui.glyph("\u{E8D6}", cover, 40.0, ui.th.faint),
+    if a.set.music_style == MusicStyle::Cassette {
+        cassette(ui, rect(r.x, r.cy() - 44.0, 136.0, 88.0), &t.title, if t.length > 0 { at as f32 / t.length as f32 } else { 0.0 }, at as f32 / 1000.0);
+    } else {
+        let cover = rect(r.x, r.cy() - 68.0, 136.0, 136.0);
+        ui.g.fill(cover, 14.0, ui.th.soft);
+        match &a.cover {
+            Some((pic, _)) => ui.g.picture(pic, cover, 14.0),
+            None => ui.glyph("\u{E8D6}", cover, 40.0, ui.th.faint),
+        }
     }
     r.cut_left(158.0);
 
@@ -53,7 +63,7 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
     r.cut_bottom(4.0);
     match &a.lyrics {
         Found::Ready(l) if l.synced => {
-            let shift = a.set.lyrics_offset;
+            let shift = a.set.lyrics_offset_ms as i64;
             let label = if shift == 0 { "Lirik pas".into() } else { format!("{:+.1} dtk", shift as f32 / 1000.0).replace('.', ",") };
             ui.icon_button(rect(keys.right() - 26.0, keys.y + 2.0, 26.0, 30.0), "\u{E710}", 11.0, ui.th.fg, Act::LyricShift(100), true);
             ui.text(&label, rect(keys.right() - 86.0, keys.y + 2.0, 60.0, 30.0), ui.dim(12.0).center());
@@ -99,5 +109,30 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
                 ui.soft_button(rect(r.x, r.y + 28.0, 90.0, 28.0), "Coba lagi", Act::LyricRetry, true);
             }
         }
+    }
+}
+
+/// Kaset retro: pitanya berpindah dari kiri ke kanan selama lagunya berjalan, dan gigi rodanya berputar.
+fn cassette(ui: &Ui, r: Rect, title: &str, played: f32, seconds: f32) {
+    let g = ui.g;
+    g.fill(r, 9.0, rgb(0x2B2D33));
+    g.frame(r.inset(0.5, 0.5), 9.0, rgb(0x4A4D56), 1.0);
+    let label = rect(r.x + 9.0, r.y + 8.0, r.w - 18.0, 52.0);
+    g.fill(label, 5.0, rgb(0xF1EBDD));
+    g.fill(rect(label.x, label.bottom() - 15.0, label.w, 9.0), 0.0, ui.th.accent);
+    g.text(title, rect(label.x + 7.0, label.y + 3.0, label.w - 14.0, 15.0), Txt::new(10.5, rgb(0x2A2A2E)).bold());
+    let window = rect(r.cx() - 36.0, label.y + 20.0, 72.0, 24.0);
+    g.fill(window, 12.0, rgb(0x1B1C20));
+    for (side, share) in [(-1.0, 1.0 - played), (1.0, played)] {
+        let (x, y) = (r.cx() + side * 22.0, window.cy());
+        g.dot(x, y, 7.0 + 4.0 * share.clamp(0.0, 1.0), rgb(0x5A3B2A));
+        g.dot(x, y, 6.0, rgb(0xE9E4D8));
+        for i in 0..3 {
+            let angle = seconds * 1.8 + i as f32 * std::f32::consts::TAU / 3.0;
+            g.line((x + angle.cos() * 2.2, y + angle.sin() * 2.2), (x + angle.cos() * 4.6, y + angle.sin() * 4.6), rgb(0x1B1C20), 1.6);
+        }
+    }
+    for x in [r.cx() - 30.0, r.cx() - 10.0, r.cx() + 10.0, r.cx() + 30.0] {
+        g.dot(x, r.bottom() - 11.0, 2.4, rgb(0x15161A));
     }
 }

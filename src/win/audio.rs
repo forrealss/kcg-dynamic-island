@@ -5,7 +5,7 @@ use windows::{
     Win32::{
         Foundation::PROPERTYKEY,
         Media::Audio::{Endpoints::*, *},
-        System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
+        System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, STGM_READ},
     },
     core::*,
 };
@@ -63,6 +63,13 @@ pub fn start(link: Link) -> Sender<Ask> {
             v.RegisterControlChangeNotify(&changes)?;
             Ok(v)
         };
+        // Bentuk perangkatnya: 3 headphone, 5 headset.
+        let headset = || -> Option<bool> {
+            let store = all.GetDefaultAudioEndpoint(eRender, eMultimedia).ok()?.OpenPropertyStore(STGM_READ).ok()?;
+            let form = u32::try_from(&store.GetValue(&PKEY_AudioEndpoint_FormFactor).ok()?).ok()?;
+            Some(form == 3 || form == 5)
+        };
+        let mut worn = headset();
         let mut now = connect().ok();
         let mut last = None;
         let tell = |now: &Option<IAudioEndpointVolume>, last: &mut Option<(f32, bool)>| {
@@ -93,6 +100,13 @@ pub fn start(link: Link) -> Sender<Ask> {
                         let _ = v.UnregisterControlChangeNotify(&changes);
                     }
                     now = connect().ok();
+                    let new = headset();
+                    if let (Some(a), Some(b)) = (worn, new)
+                        && a != b
+                    {
+                        link.send(News::Headset(b));
+                    }
+                    worn = new.or(worn);
                 }
                 _ => {}
             }

@@ -5,18 +5,19 @@ use crate::{
     core::{lyrics, lyrics::Found, media::Track, notes::{Note, Notes}, prayer, quick, tasks::{Task, Tasks}, timers::{Plan, Timers}, weather, weather::Report},
     field::Go,
     geom::{Rect, rect},
-    gfx::{Gfx, Picture, Surface, Txt},
+    gfx::{Gfx, Picture, Skin, Surface, Txt},
     motion::{Anim, Ease},
     news::{Link, News},
     notch::{Controller, PANEL_WIDTH, scale},
     pages,
-    settings::{Look, Place, Settings, Slot, Store},
-    theme::{BLUE, Color, RED, Theme},
+    options::Options,
+    settings::{AlertDuration, AlertSound, NotchBackdrop, NotchStyle, Place, PrayerSound, Settings, Store, WorshipMode},
+    theme::{BLUE, Color, Theme},
     ui::{Hit, Scrolled, Ui},
-    win::{audio, brightness, media as player, radio, shell, shell::{Choice, Tray}, system::{Reader, Stats}, window::{self, Input, Monitor, Window}},
+    win::{audio, brightness, media as player, radio::{self, Change}, shell, sound::Sound, tone, wallpaper, shell::{Choice, Tray}, system::{Reader, Stats}, window::{self, Input, Monitor, Window}},
 };
 #[cfg(test)]
-use crate::core::media;
+use crate::{core::media, settings::NotchTheme};
 #[cfg(test)]
 use std::path::Path;
 use std::{
@@ -26,7 +27,6 @@ use std::{
     time::Instant,
 };
 use windows::{
-    Devices::Radios::RadioKind,
     Win32::{
         Foundation::{HANDLE, HWND},
         System::Threading::{CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, INFINITE, SetWaitableTimer, TIMER_ALL_ACCESS},
@@ -34,24 +34,42 @@ use windows::{
     },
 };
 
-/// Isi panel sedikit dikecilkan, seperti pilihan bawaan versi aslinya.
-const COMPACT: f32 = 0.88;
+mod idle;
+pub use idle::{Hud, Look};
+use idle::{Eyes, Glancer};
+
 /// Ruang tambahan di bawah dan samping untuk pantulan saat membuka.
 const BOUNCE: f32 = 28.0;
-const CLOSED_HEIGHT: f32 = 34.0;
 const LEAST_WIDTH: f32 = 204.0;
 pub const HEADER: f32 = 50.0;
 const PEEK: f64 = 5000.0;
 
+#[derive(Clone, Debug)]
 pub struct Alert {
     pub icon: &'static str,
     pub title: String,
     pub text: String,
+    pub warn: bool,
+    /// None berarti nada pilihan pengguna.
+    pub sound: Option<AlertSound>,
+}
+
+impl Alert {
+    pub fn new(icon: &'static str, title: impl Into<String>, text: impl Into<String>) -> Alert {
+        Alert { icon, title: title.into(), text: text.into(), warn: false, sound: None }
+    }
 }
 
 pub enum Undo {
     Task(Task),
     Note(Note),
+}
+
+/// Untuk apa kotanya sedang dipilih.
+#[derive(Clone, Copy, PartialEq)]
+enum Picking {
+    Worship,
+    Weather,
 }
 
 /// Penggeser yang sedang dipegang.
@@ -72,11 +90,22 @@ pub struct App {
     pub page: Page,
     start: Instant,
     mon: Monitor,
-    hidden: bool,
+    pub look: Look,
+    glancer: Glancer,
+    eyes: Eyes,
+    eyes_on: bool,
+    hud: Option<(Hud, f64)>,
+    /// Notch yang sedang digeser: letak kursor, geseran awal, dan apakah sudah bergerak.
+    grab: Option<(i32, f32, bool)>,
+    glass: Option<Picture>,
+    glass_of: String,
+    pub options: Option<Options>,
+    pub unsaved: bool,
     surface: Option<Surface>,
 
     progress: Anim,
     closed_w: Anim,
+    closed_h: Anim,
     open_h: Anim,
     fade: Anim,
     slide: Anim,
@@ -121,7 +150,11 @@ pub struct App {
     pub light: bool,
     pub power_menu: bool,
     pub armed: Option<(Daya, f64)>,
-    hud: f64,
+    pub hotspot: Option<bool>,
+    plugged: Option<bool>,
+    warned: u8,
+    adzan: Option<Sound>,
+    paused_music: bool,
 
     pub kind: Clockwork,
     pub timers: Timers,
@@ -138,6 +171,7 @@ pub struct App {
     pub cities: Option<Vec<Place>>,
     pub cities_offline: bool,
     city_ask: Option<f64>,
+    picking: Picking,
     prayed: i64,
     pub alert: Option<Alert>,
     alert_until: f64,
@@ -152,6 +186,13 @@ impl App {
         a.tray = Some(Tray::new(a.win.hwnd));
         a.player = Some(player::start(a.link.clone()));
         a.audio = Some(audio::start(a.link.clone()));
+        if a.set.hud_brightness {
+            a.screen = Some(brightness::start(a.link.clone()));
+        }
+        radio::watch(a.link.clone());
+        window::hear_caps(a.win.hwnd, a.set.hud_caps_lock);
+        a.ctl.pinned = a.set.keep_open;
+        a.ctl.open = a.set.keep_open;
         a.win.show(true);
         Ok(a)
     }
@@ -159,7 +200,8 @@ impl App {
     /// Tanpa ikon tray dan tanpa thread latar, juga untuk memotret tampilan.
     fn quiet(folder: PathBuf) -> windows::core::Result<App> {
         let store = Store(folder);
-        let set: Settings = store.load("pengaturan.json");
+        let set = store.settings();
+        clock::set_style(set.clock);
         let (to, news) = channel();
         let win = Window::new()?;
         let link = Link::new(to, win.hwnd);
@@ -169,15 +211,25 @@ impl App {
             g: Gfx::new()?,
             win,
             tray: None,
-            th: Theme::new(set.look == Look::Light || set.look == Look::Windows && light, set.accent),
-            ctl: Controller::new(set.by_click),
-            page: set.last_page,
+            th: Theme::of(&set, light),
+            ctl: Controller::new(set.trigger == crate::settings::NotchTrigger::Click),
+            page: if set.remember_last_page { set.last_page } else { set.pages[0] },
             start: Instant::now(),
-            mon: window::monitor(),
-            hidden: false,
+            mon: window::monitor(&set.notch_monitor),
+            look: Look::Full,
+            glancer: Glancer::default(),
+            eyes: Eyes::default(),
+            eyes_on: false,
+            hud: None,
+            grab: None,
+            glass: None,
+            glass_of: String::new(),
+            options: None,
+            unsaved: false,
             surface: None,
             progress: Anim::still(0.0),
             closed_w: Anim::still(LEAST_WIDTH),
+            closed_h: Anim::still(set.closed_height as f32),
             open_h: Anim::still(208.0),
             fade: Anim::still(1.0),
             slide: Anim::still(0.0),
@@ -217,7 +269,11 @@ impl App {
             light,
             power_menu: false,
             armed: None,
-            hud: f64::MIN,
+            hotspot: None,
+            plugged: None,
+            warned: 100,
+            adzan: None,
+            paused_music: false,
             kind: Clockwork::Timer,
             timers: store.load("waktu.json"),
             tasks: store.load("tugas.json"),
@@ -225,7 +281,7 @@ impl App {
             notes: store.load("catatan.json"),
             note: 0,
             undo: None,
-            weather: weather.filter(|_| weather_of == set.place),
+            weather: weather.filter(|_| weather_of.as_ref() == set.weather_place.as_ref().or(set.place.as_ref())),
             weather_of,
             weather_tried: 0,
             weather_busy: false,
@@ -233,6 +289,7 @@ impl App {
             cities: None,
             cities_offline: false,
             city_ask: None,
+            picking: Picking::Worship,
             prayed: unix_ms() / 1000,
             alert: None,
             alert_until: 0.0,
@@ -253,19 +310,73 @@ impl App {
         Ok(a)
     }
 
+    pub fn gfx(&self) -> &Gfx {
+        &self.g
+    }
+    /// Sasaran gambar yang pernah dipakai jendela besar menyimpan memorinya; yang baru mulai dari kecil lagi.
+    pub fn renew_gfx(&mut self) {
+        if let Ok(g) = Gfx::new() {
+            self.g = g;
+            self.dirty = true;
+        }
+    }
+    pub fn link(&self) -> Link {
+        self.link.clone()
+    }
+    pub fn folder(&self) -> String {
+        let _ = std::fs::create_dir_all(&self.store.0);
+        self.store.0.display().to_string()
+    }
+    pub fn dpi(&self) -> f32 {
+        self.mon.dpi
+    }
+    pub fn floating(&self) -> bool {
+        self.set.style == NotchStyle::Floating
+    }
+    /// Ukuran notch tertutup, untuk pratinjau di Pengaturan.
+    pub fn closed_size(&self) -> (f32, f32) {
+        (self.closed_w.to(), self.closed_h.to())
+    }
+    pub fn paint_closed(&self, g: &Gfx, r: Rect, now: f64) {
+        self.paint_idle(g, r, now);
+    }
+    pub fn close_notch(&mut self) {
+        if !self.ctl.pinned {
+            self.ctl.close();
+        }
+    }
     pub fn pinned(&self) -> bool {
         self.ctl.pinned
     }
     pub fn now(&self) -> f64 {
         self.start.elapsed().as_secs_f64() * 1000.0
     }
-    fn plan(&self) -> Plan {
-        Plan { focus: self.set.focus_minutes, short: self.set.short_minutes, long: self.set.long_minutes }
+    pub fn plan(&self) -> Plan {
+        let s = &self.set;
+        Plan { focus: s.pomodoro_focus as i64, short: s.pomodoro_short as i64, long: s.pomodoro_long as i64, every: s.pomodoro_long_every as u32, auto: s.pomodoro_auto_next }
     }
-    /// Selisih UTC di kota jadwal salat, dalam detik.
+    /// Lama gerakan menurut pengaturan.
+    pub fn ms(&self, length: f64) -> f64 {
+        length * if self.set.fast_animation { 0.55 } else { 1.0 }
+    }
+    /// Selisih UTC di kota jadwal ibadah, dalam detik.
     pub fn place_offset(&self) -> i64 {
-        let Some(p) = &self.set.place else { return clock::offset() };
-        prayer::fixed_offset(&p.zone).or_else(|| self.weather.as_ref().map(|w| w.offset)).unwrap_or_else(clock::offset)
+        let Some(p) = self.set.place.as_ref().filter(|_| self.set.worship == WorshipMode::Prayer) else { return clock::offset() };
+        prayer::fixed_offset(&p.zone).or_else(|| self.weather.as_ref().filter(|_| self.set.weather_place.is_none()).map(|w| w.offset)).unwrap_or_else(clock::offset)
+    }
+    pub fn worship_source(&self) -> Option<prayer::Source<'_>> {
+        let s = &self.set;
+        match s.worship {
+            WorshipMode::Custom => Some(prayer::Source::Custom(&s.custom_times)),
+            WorshipMode::Prayer => s.place.as_ref().map(|p| prayer::Source::Prayer(p, prayer::Rules { method: s.prayer_method, hanafi: s.hanafi_asr, corrections: &s.prayer_corrections })),
+        }
+    }
+    pub fn worship(&self) -> Option<prayer::Around> {
+        self.worship_source()?.around(unix_ms() / 1000, self.place_offset())
+    }
+    /// Kota untuk cuaca; bawaannya sama dengan kota salat.
+    pub fn weather_city(&self) -> Option<&Place> {
+        self.set.weather_place.as_ref().or(self.set.place.as_ref())
     }
 
     // ---------------------------------------------------------------- lingkaran utama
@@ -290,11 +401,12 @@ impl App {
             self.step(now);
             let moving = self.moving(now);
             // Keadaan akhir setelah gerakannya selesai juga harus digambar, supaya jendelanya kembali kecil.
-            if (self.dirty || moving || self.moved) && !self.hidden {
+            if (self.dirty || moving || self.moved) && self.look != Look::Hidden {
                 self.dirty = false;
                 self.paint();
             }
             self.moved = moving;
+            self.paint_options();
             let wait = if moving { 1000.0 / self.fps() - (self.now() - now) } else { self.wake(now) - self.now() };
             self.sleep(timer, wait);
         }
@@ -304,9 +416,10 @@ impl App {
         }
     }
 
-    /// Bergerak secepat layarnya, kecuali saat hemat baterai.
+    /// Bergerak secepat layarnya atau pilihan pengguna, dan paling cepat 60 saat hemat baterai.
     fn fps(&self) -> f64 {
-        if self.stats.saver { 30.0 } else { self.mon.hz as f64 }
+        let wanted = self.set.fps.map_or(self.mon.hz as f64, f64::from);
+        if self.stats.saver { wanted.min(60.0) } else { wanted }
     }
 
     fn sleep(&self, timer: Option<HANDLE>, ms: f64) {
@@ -327,7 +440,7 @@ impl App {
     }
 
     fn moving(&self, now: f64) -> bool {
-        [&self.progress, &self.closed_w, &self.open_h, &self.fade, &self.slide, &self.glow].iter().any(|a| a.moving(now))
+        [&self.progress, &self.closed_h, &self.closed_w, &self.open_h, &self.fade, &self.slide, &self.glow].iter().any(|a| a.moving(now))
     }
 
     /// Kapan paling lambat harus bangun lagi.
@@ -346,8 +459,11 @@ impl App {
         if self.alert.is_some() {
             soon(self.alert_until);
         }
-        if now < self.hud {
-            soon(self.hud);
+        if let Some((_, until)) = &self.hud {
+            soon(*until);
+        }
+        if let Some(t) = self.options.as_ref().and_then(|o| o.wake(now)) {
+            soon(t);
         }
         if self.ctl.open {
             if self.focus.is_some() {
@@ -361,11 +477,20 @@ impl App {
                 Page::Timer if self.timers.stopwatch.running() && self.kind == Clockwork::Stopwatch => soon(now + 50.0),
                 _ => {}
             }
-        } else if let (Found::Ready(l), Some(t)) = (&self.lyrics, &self.track)
-            && t.playing
-            && let Some(next) = l.next_at(t.now(unix_ms()) + self.set.lyrics_offset)
-        {
-            soon(now + ((next - t.now(unix_ms()) - self.set.lyrics_offset) as f64 / t.rate).max(0.0) + 5.0);
+        } else {
+            if self.eyes_on {
+                soon(self.eyes.next);
+            }
+            if now < 4000.0 {
+                soon(now + 16.0); // selama sapaannya tampil
+            }
+            let shift = self.set.lyrics_offset_ms as i64;
+            if let (Found::Ready(l), Some(t)) = (&self.lyrics, &self.track)
+                && t.playing
+                && let Some(next) = l.next_at(t.now(unix_ms()) + shift)
+            {
+                soon(now + ((next - t.now(unix_ms()) - shift) as f64 / t.rate).max(0.0) + 5.0);
+            }
         }
         if let Some(left) = [self.timers.timer.ends, self.timers.pomodoro.clock.ends].into_iter().flatten().map(|e| e - unix_ms()).min() {
             soon(now + (left.rem_euclid(1000) + 2) as f64);
@@ -395,6 +520,10 @@ impl App {
             self.armed = None;
             self.dirty = true;
         }
+        if self.hud.as_ref().is_some_and(|h| now >= h.1) {
+            self.hud = None;
+            self.dirty = true;
+        }
         self.ring(now);
         if now - self.ticked >= 1000.0 {
             self.ticked = now;
@@ -405,13 +534,18 @@ impl App {
         }
         if self.ctl.open {
             self.dirty |= self.focus.is_some() || self.page == Page::Timer || self.page == Page::Music && self.track.as_ref().is_some_and(|t| t.playing);
-        } else {
-            self.refresh_idle(now);
         }
-        let height = if self.alert.is_some() { 96.0 } else { pages::height(self) };
+        self.refresh_idle(now);
+        let height = match &self.alert {
+            Some(a) => pages::alert_height(&self.g, a, self.set.alert_style),
+            None => pages::height(self),
+        };
         if height != self.open_h.to() {
             // Selagi mulai terbuka langsung memakai ukuran akhir, agar hanya ada satu gerakan.
-            if self.progress.at(now) < 0.05 { self.open_h = Anim::still(height) } else { self.open_h.go(now, height, 240.0, Ease::Smooth) }
+            if self.progress.at(now) < 0.05 { self.open_h = Anim::still(height) } else { {
+                let time = self.ms(240.0);
+                self.open_h.go(now, height, time, Ease::Smooth)
+            }}
             self.dirty = true;
         }
         self.glows(now);
@@ -424,37 +558,85 @@ impl App {
         }
         self.stats = self.reader.read(self.stats);
         self.dirty |= self.ctl.open;
-        let hide = self.set.hide_fullscreen && window::fullscreen(&self.mon, self.win.hwnd);
-        if hide != self.hidden {
-            self.hidden = hide;
-            if hide {
-                self.ctl.close();
-                self.surface = None;
-            }
-            self.win.show(!hide);
-            self.dirty = true;
-            if !hide && self.alert.is_none() && !self.alerts.is_empty() {
-                self.next_alert(now);
-            }
-        }
+        self.refresh_look(now);
+        self.power(now);
+        self.refresh_glass();
         let local = clock::local();
-        for t in self.tasks.due(local) {
-            self.announce(Alert { icon: "\u{E9D5}", text: t.schedule(local), title: t.title }, now);
+        for t in self.tasks.due(local, self.set.task_morning_hour) {
+            if self.set.task_alerts {
+                let when = t.schedule(local);
+                self.announce(Alert::new("\u{E9D5}", t.title, when), now);
+            }
             self.store.save("tugas.json", &self.tasks);
         }
         let (from, unix) = (self.prayed, unix_ms() / 1000);
         self.prayed = unix;
         // Lewat dari lima menit, misalnya karena laptop tidur, pengingatnya tidak lagi berguna.
-        if let Some(p) = self.set.place.clone().filter(|_| self.set.prayer_alerts && unix - from < 300) {
-            let offset = self.place_offset();
-            for (i, at, early) in prayer::due(&p, offset, from, unix, self.set.prayer_early) {
-                let name = prayer::NAMES[i];
-                let title = if early { format!("{} menit lagi {name}", self.set.prayer_early) } else { format!("Waktunya {name}") };
-                self.announce(Alert { icon: "\u{E823}", title, text: format!("{}  ·  {}", clock::hm(at + offset), p.name) }, now);
+        if unix - from < 300 {
+            let (offset, early) = (self.place_offset(), self.set.prayer_early_minutes as i64);
+            let due = self.worship_source().map_or(vec![], |s| s.due(offset, from, unix, early));
+            for (time, soon) in due {
+                self.call(time, soon, offset, now);
             }
+        }
+        if self.adzan.as_ref().is_some_and(Sound::over) {
+            self.stop_adzan();
         }
         if self.ctl.open && self.page == Page::Weather || self.weather.is_some() && self.ctl.open && self.page == Page::Home {
             self.ensure_weather(false);
+        }
+    }
+
+    /// Pengisi daya dipasang atau dilepas, dan baterai yang hampir habis.
+    fn power(&mut self, now: f64) {
+        let (s, before) = (self.stats, self.plugged.replace(self.stats.plugged));
+        let Some(percent) = s.battery.filter(|_| self.set.hud_power) else { return };
+        if before.is_some_and(|b| b != s.plugged) && !self.set.quiet_mode {
+            let hud = if s.plugged { Hud::text("\u{E945}", "Mengisi daya") } else { Hud::text("\u{E83F}", "Memakai baterai") };
+            self.show_hud(Hud { value: format!("{percent}%"), ..hud }, now);
+        }
+        // Sekali di 20% dan sekali di 10%, lalu diam sampai diisi lagi.
+        if s.plugged || percent > 25 {
+            self.warned = 100;
+            return;
+        }
+        let limit = if percent <= 10 { 10 } else if percent <= 20 { 20 } else { 100 };
+        if limit < self.warned {
+            self.warned = limit;
+            self.announce(Alert { warn: true, ..Alert::new("\u{E850}", format!("Baterai tinggal {percent}%"), "Hubungkan pengisi daya.") }, now);
+        }
+    }
+
+    /// Waktu ibadah tiba, atau sebentar lagi tiba.
+    fn call(&mut self, time: prayer::Time, soon: bool, offset: i64, now: f64) {
+        let at = clock::hm(time.at + offset);
+        let quiet = self.set.prayer_sound == PrayerSound::None;
+        if soon {
+            let a = Alert::new("\u{E823}", format!("{} menit lagi {}", self.set.prayer_early_minutes, time.name), at);
+            return self.announce(Alert { sound: quiet.then_some(AlertSound::None), ..a }, now);
+        }
+        if !self.set.prayer_alerts {
+            return;
+        }
+        let file = matches!(self.set.prayer_sound, PrayerSound::File | PrayerSound::Takbir) && std::path::Path::new(&self.set.prayer_sound_file).exists();
+        let text = match &self.set.place {
+            Some(p) if self.set.worship == WorshipMode::Prayer => format!("{at}  ·  {}", p.name),
+            _ => at,
+        };
+        self.announce(Alert { sound: (quiet || file).then_some(AlertSound::None), ..Alert::new("\u{E823}", format!("Waktunya {}", time.name), text) }, now);
+        if file && !self.set.quiet_mode {
+            self.stop_adzan();
+            let most = (self.set.prayer_sound == PrayerSound::Takbir).then_some(self.set.prayer_takbir_seconds as f64);
+            self.adzan = Sound::play(&self.set.prayer_sound_file, self.set.prayer_volume as f64 / 100.0, most);
+            if self.adzan.is_some() && self.set.prayer_pause_music && self.track.as_ref().is_some_and(|t| t.playing) {
+                self.paused_music = true;
+                self.play(player::Ask::Toggle);
+            }
+        }
+    }
+    fn stop_adzan(&mut self) {
+        if self.adzan.take().is_some() && std::mem::take(&mut self.paused_music) {
+            self.play(player::Ask::Toggle);
         }
     }
 
@@ -464,33 +646,47 @@ impl App {
         let timer = self.timers.timer.tick(unix);
         let phase = self.timers.pomodoro.tick(&plan, unix);
         if timer {
-            self.announce(Alert { icon: "\u{E916}", title: "Waktu habis".into(), text: format!("Timer {} selesai", clock::left(self.timers.timer.length / 1000)) }, now);
+            self.announce(Alert::new("\u{E916}", "Waktu habis", format!("Timer {} selesai", clock::left(self.timers.timer.length / 1000))), now);
         }
         if let Some(p) = phase {
             let next = self.timers.pomodoro;
-            self.announce(Alert { icon: "\u{E916}", title: format!("{} selesai", p.name()), text: format!("Sekarang: {}, {}", next.phase.name().to_lowercase(), clock::left(next.clock.length / 1000)) }, now);
+            let text = format!("{}: {}, {}", if plan.auto { "Sekarang" } else { "Berikutnya" }, next.phase.name().to_lowercase(), clock::left(next.clock.length / 1000));
+            let sound = (!self.set.pomodoro_sound).then_some(AlertSound::None);
+            self.announce(Alert { sound, ..Alert::new("\u{E916}", format!("{} selesai", p.name()), text) }, now);
         }
         if timer || phase.is_some() {
             self.store.save("waktu.json", &self.timers);
         }
     }
 
-    fn announce(&mut self, a: Alert, now: f64) {
+    pub fn announce(&mut self, a: Alert, now: f64) {
+        // Dalam mode tenang, waktunya tetap berjalan tetapi tidak ada yang muncul atau berbunyi.
+        if self.set.quiet_mode {
+            return;
+        }
         self.alerts.push_back(a);
         // Selama layar penuh notch-nya tidak terlihat, jadi pengingatnya menunggu.
-        if self.alert.is_none() && !self.hidden {
+        if self.alert.is_none() && self.look != Look::Hidden {
             self.next_alert(now);
         }
     }
     fn next_alert(&mut self, now: f64) {
+        if self.alert.is_some() {
+            self.stop_adzan();
+        }
         self.alert = self.alerts.pop_front();
         self.dirty = true;
-        if self.alert.is_some() {
+        if let Some(a) = &self.alert {
+            tone::play(a.sound.unwrap_or(self.set.alert_sound), self.set.alert_volume);
             self.blur(false);
-            self.alert_until = now + 8000.0;
+            let long = match self.set.alert_duration {
+                AlertDuration::Short => 4000.0,
+                AlertDuration::Normal => 8000.0,
+                AlertDuration::Long => 15_000.0,
+            };
+            self.alert_until = now + long;
             self.ctl.peek(now, 60_000.0);
             self.ctl.hold(true, now);
-            shell::ding();
         } else {
             self.ctl.hold(self.focus.is_some(), now);
             if !self.ctl.pinned && self.mouse.is_none() {
@@ -502,10 +698,11 @@ impl App {
     fn opened(&mut self, now: f64) {
         self.was_open = self.ctl.open;
         let open = self.ctl.open;
-        self.progress.go(now, if open { 1.0 } else { 0.0 }, if open { 420.0 } else { 280.0 }, if open { Ease::Springy } else { Ease::Smooth });
+        let time = self.ms(if open { 420.0 } else { 280.0 });
+        self.progress.go(now, if open { 1.0 } else { 0.0 }, time, if open { Ease::Springy } else { Ease::Smooth });
         self.dirty = true;
         if open {
-            if self.page == Page::Settings {
+            if !self.set.pages.contains(&self.page) {
                 self.page = self.set.last_page;
             }
             self.entered(now);
@@ -516,6 +713,8 @@ impl App {
             self.pressed = None;
             // Waktu halaman ditutup, daftar hasil dan menu tidak perlu menunggu pengguna.
             (self.city, self.cities, self.power_menu, self.armed) = (false, None, false, None);
+            // Dibuka lagi pada halaman pilihan pengguna, bukan yang sempat tampil sendiri.
+            self.page = if self.set.remember_last_page { self.set.last_page } else { self.set.pages[0] };
         }
     }
     fn entered(&mut self, _now: f64) {
@@ -547,35 +746,52 @@ impl App {
 
     // ---------------------------------------------------------------- menggambar
 
-    fn k(&self) -> f32 {
-        scale(self.set.scale, self.mon.w as f32 / self.mon.dpi) * self.mon.dpi
+    /// Skala notch dalam piksel layar.
+    pub fn k(&self) -> f32 {
+        scale(self.set.scale_percent as u32, self.mon.w as f32 / self.mon.dpi) * self.mon.dpi
+    }
+    /// Isi panel sedikit dikecilkan bila diringkas.
+    fn compact(&self) -> f32 {
+        if self.set.compact_notch { 0.88 } else { 1.0 }
+    }
+    /// Jarak dari tepi atas layar untuk gaya melayang.
+    fn top(&self) -> f32 {
+        if self.set.style == NotchStyle::Floating { self.set.top_margin as f32 } else { 0.0 }
+    }
+    /// Geseran dari tengah layar yang masih menyisakan tempat untuk panelnya.
+    pub fn offset(&self, wanted: f32) -> f32 {
+        let most = ((self.mon.w as f32 / self.mon.dpi - PANEL_WIDTH * self.k() / self.mon.dpi) / 2.0).max(0.0);
+        if wanted.abs() < 12.0 { 0.0 } else { wanted.clamp(-most, most) }
+    }
+    /// Titik tengah notch di layar, dalam piksel.
+    fn middle(&self) -> i32 {
+        let wanted = self.grab.map_or(self.set.notch_offset as f32, |g| if g.2 { g.1 + (window::cursor().0 - g.0) as f32 / self.mon.dpi } else { g.1 });
+        self.mon.left + self.mon.w / 2 + (self.offset(wanted) * self.mon.dpi).round() as i32
     }
 
     fn paint(&mut self) {
         let now = self.now();
-        let (p, k) = (self.progress.at(now), self.k());
+        let (p, k, c, top) = (self.progress.at(now), self.k(), self.compact(), self.top());
         let small = !self.ctl.open && p <= 0.0;
-        let (cw, oh) = (self.closed_w.at(now), self.open_h.at(now) * COMPACT);
         let (w, h) = if small {
-            (self.closed_w.to().max(cw) + 20.0, CLOSED_HEIGHT)
+            (self.closed_w.to().max(self.closed_w.at(now)) + 20.0, self.closed_h.to().max(self.closed_h.at(now)))
         } else {
-            (PANEL_WIDTH + 40.0, oh.max(self.open_h.to() * COMPACT) + BOUNCE)
+            (PANEL_WIDTH + 40.0, self.open_h.at(now).max(self.open_h.to()) * c + BOUNCE)
         };
-        let (pw, ph) = ((w * k).ceil() as i32, (h * k).ceil() as i32);
+        let (pw, ph) = ((w * k).ceil() as i32, ((h + top) * k).ceil() as i32);
         if self.surface.as_ref().is_none_or(|s| s.w != pw || s.h != ph) {
             self.surface = None; // yang lama dilepas dulu, supaya tidak ada dua sekaligus
             self.surface = Surface::new(pw, ph).ok();
         }
         let Some(surface) = self.surface.take() else { return };
-        let drawn = self.draw(&surface, now, p, k);
-        if drawn.is_err() {
+        if self.draw(&surface, now, p, k).is_err() {
             // Sasaran gambarnya hilang, misalnya setelah layar berganti: dibuat ulang.
             if let Ok(g) = Gfx::new() {
                 self.g = g;
             }
             self.dirty = true;
         } else {
-            self.win.present(&surface, self.mon.left + (self.mon.w - pw) / 2, self.mon.top);
+            self.win.present(&surface, self.middle() - pw / 2, self.mon.top);
         }
         self.surface = Some(surface);
     }
@@ -583,52 +799,63 @@ impl App {
     fn draw(&mut self, s: &Surface, now: f64, p: f32, k: f32) -> windows::core::Result<()> {
         let g = &self.g;
         g.begin(s)?;
-        let (cw, oh, mid) = (self.closed_w.at(now), self.open_h.at(now) * COMPACT, s.w as f32 / 2.0);
-        let width = (cw + (PANEL_WIDTH * COMPACT - cw) * p).max(0.0);
+        let (c, top, mid) = (self.compact(), self.top(), s.w as f32 / 2.0);
+        let (cw, ch, oh) = (self.closed_w.at(now), self.closed_h.at(now), self.open_h.at(now) * c);
+        let width = (cw + (PANEL_WIDTH * c - cw) * p).max(0.0);
         // Tingginya sedikit menyusul lebarnya, jadi notch terasa mengalir turun, bukan sekadar membesar.
         let grow = if p > 0.0 && p < 1.0 { p.powf(1.3) } else { p };
-        let height = (CLOSED_HEIGHT + (oh - CLOSED_HEIGHT) * grow).max(0.0);
+        let height = (ch + (oh - ch) * grow).max(0.0);
         let glow = self.glow.at(now);
-        g.place(k, mid, 0.0);
-        g.notch(rect(-width / 2.0, 0.0, width, height), p, self.th.surface, (glow > 0.0).then(|| self.glow_of.fade(glow)));
+        let shape = rect(-width / 2.0, 0.0, width, height);
+        g.place(k, mid, top * k);
+        let skin = self.skin((glow > 0.0).then(|| self.glow_of.fade(glow)));
+        g.notch(shape, p, &skin);
 
         let closed = (1.0 - p * 4.0).clamp(0.0, 1.0);
         if closed > 0.0 {
-            g.clip(rect(-width / 2.0, 0.0, width, height));
+            g.clip(shape);
             g.alpha.set(closed);
-            let target = self.closed_w.to();
-            self.paint_idle(g, rect(-target / 2.0, 0.0, target, CLOSED_HEIGHT), now);
+            let (w, h) = (self.closed_w.to(), self.closed_h.to());
+            self.paint_idle(g, rect(-w / 2.0, 0.0, w, h), now);
             g.unclip();
         }
         let shown = ((p - 0.55) / 0.45).clamp(0.0, 1.0);
         let mut out = (vec![], vec![]);
         if shown > 0.0 {
             // Isinya ikut tumbuh dari tepi atas bersama bentuknya.
-            let z = k * COMPACT * (0.92 + 0.08 * p.clamp(0.0, 1.0));
-            let (ox, tall) = (mid - PANEL_WIDTH / 2.0 * z, self.open_h.to());
-            g.place(k, mid, 0.0);
-            g.clip(rect(-width / 2.0, 0.0, width, height));
-            g.place(z, ox, 0.0);
+            let z = k * c * (0.92 + 0.08 * p.clamp(0.0, 1.0));
+            let (ox, oy, tall) = (mid - PANEL_WIDTH / 2.0 * z, top * k, self.open_h.to());
+            g.place(k, mid, oy);
+            g.clip(shape);
+            g.place(z, ox, oy);
             g.alpha.set(shown);
-            let mouse = self.mouse.filter(|_| self.ctl.open && self.drag.is_none()).map(|(x, y)| ((x - ox) / z, y / z));
+            let mouse = self.mouse.filter(|_| self.ctl.open && self.drag.is_none()).map(|(x, y)| ((x - ox) / z, (y - oy) / z));
             let th = match &self.cover {
                 Some((_, c)) if glow > 0.5 => self.th.tinted(*c),
                 _ => self.th,
             };
             let mut ui = Ui::new(g, th, mouse, self.pressed.clone(), &self.scrolls);
             if let Some(a) = &self.alert {
-                pages::alert(&mut ui, a, rect(0.0, 0.0, PANEL_WIDTH, 96.0));
+                pages::alert(&mut ui, a, self.set.alert_style, rect(0.0, 0.0, PANEL_WIDTH, tall));
             } else {
                 pages::header(self, &mut ui);
                 g.alpha.set(shown * self.fade.at(now));
-                g.place(z, ox + self.slide.at(now) * z, 0.0);
+                g.place(z, ox + self.slide.at(now) * z, oy);
                 pages::paint(self, &mut ui, rect(0.0, HEADER, PANEL_WIDTH, tall - HEADER));
                 if let Some((text, ..)) = &self.undo {
                     pages::undo(&mut ui, text, rect(0.0, tall - 50.0, PANEL_WIDTH, 40.0));
                 }
             }
             out = (ui.hits, ui.scrolled);
-            g.place(k, mid, 0.0);
+            // Indikator melayang di atas notch yang terbuka.
+            if let Some((h, _)) = self.hud.as_ref().filter(|h| now < h.1) {
+                g.place(z, ox, oy);
+                let w = h.width(g, Txt::new(13.0, self.th.fg).bold());
+                let pill = rect((PANEL_WIDTH - w) / 2.0, 8.0, w, 34.0);
+                g.fill(pill, 16.0, self.th.panel);
+                h.paint(g, &self.th, pill);
+            }
+            g.place(k, mid, oy);
             g.unclip();
         }
         g.end()?;
@@ -636,127 +863,66 @@ impl App {
         Ok(())
     }
 
-    /// Skala dan tepi kiri panel, untuk menerjemahkan posisi mouse.
-    fn panel(&self) -> (f32, f32) {
+    /// Warna, butiran, dan kaca notch menurut pengaturan. Letak kacanya dihitung dari titik tengah atas notch.
+    pub fn skin(&self, glow: Option<Color>) -> Skin<'_> {
+        let s = &self.set;
         let k = self.k();
-        let w = ((PANEL_WIDTH + 40.0) * k).ceil();
-        (k * COMPACT, w / 2.0 - PANEL_WIDTH / 2.0 * k * COMPACT)
+        let glass = self.glass.as_ref().filter(|_| s.backdrop == NotchBackdrop::Glass).map(|g| {
+            let left = (self.mon.left - self.middle()) as f32 / k;
+            (g, rect(left, -self.top(), self.mon.w as f32 / k, self.mon.h as f32 / k))
+        });
+        let share = match &glass {
+            Some((g, _)) => self.th.tint_over(wallpaper::tone(g), s.glass_tint as f32 / 100.0),
+            None => s.opacity_percent as f32 / 100.0,
+        };
+        Skin { floating: s.style == NotchStyle::Floating, closed: s.closed_height as f32, top: self.th.surface.fade(share), bottom: self.th.bottom.fade(share), glow, grain: s.surface_grain, glass }
     }
 
-    // ---------------------------------------------------------------- notch tertutup
-
-    fn slot(&self, s: Slot, local: i64) -> String {
-        match s {
-            Slot::Empty => String::new(),
-            Slot::Clock => clock::hm(local),
-            Slot::Date => clock::short_date(local),
-            Slot::Battery => self.stats.battery.map_or(String::new(), |b| format!("{b}%")),
-            Slot::Cpu => self.stats.cpu.map_or(String::new(), |c| format!("CPU {c}%")),
-            Slot::Ram => format!("RAM {}%", self.stats.ram),
-            Slot::Tasks => format!("{} tugas", self.tasks.left_today(local)),
-        }
-    }
-
-    /// Kegiatan di tengah notch: ikon (kosong berarti sampul lagu), teks, dan apakah itu lirik.
-    fn activity(&self, now: f64) -> Option<(&'static str, String, bool)> {
-        let unix = unix_ms();
-        if now < self.hud
-            && let Some(v) = self.volume
-        {
-            return Some(if self.muted { ("\u{E74F}", "Senyap".into(), false) } else { (pages::volume_icon(v), format!("{:.0}%", v * 100.0), false) });
-        }
-        let music = self.track.as_ref().filter(|t| t.playing);
-        let note = if self.cover.is_some() { "" } else { "\u{E8D6}" };
-        if let (Some(t), Found::Ready(l)) = (music, &self.lyrics)
-            && l.synced
-        {
-            let line = l.index(t.now(unix) + self.set.lyrics_offset).map_or(t.title.as_str(), |i| if l.lines[i].1.is_empty() { "♪" } else { &l.lines[i].1 });
-            return Some((note, line.to_owned(), true));
-        }
-        if let Some(t) = self.timers.running_text(unix) {
-            return Some(("\u{E916}", t, false));
-        }
-        if let Some(p) = &self.set.place
-            && let Some(a) = prayer::around(p, unix / 1000, self.place_offset())
-            && a.times[a.next] - unix / 1000 < 900
-        {
-            return Some(("\u{E823}", format!("{} {}", prayer::NAMES[a.next], clock::left(a.times[a.next] - unix / 1000)), false));
-        }
-        music.map(|t| (note, t.title.clone(), false))
-    }
-
-    /// Menghitung ulang isi dan lebar notch tertutup; digambar lagi hanya bila berubah.
-    fn refresh_idle(&mut self, now: f64) {
-        let local = clock::local();
-        let (left, right, activity) = (self.slot(self.set.left, local), self.slot(self.set.right, local), self.activity(now));
-        let seen = format!("{left}|{right}|{activity:?}|{}|{}", self.stats.plugged, self.cover.as_ref().map_or(0, |c| c.0.id));
-        if seen == self.idle_seen {
+    /// Menyiapkan wallpaper yang diburamkan bila gaya kaca dipakai dan wallpapernya berganti.
+    fn refresh_glass(&mut self) {
+        if self.set.backdrop != NotchBackdrop::Glass {
+            (self.glass, self.glass_of) = (None, String::new());
             return;
         }
-        self.idle_seen = seen;
-        self.dirty = true;
-        let t = Txt::new(13.0, self.th.fg).bold();
-        let bolt = |s: Slot| if s == Slot::Battery && self.stats.plugged { 16.0 } else { 0.0 };
-        let side = |s: &str, slot: Slot| if s.is_empty() { 0.0 } else { self.g.width(s, t) + 14.0 + bolt(slot) };
-        let sides = side(&left, self.set.left).max(side(&right, self.set.right));
-        let middle = activity.as_ref().map_or(24.0, |(icon, text, sings)| {
-            let most = if *sings { (480.0 - 2.0 * sides - 56.0).clamp(150.0, 240.0) } else { 190.0 };
-            let text = if *sings { most } else { self.g.width(text, t).min(most) };
-            28.0 + if icon.is_empty() { 28.0 } else { 20.0 } + text
-        });
-        let width = (2.0 * sides + middle).max(LEAST_WIDTH).ceil();
-        self.closed_w.go(now, width, 260.0, Ease::Smooth);
-    }
-
-    fn paint_idle(&self, g: &Gfx, r: Rect, now: f64) {
-        let (local, t, th) = (clock::local(), Txt::new(13.0, self.th.fg).bold(), &self.th);
-        let side = |slot: Slot, right: bool| -> f32 {
-            let text = self.slot(slot, local);
-            if text.is_empty() {
-                return 0.0;
-            }
-            let (battery, w) = (slot == Slot::Battery, g.width(&text, t));
-            let bolt = if battery && self.stats.plugged { 16.0 } else { 0.0 };
-            let x = if right { r.right() - 14.0 - w } else { r.x + 14.0 + bolt };
-            if bolt > 0.0 {
-                g.text("\u{E945}", rect(x - 16.0, r.y, 14.0, r.h), Txt::icon(11.0, th.accent_text));
-            }
-            g.text(&text, rect(x, r.y, w + 2.0, r.h), if battery && self.stats.low() { Txt { color: RED, ..t } } else { t });
-            w + 14.0 + bolt
-        };
-        let sides = side(self.set.left, false).max(side(self.set.right, true));
-        let Some((icon, text, sings)) = self.activity(now) else { return };
-        let mut mid = rect(r.x + sides + 14.0, r.y, (r.w - 2.0 * sides - 28.0).max(0.0), r.h);
-        let lead = if icon.is_empty() { 28.0 } else { 20.0 };
-        let wide = if sings { mid.w - lead } else { g.width(&text, t).min(mid.w - lead) };
-        mid.x = mid.cx() - (wide + lead) / 2.0;
-        if let (true, Some((pic, _))) = (icon.is_empty(), &self.cover) {
-            g.picture(pic, rect(mid.x, r.cy() - 10.0, 20.0, 20.0), 5.0);
-        } else {
-            g.text(icon, rect(mid.x, r.y + 1.0, 14.0, r.h), Txt::icon(13.0, th.fg));
+        let path = wallpaper::path();
+        let blur = self.set.glass_blur;
+        let key = format!("{path}|{blur}|{:?}", std::fs::metadata(&path).and_then(|m| m.modified()).ok());
+        if key != self.glass_of {
+            self.glass_of = key.clone();
+            let link = self.link.clone();
+            std::thread::spawn(move || {
+                let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+                let picture = wallpaper::blurred(&path, blur);
+                link.send(News::Glass(key, picture));
+            });
         }
-        g.text(&text, rect(mid.x + lead, r.y, wide + 1.0, r.h), if sings { t.center() } else { t });
     }
 
     /// Selama liriknya tampil, latar notch mengikuti warna sampul lagunya.
     fn glows(&mut self, now: f64) {
-        let open = self.ctl.open && self.page == Page::Music && self.alert.is_none() && self.track.is_some();
-        let sings = !self.ctl.open && self.track.as_ref().is_some_and(|t| t.playing) && matches!(&self.lyrics, Found::Ready(l) if l.synced) && now >= self.hud;
-        let want = if (open || sings) && self.cover.is_some() { 1.0 } else { 0.0 };
+        let shown = if self.ctl.open { self.page == Page::Music && self.alert.is_none() && self.track.is_some() } else { self.sings(now) };
+        let want = if shown && self.cover.is_some() && self.set.lyrics_glow { 1.0 } else { 0.0 };
         if let (true, Some((_, c))) = (want > 0.0, &self.cover) {
             self.glow_of = self.th.glow(*c);
         }
         if want != self.glow.to() {
-            self.glow.go(now, want, 420.0, Ease::Smooth);
+            let time = self.ms(420.0);
+            self.glow.go(now, want, time, Ease::Smooth);
             self.dirty = true;
         }
     }
 
     // ---------------------------------------------------------------- masukan
 
+    /// Skala dan tepi kiri panel, untuk menerjemahkan posisi mouse.
+    fn panel(&self) -> (f32, f32) {
+        let (k, c) = (self.k(), self.compact());
+        let w = ((PANEL_WIDTH + 40.0) * k).ceil();
+        (k * c, w / 2.0 - PANEL_WIDTH / 2.0 * k * c)
+    }
     fn at(&self, x: f32, y: f32) -> (f32, f32) {
         let (z, ox) = self.panel();
-        ((x - ox) / z, y / z)
+        ((x - ox) / z, (y - self.top() * self.k()) / z)
     }
     fn hit(&self, m: (f32, f32)) -> Option<Hit> {
         self.hits.iter().rev().find(|h| h.area.has(m)).cloned()
@@ -777,6 +943,11 @@ impl App {
                 self.win.track(true);
                 self.mouse = Some((x, y));
                 self.dirty |= self.ctl.open;
+                if let Some(g) = &mut self.grab {
+                    g.2 |= (window::cursor().0 - g.0).abs() >= 6;
+                    self.dirty |= g.2;
+                    return;
+                }
                 let m = self.at(x, y);
                 if let Some(d) = &mut self.drag {
                     d.value = Ui::slide_at(d.area, m.0);
@@ -793,6 +964,9 @@ impl App {
                 self.dirty = true;
                 let Some(h) = hit else {
                     self.blur(true);
+                    if !self.set.notch_locked && self.alert.is_none() && (!self.ctl.open || m.1 <= HEADER) {
+                        self.grab = Some((window::cursor().0, self.offset(self.set.notch_offset as f32), false));
+                    }
                     return;
                 };
                 match h.act {
@@ -810,6 +984,15 @@ impl App {
             Input::Up(x, y) => {
                 self.dirty = true;
                 let pressed = self.pressed.take();
+                if let Some(g) = self.grab
+                    && g.2
+                {
+                    self.set.notch_offset = self.offset(g.1 + (window::cursor().0 - g.0) as f32 / self.mon.dpi).round() as i32;
+                    self.grab = None;
+                    self.save();
+                    return;
+                }
+                self.grab = None;
                 if let Some(d) = self.drag.take() {
                     if d.act == Act::Seek
                         && let Some(t) = &mut self.track
@@ -831,8 +1014,20 @@ impl App {
             Input::Key(k) => self.key(VIRTUAL_KEY(k)),
             Input::Char(c) => self.char(c),
             Input::Blur => self.blur(false),
+            Input::Pane(p) => self.options_input(p),
+            Input::Caps => {
+                if self.set.hud_caps_lock {
+                    self.show_hud(Hud::text("\u{E84B}", if window::caps_on() { "Caps Lock aktif" } else { "Caps Lock mati" }), now);
+                }
+            }
+            Input::Look => {
+                if self.light != shell::light() {
+                    self.restyle();
+                }
+                self.refresh_glass();
+            }
             Input::Display => {
-                self.mon = window::monitor();
+                self.mon = window::monitor(&self.set.notch_monitor);
                 self.surface = None;
                 self.dirty = true;
                 if let Some(t) = &self.tray {
@@ -847,11 +1042,7 @@ impl App {
             Input::Tray(WM_LBUTTONUP) | Input::Show => self.ctl.peek(now, PEEK),
             Input::Tray(WM_RBUTTONUP) => match self.tray.as_ref().and_then(Tray::menu) {
                 Some(Choice::Open) => self.ctl.peek(now, PEEK),
-                Some(Choice::Settings) => {
-                    self.ctl.peek(now, PEEK * 2.0);
-                    self.step(now);
-                    self.go(Page::Settings);
-                }
+                Some(Choice::Settings) => self.open_options(None),
                 Some(Choice::Startup) => shell::set_starts(!shell::starts()),
                 Some(Choice::Exit) => self.quit = true,
                 None => {}
@@ -1088,23 +1279,59 @@ impl App {
         self.page = to;
         (self.city, self.cities, self.power_menu) = (false, None, false);
         self.scrolls.clear();
-        if to != Page::Settings && self.set.last_page != to {
+        if self.set.last_page != to {
             self.set.last_page = to;
             self.save();
         }
         self.entered(now);
         self.dirty = true;
     }
-    fn save(&self) {
-        self.store.save("pengaturan.json", &self.set);
+    pub fn save(&mut self) {
+        self.unsaved = !self.store.save("pengaturan.json", &self.set);
     }
-    fn restyle(&mut self) {
+    /// Menerapkan pengaturan yang baru berubah ke semua bagian.
+    pub fn restyle(&mut self) {
+        let now = self.now();
         self.light = shell::light();
-        self.th = Theme::new(self.set.look == Look::Light || self.set.look == Look::Windows && self.light, self.set.accent);
-        self.ctl.by_click = self.set.by_click;
+        clock::set_style(self.set.clock);
+        self.th = Theme::of(&self.set, self.light);
+        if self.ctl.by_click != self.by_click() {
+            self.ctl.close();
+            self.ctl.by_click = self.by_click();
+        }
+        self.mon = window::monitor(&self.set.notch_monitor);
+        window::hear_caps(self.win.hwnd, self.set.hud_caps_lock);
+        let plan = self.plan();
+        self.timers.pomodoro.prepare(&plan);
+        if !self.set.pages.contains(&self.page) {
+            self.page = self.set.pages[0];
+        }
         self.surface = None;
         self.idle_seen.clear();
+        self.dirty = true;
+        if self.tray.is_some() {
+            self.refresh_look(now);
+            self.refresh_glass();
+        }
         self.save();
+        if let Some(o) = &mut self.options {
+            o.stale();
+        }
+    }
+    /// Mengganti pengaturan, misalnya dari jendela Pengaturan.
+    pub fn use_settings(&mut self, next: Settings) {
+        let before = std::mem::replace(&mut self.set, next.normalize());
+        self.restyle();
+        if before.lyrics_online != self.set.lyrics_online {
+            self.find_lyrics();
+        }
+        if before.weather_place != self.set.weather_place || before.place != self.set.place {
+            self.weather = None;
+            self.ensure_weather(true);
+        }
+        if before.hud_brightness != self.set.hud_brightness && self.screen.is_none() && self.tray.is_some() {
+            self.screen = Some(brightness::start(self.link.clone()));
+        }
     }
 
     fn act(&mut self, a: Act) {
@@ -1112,8 +1339,14 @@ impl App {
         self.dirty = true;
         match a {
             Act::Nav(p) => self.go(p),
+            Act::Settings => self.open_options(None),
+            Act::Launch(target) => {
+                shell::open(&target);
+                self.ctl.close();
+            }
             Act::Pin => self.ctl.toggle_pin(),
             Act::Dismiss => self.next_alert(now),
+            Act::WebPlayer => shell::open(&self.set.music_web_url),
             Act::Focus(_) | Act::Seek | Act::Volume | Act::Brightness => {}
             Act::Open(what) => {
                 shell::open(what);
@@ -1128,9 +1361,9 @@ impl App {
                 self.play(player::Ask::Toggle);
             }
             Act::Next => self.play(player::Ask::Next),
-            Act::LyricAt(ms) => self.play(player::Ask::Seek((ms - self.set.lyrics_offset).max(0))),
+            Act::LyricAt(ms) => self.play(player::Ask::Seek((ms - self.set.lyrics_offset_ms as i64).max(0))),
             Act::LyricShift(by) => {
-                self.set.lyrics_offset += by;
+                self.set.lyrics_offset_ms = (self.set.lyrics_offset_ms + by).clamp(-5000, 5000);
                 self.save();
             }
             Act::LyricRetry => self.find_lyrics(),
@@ -1143,11 +1376,23 @@ impl App {
             }
             Act::Wifi(on) => {
                 self.wifi = Some(on);
-                radio::run(self.link.clone(), Some((RadioKind::WiFi, on)));
+                radio::run(self.link.clone(), Some(Change::Wifi(on)));
             }
             Act::Bluetooth(on) => {
                 self.bluetooth = Some(on);
-                radio::run(self.link.clone(), Some((RadioKind::Bluetooth, on)));
+                radio::run(self.link.clone(), Some(Change::Bluetooth(on)));
+            }
+            Act::Airplane(on) => {
+                (self.wifi, self.bluetooth) = (self.wifi.map(|_| !on), self.bluetooth.map(|_| !on));
+                radio::run(self.link.clone(), Some(Change::Both(!on)));
+            }
+            Act::Hotspot(on) => {
+                self.hotspot = Some(on);
+                radio::run(self.link.clone(), Some(Change::Hotspot(on)));
+            }
+            Act::Quiet(on) => {
+                self.set.quiet_mode = on;
+                self.save();
             }
             Act::Light(on) => {
                 shell::set_light(on);
@@ -1242,6 +1487,8 @@ impl App {
             }
 
             Act::PickCity(on) => {
+                // Kota cuaca mengikuti kota salat, kecuali pengguna memilih yang lain.
+                self.picking = if self.page == Page::Weather && self.set.place.is_some() { Picking::Weather } else { Picking::Worship };
                 (self.city, self.cities, self.cities_offline) = (on, None, false);
                 if on {
                     self.fields.entry(FieldId::City).or_default().set("");
@@ -1254,58 +1501,15 @@ impl App {
                 let Some(p) = self.cities.as_ref().and_then(|c| c.get(i)).cloned() else { return };
                 self.blur(true);
                 (self.city, self.cities, self.weather) = (false, None, None);
-                self.set.place = Some(p);
+                match self.picking {
+                    Picking::Weather => self.set.weather_place = Some(p).filter(|p| self.set.place.as_ref() != Some(p)),
+                    Picking::Worship => self.set.place = Some(p),
+                }
                 self.save();
                 self.ensure_weather(true);
             }
             Act::Refresh => self.ensure_weather(true),
 
-            Act::Look(l) => {
-                self.set.look = l;
-                self.restyle();
-            }
-            Act::Accent(c) => {
-                self.set.accent = c;
-                self.restyle();
-            }
-            Act::Scale(s) => {
-                self.set.scale = s;
-                self.restyle();
-            }
-            Act::ByClick(on) => {
-                self.set.by_click = on;
-                self.restyle();
-            }
-            Act::LeftSlot(s) => {
-                self.set.left = s;
-                self.restyle();
-            }
-            Act::RightSlot(s) => {
-                self.set.right = s;
-                self.restyle();
-            }
-            Act::HideFullscreen(on) => {
-                self.set.hide_fullscreen = on;
-                self.save();
-            }
-            Act::LyricsOnline(on) => {
-                self.set.lyrics_online = on;
-                self.save();
-                self.find_lyrics();
-            }
-            Act::PrayerAlerts(on) => {
-                self.set.prayer_alerts = on;
-                self.save();
-            }
-            Act::Early(m) => {
-                self.set.prayer_early = m;
-                self.save();
-            }
-            Act::Hijri(d) => {
-                self.set.hijri_correction = d;
-                self.save();
-            }
-            Act::Startup(on) => shell::set_starts(on),
         }
     }
 
@@ -1380,7 +1584,7 @@ impl App {
             News::Cover(c) => {
                 self.cover = c;
                 if self.cover.is_none() {
-                    self.g.forget_picture();
+                    self.g.forget_pictures();
                 }
             }
             News::Volume { level, muted, by_user } => {
@@ -1388,16 +1592,43 @@ impl App {
                 if self.drag.is_none() {
                     (self.volume, self.muted) = (level, muted);
                 }
-                if by_user && !self.ctl.open {
-                    self.hud = now + 1400.0;
+                if let (true, true, true, Some(v)) = (by_user, self.set.hud_volume, self.drag.is_none(), level) {
+                    self.show_hud(Hud::volume(v, muted), now);
                 }
             }
-            News::Brightness(b) => {
+            News::Brightness(b, outside) => {
                 if self.drag.is_none() {
+                    if let (true, true, Some(b)) = (outside, self.set.hud_brightness, b.filter(|_| b != self.brightness)) {
+                        self.show_hud(Hud::level("\u{E706}", b as f32 / 100.0), now);
+                    }
                     self.brightness = b;
                 }
             }
-            News::Radios { wifi, bluetooth, network } => (self.wifi, self.bluetooth, self.network) = (wifi, bluetooth, network),
+            News::Radios { wifi, bluetooth, network, hotspot } => (self.wifi, self.bluetooth, self.network, self.hotspot) = (wifi, bluetooth, network, hotspot),
+            News::Network(n) => {
+                if self.set.hud_network && !self.set.quiet_mode {
+                    let hud = match n {
+                        Some(n) => Hud::text(if n.wifi { "\u{E701}" } else { "\u{E839}" }, format!("Tersambung ke {}", n.name)),
+                        None => Hud { warn: true, ..Hud::text("\u{F384}", "Internet terputus") },
+                    };
+                    self.show_hud(hud, now);
+                }
+            }
+            News::Headset(on) => {
+                let paused = !on && self.set.headset_pauses_music && self.track.as_ref().is_some_and(|t| t.playing);
+                if paused {
+                    self.play(player::Ask::Toggle);
+                }
+                if self.set.hud_headset {
+                    self.show_hud(Hud::text("\u{E7F6}", if on { "Headset terhubung" } else if paused { "Headset dilepas, musik dijeda" } else { "Headset dilepas" }), now);
+                }
+            }
+            News::Glass(key, picture) => {
+                if key == self.glass_of {
+                    self.glass = picture;
+                    self.dirty = true;
+                }
+            }
             News::Lyrics(key, found) => {
                 if self.track.as_ref().is_some_and(|t| t.key() == key) {
                     self.lyrics = found;
@@ -1405,7 +1636,7 @@ impl App {
             }
             News::Weather(p, r) => {
                 self.weather_busy = false;
-                if self.set.place.as_ref() == Some(&p) {
+                if self.weather_city() == Some(&p) {
                     if let Some(r) = r {
                         self.store.save("cuaca.json", &Some((&p, &r)));
                         self.weather = Some(r);
@@ -1416,6 +1647,7 @@ impl App {
                 }
             }
             News::Places(name, found) => {
+                self.option_cities(&name, &found);
                 if self.fields.get(&FieldId::City).is_some_and(|f| f.text.trim() == name) {
                     self.cities_offline = found.is_none();
                     self.cities = found;
@@ -1441,7 +1673,7 @@ impl App {
     /// Mengambil cuaca bila sudah lama; aman dipanggil sering.
     fn ensure_weather(&mut self, force: bool) {
         let now = unix_ms() / 1000;
-        let Some(p) = self.set.place.clone() else { return };
+        let Some(p) = self.weather_city().cloned() else { return };
         let fresh = self.weather.as_ref().is_some_and(|w| now - w.at < 1800);
         if self.weather_busy || !force && (fresh || now - self.weather_tried < 180) {
             return;
@@ -1495,15 +1727,16 @@ fn foto() {
 fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     let mut a = App::quiet(folder)?;
     let _ = std::fs::create_dir_all(to);
+    clock::set_style(crate::settings::ClockStyle::Hours24);
     a.sample();
     let shot = |a: &mut App, name: &str| {
         a.step(f64::from(1u32 << 20));
         a.stats = sample_stats();
-        for x in [&mut a.progress, &mut a.closed_w, &mut a.open_h, &mut a.fade, &mut a.slide, &mut a.glow] {
+        for x in [&mut a.progress, &mut a.closed_h, &mut a.closed_w, &mut a.open_h, &mut a.fade, &mut a.slide, &mut a.glow] {
             *x = Anim::still(x.to());
         }
         let (k, p) = (1.5, a.progress.to());
-        let h = if p > 0.0 { a.open_h.to() * COMPACT + 8.0 } else { CLOSED_HEIGHT };
+        let h = if p > 0.0 { a.open_h.to() * 0.88 + 8.0 } else { a.closed_h.to() };
         if let Ok(s) = Surface::new(1080, (h * k) as i32 + 72)
             && a.draw(&s, 9e9, p, k).is_ok()
         {
@@ -1516,7 +1749,7 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     (a.track, a.cover) = (None, None);
     shot(&mut a, "tutup");
     a.ctl.toggle_pin();
-    for (page, name, _) in Page::NAV.into_iter().chain([(Page::Settings, "Pengaturan", "")]) {
+    for (page, name, _) in Page::NAV {
         a.page = page;
         a.entered(0.0);
         shot(&mut a, &format!("buka-{}", name.to_lowercase().replace(' ', "-")));
@@ -1539,17 +1772,90 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     (a.page, a.city) = (Page::Weather, true);
     a.cities = Some(vec![a.set.place.clone().unwrap_or_else(sample_place)]);
     shot(&mut a, "kota");
-    a.alert = Some(Alert { icon: "\u{E823}", title: "Waktunya Magrib".into(), text: "18.08  ·  Jakarta".into() });
+    a.alert = Some(Alert::new("\u{E823}", "Waktunya Magrib", "18.08  ·  Jakarta"));
     a.alert_until = f64::MAX;
     shot(&mut a, "peringatan");
     a.alert = None;
-    (a.set.look, a.city, a.page) = (Look::Light, false, Page::Tasks);
-    a.th = Theme::new(true, a.set.accent);
+    (a.set.theme, a.city, a.page) = (NotchTheme::Light, false, Page::Tasks);
+    a.th = Theme::of(&a.set, true);
     shot(&mut a, "terang");
+    gaya(&mut a, to);
+    a.set.theme = NotchTheme::Dark;
+    a.th = Theme::of(&a.set, false);
+    for (theme, suffix) in [(NotchTheme::Dark, ""), (NotchTheme::Light, "-terang")] {
+        a.set.theme = theme;
+        a.th = Theme::of(&a.set, false);
+        for (i, name) in crate::options::SECTIONS.iter().map(|s| s.title).enumerate() {
+            if let (true, Some(s)) = (suffix.is_empty() || i < 3, a.option_photo(i)) {
+                let _ = std::fs::write(to.join(format!("atur-{}{suffix}.bmp", name.to_lowercase().replace(' ', "-"))), bmp(&s));
+            }
+        }
+    }
+    a.options = None;
     if let Some(ffmpeg) = std::env::var_os("HANZDECK_FFMPEG") {
         film(a, &ffmpeg, &to.join("demo.gif"));
     }
     Ok(())
+}
+
+/// Gaya notch yang hanya muncul setelah pengaturannya diubah.
+#[cfg(test)]
+fn gaya(a: &mut App, to: &Path) {
+    use crate::settings::*;
+    let base = Settings { place: a.set.place.clone(), ..Default::default() };
+    let changes: [(&str, bool, Page, fn(&mut App)); 12] = [
+        ("melayang", false, Page::Home, |a| (a.set.style, a.set.ring, a.set.ring_percent) = (NotchStyle::Floating, StatusRing::Battery, true)),
+        ("melayang-buka", true, Page::Home, |a| (a.set.style, a.set.home_wide) = (NotchStyle::Floating, true)),
+        ("gradasi", true, Page::Timer, |a| (a.set.theme, a.set.surface_fill, a.set.surface_grain, a.set.pomodoro_style, a.kind) = (NotchTheme::Custom, SurfaceFill::Full, 60, PomodoroStyle::Wheel, Clockwork::Pomodoro)),
+        ("kaca", true, Page::Prayer, |a| {
+            (a.set.backdrop, a.set.prayer_style) = (NotchBackdrop::Glass, PrayerStyle::Ring);
+            // Gambar buatan, supaya wallpaper pemilik komputernya tidak ikut terfoto.
+            let pixels = (0..160 * 100u32).flat_map(|i| [(i / 160 * 2 + 40) as u8, (i % 160) as u8, (200 - i / 160) as u8, 255]).collect();
+            a.glass = Some(Picture { w: 160, h: 100, pixels, id: 77 });
+        }),
+        ("mata", false, Page::Home, |a| a.set.idle_eyes = true),
+        ("mata-klasik", false, Page::Home, |a| (a.set.idle_eyes, a.set.eye_style) = (true, EyeStyle::Classic)),
+        ("minimal", false, Page::Home, |a| (a.set.notch_minimal, a.look) = (true, Look::Minimal)),
+        ("tipis", false, Page::Home, |a| a.look = Look::Thin),
+        ("hud-volume", false, Page::Home, |a| a.hud = Some((Hud::volume(0.62, false), f64::MAX))),
+        ("hud-teks", true, Page::Home, |a| a.hud = Some((Hud::text("\u{E701}", "Tersambung ke Rumah"), f64::MAX))),
+        ("baris", true, Page::Home, |a| {
+            a.set.alert_style = AlertStyle::Line;
+            (a.alert, a.alert_until) = (Some(Alert::new("\u{E916}", "Fokus selesai", "Sekarang: jeda pendek, 5 menit")), f64::MAX);
+        }),
+        ("kaset", true, Page::Music, |a| a.set.music_style = MusicStyle::Cassette),
+    ];
+    for (name, open, page, change) in changes {
+        (a.set, a.look, a.hud, a.alert, a.page) = (base.clone(), Look::Full, None, None, page);
+        (a.track, a.cover, a.timers.timer, a.power_menu) = (None, None, Default::default(), false);
+        if page == Page::Music {
+            a.sample();
+        }
+        let keep = a.timers.clone();
+        if !open {
+            a.timers = Timers::default();
+        }
+        change(a);
+        a.th = Theme::of(&a.set, false);
+        if a.ctl.pinned != open {
+            a.ctl.toggle_pin();
+        }
+        a.step(f64::from(1u32 << 20));
+        a.stats = sample_stats();
+        a.step(f64::from(1u32 << 20));
+        for x in [&mut a.progress, &mut a.closed_h, &mut a.closed_w, &mut a.open_h, &mut a.fade, &mut a.slide, &mut a.glow] {
+            *x = Anim::still(x.to());
+        }
+        let p = a.progress.to();
+        let h = if p > 0.0 { a.open_h.to() * 0.88 } else { a.closed_h.to() } + a.top();
+        if let Ok(s) = Surface::new(1080, (h * 1.5) as i32 + 60)
+            && a.draw(&s, 2e9, p, 1.5).is_ok()
+        {
+            let _ = std::fs::write(to.join(format!("gaya-{name}.bmp")), bmp(&s));
+        }
+        a.timers = keep;
+    }
+    (a.set, a.look, a.hud, a.alert, a.glass) = (base, Look::Full, None, None, None);
 }
 
 /// Rekaman singkat untuk README: notch dibuka, beberapa halaman dilewati, lalu ditutup lagi.
@@ -1567,7 +1873,8 @@ fn film(mut a: App, ffmpeg: &std::ffi::OsStr, to: &Path) {
         .unwrap();
     a.sample();
     a.ctl.close();
-    (a.set.look, a.th, a.page, a.power_menu, a.kind, a.timers) = (Look::Dark, Theme::new(false, a.set.accent), Page::Home, false, Clockwork::Timer, Timers::default());
+    a.set.theme = NotchTheme::Dark;
+    (a.th, a.page, a.power_menu, a.kind, a.timers) = (Theme::of(&a.set, false), Page::Home, false, Clockwork::Timer, Timers::default());
     a.set.last_page = Page::Home;
     for x in [&mut a.progress, &mut a.glow] {
         *x = Anim::still(0.0);

@@ -1,0 +1,522 @@
+//! Isi tiap bagian Pengaturan. Hanya setelan yang benar-benar berfungsi yang ditampilkan.
+use super::{Action, Cmd, Editor, Item, List, Row, Set, SetNumber, SetText};
+use crate::{
+    Page,
+    app::{Alert, App, Hud},
+    clock,
+    core::prayer::{NAMES, method_name},
+    pages::control::module_name,
+    settings::*,
+    win::{shell, tone, window},
+};
+use std::rc::Rc;
+
+pub struct Section {
+    pub group: &'static str,
+    pub title: &'static str,
+    pub icon: (&'static str, &'static str),
+}
+
+const fn section(group: &'static str, title: &'static str, glyph: &'static str, color: &'static str) -> Section {
+    Section { group, title, icon: (glyph, color) }
+}
+
+pub const SECTIONS: [Section; 15] = [
+    section("", "Umum", "\u{E713}", "#74839A"),
+    section("Notch", "Tampilan", "\u{E790}", "#7652DD"),
+    section("Notch", "Bilah tertutup", "\u{E8A1}", "#277DCF"),
+    section("Notch", "Halaman", "\u{E8A9}", "#465FD6"),
+    section("Notch", "Beranda", "\u{E80F}", "#E37A20"),
+    section("Notch", "Interaksi", "\u{E7C9}", "#B24EA6"),
+    section("Sistem", "Pusat Kontrol", "\u{E9E9}", "#687990"),
+    section("Sistem", "Indikator", "\u{E995}", "#1886CC"),
+    section("Sistem", "Peringatan", "\u{EA8F}", "#CB682F"),
+    section("Sehari-hari", "Waktu", "\u{E916}", "#DF7524"),
+    section("Sehari-hari", "Harian", "\u{E9D5}", "#168A68"),
+    section("Sehari-hari", "Ibadah", "\u{E823}", "#118F7F"),
+    section("Sehari-hari", "Lokasi dan cuaca", "\u{E753}", "#108BCA"),
+    section("Lainnya", "Musik dan lirik", "\u{E8D6}", "#E24666"),
+    section("Lainnya", "Tentang", "\u{E946}", "#337BD5"),
+];
+
+/// Penyusun baris.
+struct Rows(Vec<Row>);
+
+impl Rows {
+    fn head(&mut self, t: &'static str) {
+        self.0.push(Row::Header(t));
+    }
+    fn note(&mut self, t: &'static str) {
+        self.0.push(Row::Note(t));
+    }
+    fn item(&mut self, label: impl Into<String>, editor: Editor) -> &mut Item {
+        self.0.push(Row::Item(Item { label: label.into(), note: None, icon: None, grip: None, editor }));
+        match self.0.last_mut() {
+            Some(Row::Item(i)) => i,
+            _ => unreachable!(),
+        }
+    }
+    fn toggle(&mut self, label: &str, on: bool, set: fn(&mut Settings, bool)) {
+        self.item(label, Editor::Switch { on, enabled: true, set: Rc::new(move |s| set(s, !on)) });
+    }
+    fn choice<T: Copy + PartialEq + 'static>(&mut self, label: &str, options: &[(&str, T)], now: T, set: fn(&mut Settings, T)) {
+        let at = options.iter().position(|o| o.1 == now);
+        let options = options.iter().map(|(name, v)| (name.to_string(), Rc::new({ let v = *v; move |s: &mut Settings| set(s, v) }) as Set)).collect();
+        self.item(label, Editor::Choice { options, now: at });
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn range(&mut self, label: &str, (min, max, step): (i32, i32, i32), value: i32, show: fn(i32) -> String, set: fn(&mut Settings, i32)) -> &mut Item {
+        self.item(label, Editor::Range { min, max, step, value, show, set: Rc::new(set) as SetNumber, enabled: true })
+    }
+    fn action(&mut self, label: impl Into<String>, button: &'static str, c: Cmd) {
+        self.item(label, Editor::Buttons(vec![(button, Action::Do(c))]));
+    }
+    fn set(&mut self, label: impl Into<String>, buttons: Vec<(&'static str, Set)>) {
+        self.item(label, Editor::Buttons(buttons.into_iter().map(|(n, s)| (n, Action::Set(s))).collect()));
+    }
+    fn color(&mut self, label: &str, now: &str, set: fn(&mut Settings, String)) {
+        self.item(label, Editor::Color { now: now.into(), set: Rc::new(set) as SetText });
+    }
+}
+
+fn enabled(i: &mut Item, on: bool) {
+    match &mut i.editor {
+        Editor::Range { enabled, .. } | Editor::Switch { enabled, .. } => *enabled = on,
+        _ => {}
+    }
+}
+
+fn percent(v: i32) -> String {
+    format!("{v}%")
+}
+fn px(v: i32) -> String {
+    format!("{v} px")
+}
+fn minutes(v: i32) -> String {
+    format!("{v} mnt")
+}
+fn seconds(v: i32) -> String {
+    format!("{v} dtk")
+}
+fn hour(v: i32) -> String {
+    clock::hm(v as i64 * 3600)
+}
+
+const EVERY: [(&str, i32); 6] = [("Tidak", 0), ("Tiap 5 menit", 5), ("Tiap 10 menit", 10), ("Tiap 15 menit", 15), ("Tiap 30 menit", 30), ("Tiap 60 menit", 60)];
+
+pub fn build(a: &App, section: usize) -> Vec<Row> {
+    let mut r = Rows(vec![]);
+    let s = &a.set;
+    match SECTIONS[section].title {
+        "Umum" => general(&mut r, s),
+        "Tampilan" => look(&mut r, a),
+        "Bilah tertutup" => bar(&mut r, s),
+        "Halaman" => pages(&mut r, s),
+        "Beranda" => home(&mut r, s),
+        "Interaksi" => interaction(&mut r, s),
+        "Pusat Kontrol" => control(&mut r, s),
+        "Indikator" => hud(&mut r, s),
+        "Peringatan" => alerts(&mut r, s),
+        "Waktu" => time(&mut r, s),
+        "Harian" => daily(&mut r, s),
+        "Ibadah" => worship(&mut r, s),
+        "Lokasi dan cuaca" => place(&mut r, s),
+        "Musik dan lirik" => music(&mut r, s),
+        _ => about(&mut r),
+    }
+    r.0
+}
+
+fn general(r: &mut Rows, s: &Settings) {
+    r.head("Umum");
+    r.item("Mulai saat masuk Windows", Editor::Startup(shell::starts()));
+    r.toggle("Sapaan saat HanzDeck dimulai", s.greeting, |s, v| s.greeting = v);
+    r.toggle("Sematkan terbuka saat HanzDeck dimulai", s.keep_open, |s, v| s.keep_open = v);
+    r.head("Bahasa dan waktu");
+    r.choice("Format jam", &[("Ikuti Windows", ClockStyle::Auto), ("24 jam", ClockStyle::Hours24), ("12 jam", ClockStyle::Hours12)], s.clock, |s, v| s.clock = v);
+    r.head("Susunan siap pakai");
+    r.note("Mengubah beberapa pengaturan sekaligus. Data, lokasi, dan pintasan tidak berubah.");
+    for (i, p) in PRESETS.iter().enumerate() {
+        let x = r.item(p.name, Editor::Buttons(vec![("Pakai", Action::Do(Cmd::Preset(i)))]));
+        (x.note, x.icon) = (Some(p.note), Some(p.icon));
+    }
+    r.head("Pindahkan tata letak");
+    r.action("Simpan tata letak ini ke berkas", "Ekspor", Cmd::Export);
+    r.action("Pakai tata letak dari berkas", "Impor", Cmd::Import);
+    r.note("Berkasnya tidak memuat lokasi, jadwal kustom, catatan, atau data pribadi lain.");
+}
+
+fn look(r: &mut Rows, a: &App) {
+    let s = &a.set;
+    r.0.push(Row::Preview);
+    r.head("Tampilan");
+    r.choice("Tema", &[("Ikuti Windows", NotchTheme::Windows), ("Gelap", NotchTheme::Dark), ("Terang", NotchTheme::Light), ("Warna sendiri", NotchTheme::Custom)], s.theme, |s, v| s.theme = v);
+    if s.theme == NotchTheme::Custom {
+        r.color("Warna latar", &s.surface_color, |s, v| s.surface_color = v);
+    }
+    r.choice("Isian latar", &[("Polos", SurfaceFill::Plain), ("Gradasi lembut", SurfaceFill::Soft), ("Gradasi penuh", SurfaceFill::Full)], s.surface_fill, |s, v| s.surface_fill = v);
+    if s.surface_fill == SurfaceFill::Full {
+        r.color("Warna kedua", &s.surface_color2, |s, v| s.surface_color2 = v);
+    }
+    r.range("Butiran", (0, 100, 5), s.surface_grain, percent, |s, v| s.surface_grain = v);
+    if s.backdrop == NotchBackdrop::Plain {
+        r.range("Kepekatan latar", (40, 100, 5), s.opacity_percent, percent, |s, v| s.opacity_percent = v);
+    } else {
+        r.range("Keburaman kaca", (0, 100, 5), s.glass_blur, percent, |s, v| s.glass_blur = v);
+        r.range("Kepekatan warna kaca", (20, 100, 5), s.glass_tint, percent, |s, v| s.glass_tint = v);
+        r.note("Kacanya memakai wallpaper yang diburamkan. Di wallpaper terang, naikkan kepekatannya bila teksnya sulit dibaca.");
+    }
+    r.item("Warna aksen", Editor::Accent(ACCENTS.iter().position(|a| a.0.eq_ignore_ascii_case(&s.accent)).unwrap_or(0)));
+
+    r.head("Bentuk");
+    use NotchBackdrop::{Glass, Plain};
+    use NotchStyle::{Attached, Floating};
+    r.choice("Gaya", &[("Klasik", (Attached, Plain)), ("Kaca buram", (Attached, Glass)), ("Melayang", (Floating, Plain)), ("Melayang, kaca buram", (Floating, Glass))], (s.style, s.backdrop), |s, v| (s.style, s.backdrop) = v);
+    enabled(r.range("Jarak dari tepi atas", (0, 24, 1), s.top_margin, px, |s, v| s.top_margin = v), s.style == Floating);
+    r.range("Tinggi saat tertutup", (28, 44, 1), s.closed_height, px, |s, v| s.closed_height = v);
+
+    r.head("Letak dan ukuran");
+    let mut screens: Vec<(String, String)> = vec![("Layar utama".into(), String::new())];
+    screens.extend(window::monitors().into_iter().filter(|m| !m.primary).enumerate().map(|(i, m)| (format!("Layar {}, {} × {}", i + 2, m.w, m.h), m.device)));
+    if !screens.iter().any(|x| x.1 == s.notch_monitor) {
+        screens.push(("Layar yang sedang dilepas".into(), s.notch_monitor.clone()));
+    }
+    let now = screens.iter().position(|x| x.1 == s.notch_monitor);
+    let options = screens.into_iter().map(|(name, device)| (name, Rc::new(move |s: &mut Settings| s.notch_monitor = device.clone()) as Set)).collect();
+    r.item("Layar", Editor::Choice { options, now });
+    r.toggle("Ringkaskan panel notch", s.compact_notch, |s, v| s.compact_notch = v);
+    r.choice("Ukuran", &[("Otomatis", 0), ("100%", 100), ("115%", 115), ("130%", 130), ("150%", 150)], s.scale_percent, |s, v| s.scale_percent = v);
+    r.toggle("Kunci posisi", s.notch_locked, |s, v| s.notch_locked = v);
+    r.note("Bila kuncinya dilepas, notch bisa digeser ke kiri dan kanan dengan menyeret bagian atasnya.");
+    let most = a.offset(4000.0).round() as i32;
+    enabled(r.range("Geser dari tengah", (-most, most, 1), a.offset(s.notch_offset as f32).round() as i32, px, |s, v| s.notch_offset = v), most > 0);
+    r.action("Kembalikan ke tengah layar", "Tengahkan", Cmd::Center);
+
+    r.head("Animasi");
+    r.choice("FPS animasi", &[("Otomatis", None), ("30", Some(30)), ("60", Some(60)), ("120", Some(120)), ("144", Some(144))], s.fps, |s, v| s.fps = v);
+    r.note("Otomatis mengikuti kecepatan refresh layar, dan turun ke 60 saat penghemat energi Windows menyala.");
+    r.toggle("Animasi lebih singkat", s.fast_animation, |s, v| s.fast_animation = v);
+}
+
+fn bar(r: &mut Rows, s: &Settings) {
+    let slots = [("Kosong", IdleSlot::Empty), ("Jam", IdleSlot::Clock), ("Tanggal", IdleSlot::Date), ("Baterai", IdleSlot::Battery), ("CPU", IdleSlot::Cpu), ("RAM", IdleSlot::Ram), ("Tugas hari ini", IdleSlot::Tasks)];
+    r.0.push(Row::Preview);
+    r.head("Bilah tertutup");
+    r.choice("Kiri", &slots, s.left_slot, |s, v| s.left_slot = v);
+    r.choice("Tengah", &slots, s.center_slot, |s, v| s.center_slot = v);
+    r.choice("Kanan", &slots, s.right_slot, |s, v| s.right_slot = v);
+    r.set(
+        "Susunan slot",
+        vec![
+            ("Tukar kiri dan kanan", Rc::new(|s| std::mem::swap(&mut s.left_slot, &mut s.right_slot))),
+            ("Pulihkan", Rc::new(|s| (s.left_slot, s.center_slot, s.right_slot) = (IdleSlot::Clock, IdleSlot::Empty, IdleSlot::Battery))),
+        ],
+    );
+    r.choice("Cincin status", &[("Tanpa cincin", StatusRing::None), ("Baterai", StatusRing::Battery), ("Tugas selesai", StatusRing::Tasks)], s.ring, |s, v| s.ring = v);
+    r.toggle("Tampilkan persentase cincin", s.ring_percent, |s, v| s.ring_percent = v);
+    r.head("Mata");
+    r.toggle("Mata yang berkedip saat bagian tengah kosong", s.idle_eyes, |s, v| s.idle_eyes = v);
+    r.choice("Gaya mata", &[("Bersinar", EyeStyle::Glow), ("Klasik", EyeStyle::Classic)], s.eye_style, |s, v| s.eye_style = v);
+    r.toggle("Melirik ke arah kursor", s.eyes_follow, |s, v| s.eyes_follow = v);
+    r.head("Kegiatan di tengah");
+    r.note("Kegiatan yang sedang berlangsung tampil di sebelah isi slot tengah.");
+    r.toggle("Timer yang berjalan", s.show_timer_in_bar, |s, v| s.show_timer_in_bar = v);
+    r.toggle("Lagu yang diputar", s.show_music_in_bar, |s, v| s.show_music_in_bar = v);
+    r.toggle("Lirik menggantikan judul lagu", s.lyrics_in_bar, |s, v| s.lyrics_in_bar = v);
+    r.head("Notch minimal");
+    r.toggle("Hanya tampilkan jam", s.notch_minimal, |s, v| s.notch_minimal = v);
+    r.toggle("Logo kecil di notch minimal dan tipis", s.thin_logo, |s, v| s.thin_logo = v);
+    r.head("Mengintip");
+    r.choice("Terbuka sendiri sebentar", &EVERY, s.peek_minutes, |s, v| s.peek_minutes = v);
+    r.note("Notch terbuka beberapa detik di halaman pertama, lalu tertutup lagi. Notch minimal cukup melebar.");
+}
+
+fn pages(r: &mut Rows, s: &Settings) {
+    r.head("Halaman");
+    r.note("Halaman teratas menjadi halaman pertama saat notch dibuka. Tahan pegangannya lalu geser untuk mengurutkan.");
+    let hidden = Page::NAV.iter().map(|n| n.0).filter(|p| !s.pages.contains(p));
+    for p in s.pages.iter().copied().chain(hidden) {
+        let at = s.pages.iter().position(|x| *x == p);
+        let name = Page::NAV.iter().find(|n| n.0 == p).map_or("", |n| n.1);
+        let set: Set = Rc::new(move |s| if at.is_some() { s.pages.retain(|x| *x != p) } else { s.pages.push(p) });
+        let i = r.item(name, Editor::Switch { on: at.is_some(), enabled: at.is_none() || s.pages.len() > 1, set });
+        i.grip = Some((List::Pages, at));
+    }
+}
+
+fn home(r: &mut Rows, s: &Settings) {
+    r.head("Beranda");
+    r.choice("Isi halaman", &[("Ringkas", false), ("Lengkap", true)], s.home_wide, |s, v| s.home_wide = v);
+    r.note("Mode lengkap menambahkan baris pintasan di bawah jam.");
+    r.head("Pintasan");
+    for (i, x) in s.shortcuts.iter().enumerate() {
+        let item = r.item(x.name.clone(), Editor::Buttons(vec![("Hapus", Action::Set(Rc::new(move |s| drop(s.shortcuts.remove(i)))))]));
+        item.grip = Some((List::Shortcuts, Some(i)));
+    }
+    r.item("Aplikasi, berkas, atau folder", Editor::Buttons(vec![("Tambah berkas", Action::Do(Cmd::AddFile)), ("Tambah folder", Action::Do(Cmd::AddFolder))]));
+    let add: SetText = Rc::new(|s, v| {
+        let name = v.split("://").nth(1).unwrap_or(&v).trim_start_matches("www.").split('/').next().unwrap_or("").to_owned();
+        s.shortcuts.push(Shortcut { name, target: v, glyph: None });
+    });
+    r.item("Alamat web", Editor::Entry { now: String::new(), hint: "https://, lalu Enter", set: add, valid: is_web });
+}
+
+fn interaction(r: &mut Rows, s: &Settings) {
+    r.head("Interaksi");
+    r.choice("Buka dengan", &[("Arahkan mouse", NotchTrigger::Hover), ("Klik", NotchTrigger::Click)], s.trigger, |s, v| s.trigger = v);
+    r.toggle("Ingat halaman terakhir", s.remember_last_page, |s, v| s.remember_last_page = v);
+    r.choice("Ikon halaman", &[("Selalu tampil", false), ("Saat bagian atas ditunjuk", true)], s.nav_on_hover, |s, v| s.nav_on_hover = v);
+    r.action("Susunan ringkas: notch pendek, animasi singkat, ikon tersembunyi", "Pakai", Cmd::Compact);
+    r.head("Layar penuh dan layar terbagi");
+    r.choice("Saat aplikasi memakai layar penuh", &[("Sembunyikan notch", FullscreenMode::Hide), ("Notch tipis", FullscreenMode::Thin), ("Tetap tampil", FullscreenMode::Keep)], s.fullscreen, |s, v| s.fullscreen = v);
+    r.toggle("Berlaku juga untuk video di browser", s.fullscreen_browsers, |s, v| s.fullscreen_browsers = v);
+    r.toggle("Notch tipis saat dua jendela berbagi layar", s.thin_on_split, |s, v| s.thin_on_split = v);
+    r.choice("Info sekilas di notch tipis", &EVERY, s.glance_minutes, |s, v| s.glance_minutes = v);
+    r.note("Notch tipis hanya garis kecil di tepi atas. Arahkan mouse ke sana untuk membukanya seperti biasa.");
+}
+
+fn control(r: &mut Rows, s: &Settings) {
+    r.head("Pusat Kontrol");
+    r.choice("Ukuran", &[("Kecil", ControlSize::Small), ("Sedang", ControlSize::Medium), ("Besar", ControlSize::Large)], s.control_size, |s, v| s.control_size = v);
+    r.range("Kepekatan ubin", (20, 100, 5), s.control_opacity, percent, |s, v| s.control_opacity = v);
+    r.head("Modul");
+    let hidden = ControlModule::ALL.iter().copied().filter(|m| !s.control_modules.contains(m));
+    for m in s.control_modules.iter().copied().chain(hidden) {
+        let at = s.control_modules.iter().position(|x| *x == m);
+        let set: Set = Rc::new(move |s| if at.is_some() { s.control_modules.retain(|x| *x != m) } else { s.control_modules.push(m) });
+        r.item(module_name(m), Editor::Switch { on: at.is_some(), enabled: true, set }).grip = Some((List::Modules, at));
+    }
+    r.set("Susunan bawaan", vec![("Pulihkan", Rc::new(|s| (s.control_modules, s.control_size, s.control_opacity) = (ControlModule::ALL.to_vec(), ControlSize::Medium, 100)))]);
+}
+
+fn hud(r: &mut Rows, s: &Settings) {
+    r.head("Indikator");
+    r.note("Muncul sebentar di notch saat ada perubahan.");
+    r.toggle("Volume dan senyap", s.hud_volume, |s, v| s.hud_volume = v);
+    r.toggle("Kecerahan layar", s.hud_brightness, |s, v| s.hud_brightness = v);
+    r.toggle("Pengisi daya dan baterai lemah", s.hud_power, |s, v| s.hud_power = v);
+    r.toggle("Jaringan tersambung atau terputus", s.hud_network, |s, v| s.hud_network = v);
+    r.toggle("Headset terhubung atau dilepas", s.hud_headset, |s, v| s.hud_headset = v);
+    r.toggle("Jeda musik saat headset dilepas", s.headset_pauses_music, |s, v| s.headset_pauses_music = v);
+    r.toggle("Caps Lock", s.hud_caps_lock, |s, v| s.hud_caps_lock = v);
+    r.note("Untuk Caps Lock, Windows mengirim setiap ketukan tombol ke HanzDeck. Hanya Caps Lock yang diperiksa, yang lain langsung diabaikan dan tidak dicatat.");
+    r.action("Contoh indikator", "Coba", Cmd::TryHud);
+}
+
+fn alerts(r: &mut Rows, s: &Settings) {
+    r.head("Peringatan");
+    r.toggle("Mode tenang", s.quiet_mode, |s, v| s.quiet_mode = v);
+    r.note("Suara dan peringatan dimatikan. Timer dan pengingat tetap berjalan.");
+    r.choice("Bentuk peringatan", &[("Kartu", AlertStyle::Card), ("Satu baris", AlertStyle::Line)], s.alert_style, |s, v| s.alert_style = v);
+    r.choice("Lama tampil", &[("Singkat", AlertDuration::Short), ("Normal", AlertDuration::Normal), ("Lama", AlertDuration::Long)], s.alert_duration, |s, v| s.alert_duration = v);
+    r.choice("Nada", &[("Lonceng", AlertSound::Bell), ("Lembut", AlertSound::Soft), ("Naik", AlertSound::Rise), ("Tanpa suara", AlertSound::None)], s.alert_sound, |s, v| s.alert_sound = v);
+    r.range("Volume nada", (0, 100, 5), s.alert_volume, percent, |s, v| s.alert_volume = v);
+    r.action("Contoh peringatan", "Coba", Cmd::TryAlert);
+}
+
+fn time(r: &mut Rows, s: &Settings) {
+    r.head("Pomodoro");
+    r.choice("Tampilan", &[("Blok", PomodoroStyle::Blocks), ("Roda", PomodoroStyle::Wheel)], s.pomodoro_style, |s, v| s.pomodoro_style = v);
+    r.range("Lama fokus", (5, 120, 5), s.pomodoro_focus, minutes, |s, v| s.pomodoro_focus = v);
+    r.range("Jeda pendek", (1, 60, 1), s.pomodoro_short, minutes, |s, v| s.pomodoro_short = v);
+    r.range("Jeda panjang", (5, 90, 5), s.pomodoro_long, minutes, |s, v| s.pomodoro_long = v);
+    r.range("Jeda panjang setelah", (2, 8, 1), s.pomodoro_long_every, |v| format!("{v} sesi"), |s, v| s.pomodoro_long_every = v);
+    r.toggle("Lanjut ke sesi berikutnya otomatis", s.pomodoro_auto_next, |s, v| s.pomodoro_auto_next = v);
+    r.head("Saat waktunya habis");
+    r.toggle("Bunyikan nada setelah sesi pomodoro", s.pomodoro_sound, |s, v| s.pomodoro_sound = v);
+}
+
+fn daily(r: &mut Rows, s: &Settings) {
+    r.head("Tugas");
+    r.toggle("Ingatkan saat mulai dan tenggat", s.task_alerts, |s, v| s.task_alerts = v);
+    r.range("Jam pengingat tugas seharian", (4, 20, 1), s.task_morning_hour, hour, |s, v| s.task_morning_hour = v);
+}
+
+fn place_row(r: &mut Rows, s: &Settings) {
+    r.action(s.place.as_ref().map_or("Kota belum dipilih".into(), |p| format!("Kota: {}", p.name)), "Pilih kota", Cmd::PickCity(false));
+}
+
+/// "Doa pagi 05.30" per baris.
+pub fn read_times(text: &str) -> Vec<CustomTime> {
+    text.lines()
+        .filter_map(|l| {
+            let (name, at) = l.trim().rsplit_once(char::is_whitespace)?;
+            let (h, m) = at.split_once(['.', ':'])?;
+            let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok().filter(|_| m.len() == 2)?);
+            let name = name.trim_end_matches([',', '-', ':', ' ']);
+            (h < 24 && m < 60 && !name.is_empty()).then(|| CustomTime { name: name.into(), at: format!("{h:02}:{m:02}:00") })
+        })
+        .collect()
+}
+fn write_times(all: &[CustomTime]) -> String {
+    all.iter().map(|t| format!("{} {:02}.{:02}", t.name, t.minutes() / 60, t.minutes() % 60)).collect::<Vec<_>>().join("\n")
+}
+
+fn worship(r: &mut Rows, s: &Settings) {
+    r.head("Ibadah");
+    r.choice("Jadwal", &[("Salat", WorshipMode::Prayer), ("Kustom", WorshipMode::Custom)], s.worship, |s, v| s.worship = v);
+    r.choice("Tampilan", &[("Langit", PrayerStyle::Sky), ("Cincin", PrayerStyle::Ring)], s.prayer_style, |s, v| s.prayer_style = v);
+    if s.worship == WorshipMode::Custom {
+        r.item("Jadwal kustom", Editor::Lines { now: write_times(&s.custom_times), set: Rc::new(|s, v| s.custom_times = read_times(&v)) });
+        r.note("Satu jadwal per baris, misalnya: Doa pagi 05.30");
+        r.action("Mulai dari jadwal salat kota Anda, lalu ubah seperlunya", "Isi waktu salat hari ini", Cmd::FillTimes);
+    } else {
+        place_row(r, s);
+        let all: Vec<(&str, PrayerMethod)> = PrayerMethod::ALL.iter().map(|m| (method_name(*m), *m)).collect();
+        r.choice("Metode perhitungan", &all, s.prayer_method, |s, v| s.prayer_method = v);
+        r.choice("Asar", &[("Syafii, Maliki, Hanbali", false), ("Hanafi", true)], s.hanafi_asr, |s, v| s.hanafi_asr = v);
+        r.range("Koreksi tanggal Hijriah", (-2, 2, 1), s.hijri_correction, |v| format!("{v} hari"), |s, v| s.hijri_correction = v);
+    }
+    r.head("Pengingat");
+    r.toggle("Ingatkan saat waktunya tiba", s.prayer_alerts, |s, v| s.prayer_alerts = v);
+    r.range("Ingatkan lebih awal", (0, 60, 5), s.prayer_early_minutes, minutes, |s, v| s.prayer_early_minutes = v);
+    r.toggle("Hitung mundur 15 menit terakhir di bilah", s.prayer_in_bar, |s, v| s.prayer_in_bar = v);
+    r.choice("Suara", &[("Nada", PrayerSound::Tone), ("Takbir saja", PrayerSound::Takbir), ("Azan lengkap", PrayerSound::File), ("Tanpa suara", PrayerSound::None)], s.prayer_sound, |s, v| s.prayer_sound = v);
+    if matches!(s.prayer_sound, PrayerSound::File | PrayerSound::Takbir) {
+        let name = s.prayer_sound_file.rsplit('\\').next().filter(|n| !n.is_empty()).unwrap_or("Belum ada berkas azan");
+        r.action(name, "Pilih berkas", Cmd::AzanFile);
+        if s.prayer_sound == PrayerSound::Takbir {
+            r.range("Panjang takbir dari awal berkas", (5, 60, 1), s.prayer_takbir_seconds, seconds, |s, v| s.prayer_takbir_seconds = v);
+        }
+        r.toggle("Jeda musik selama azan diputar", s.prayer_pause_music, |s, v| s.prayer_pause_music = v);
+        r.range("Volume suara", (0, 100, 5), s.prayer_volume, percent, |s, v| s.prayer_volume = v);
+    }
+    r.note("HanzDeck tidak menyertakan rekaman azan. Pilih berkas azan milik Anda bila ingin memakainya.");
+    if s.worship == WorshipMode::Prayer {
+        r.head("Koreksi waktu");
+        const SET: [fn(&mut Settings, i32); 7] = [
+            |s, v| s.prayer_corrections[0] = v,
+            |s, v| s.prayer_corrections[1] = v,
+            |s, v| s.prayer_corrections[2] = v,
+            |s, v| s.prayer_corrections[3] = v,
+            |s, v| s.prayer_corrections[4] = v,
+            |s, v| s.prayer_corrections[5] = v,
+            |s, v| s.prayer_corrections[6] = v,
+        ];
+        for (i, name) in NAMES.iter().enumerate() {
+            r.range(name, (-30, 30, 1), s.prayer_corrections[i], minutes, SET[i]);
+        }
+    }
+}
+
+fn place(r: &mut Rows, s: &Settings) {
+    r.head("Lokasi dan cuaca");
+    place_row(r, s);
+    r.note("Dipakai untuk jadwal salat dan cuaca. Hanya koordinat kota ini yang dikirim ke open-meteo.com saat mengambil cuaca.");
+    match &s.weather_place {
+        Some(p) => r.set(format!("Kota khusus cuaca: {}", p.name), vec![("Samakan", Rc::new(|s| s.weather_place = None))]),
+        None => r.action("Kota cuaca: sama dengan di atas", "Pilih kota lain", Cmd::PickCity(true)),
+    }
+    r.choice("Satuan suhu", &[("Celsius", false), ("Fahrenheit", true)], s.fahrenheit, |s, v| s.fahrenheit = v);
+}
+
+fn music(r: &mut Rows, s: &Settings) {
+    r.head("Musik dan lirik");
+    r.choice("Gaya halaman musik", &[("Sampul lagu", MusicStyle::Cover), ("Kaset retro", MusicStyle::Cassette)], s.music_style, |s, v| s.music_style = v);
+    r.item("Alamat pemutar web", Editor::Entry { now: s.music_web_url.clone(), hint: "https://", set: Rc::new(|s, v| s.music_web_url = v), valid: |v| v.is_empty() || is_web(v) });
+    r.note("Misalnya alamat Navidrome, Jellyfin, atau YouTube Music. Muncul sebagai tombol saat tidak ada lagu.");
+    r.head("Lirik");
+    r.toggle("Cari lirik di internet", s.lyrics_online, |s, v| s.lyrics_online = v);
+    r.note("Judul, artis, album, dan durasi lagu dikirim ke lrclib.net, hanya untuk yang tampak seperti lagu. Lirik yang ditemukan disimpan di komputer ini.");
+    r.toggle("Latar notch mengikuti warna sampul", s.lyrics_glow, |s, v| s.lyrics_glow = v);
+    r.range("Koreksi waktu lirik", (-5000, 5000, 100), s.lyrics_offset_ms, |v| format!("{v} ms"), |s, v| s.lyrics_offset_ms = v);
+}
+
+fn about(r: &mut Rows) {
+    r.head("Tentang");
+    r.item(concat!("HanzDeck Rust ", env!("CARGO_PKG_VERSION")), Editor::None);
+    r.action("Pengaturan, tugas, dan catatan tersimpan di folder ini", "Buka folder", Cmd::DataFolder);
+    r.head("Yang dikirim ke internet");
+    r.note("HanzDeck tidak punya server sendiri dan tidak mengumpulkan data pemakaian. Sambungan hanya terjadi untuk fitur berikut.");
+    for (name, note) in [
+        ("Cuaca", "Koordinat kota yang Anda pilih dikirim ke Open-Meteo, paling sering tiap 30 menit."),
+        ("Pencarian kota", "Nama kota yang diketik dikirim ke Open-Meteo."),
+        ("Lirik", "Judul, artis, album, dan durasi lagu dikirim ke lrclib.net. Bisa dimatikan di Musik dan lirik."),
+    ] {
+        r.item(name, Editor::None).note = Some(note);
+    }
+}
+
+impl App {
+    pub(super) fn command(&mut self, c: Cmd, now: f64) {
+        let owner = self.options.as_ref().map(|o| o.frame.hwnd).unwrap_or_default();
+        let before = self.set.clone();
+        match c {
+            Cmd::Startup(on) => {
+                shell::set_starts(on);
+                if shell::starts() != on {
+                    self.say("Windows menolak perubahan ini.", None);
+                }
+            }
+            Cmd::Preset(i) => {
+                self.change(|s| PRESETS[i].apply(s));
+                self.say(format!("Susunan {} dipakai.", PRESETS[i].name), Some(before));
+            }
+            Cmd::Compact => {
+                self.change(|s| (s.closed_height, s.scale_percent, s.fast_animation, s.nav_on_hover, s.home_wide, s.alert_style) = (28, 100, true, true, false, AlertStyle::Line));
+                self.say("Susunan Ringkas dipakai.", Some(before));
+            }
+            Cmd::Export => {
+                if let (Some(path), Some(text)) = (shell::save_file(owner, "Simpan tata letak", "Tata letak HanzDeck.json", ("JSON", "*.json")), layout(&self.set)) {
+                    let ok = std::fs::write(path, text).is_ok();
+                    self.say(if ok { "Tata letak disimpan." } else { "Berkasnya tidak bisa ditulis. Pilih folder lain." }, None);
+                }
+            }
+            Cmd::Import => {
+                let Some(path) = shell::pick_file(owner, "Pilih berkas tata letak", ("JSON", "*.json")) else { return };
+                let small = std::fs::metadata(&path).is_ok_and(|m| m.len() < 4_000_000);
+                match std::fs::read_to_string(&path).ok().filter(|_| small).and_then(|t| use_layout(&t, &self.set)) {
+                    Some(next) => {
+                        self.change(|s| *s = next);
+                        self.say("Tata letak dipakai.", Some(before));
+                    }
+                    None => self.say("Ini bukan berkas tata letak HanzDeck. Tidak ada yang diubah.", None),
+                }
+            }
+            Cmd::DataFolder => shell::open(&self.folder()),
+            Cmd::Center => self.change(|s| s.notch_offset = 0),
+            Cmd::PickCity(weather) => {
+                if let Some(o) = &mut self.options {
+                    o.field.set("");
+                    (o.city, o.typing, o.typed) = (Some((weather, None, false)), Some(super::Typing::City), now);
+                }
+            }
+            Cmd::TryAlert => self.announce(Alert::new("\u{EA8F}", "Contoh peringatan", "Begini tampilan peringatan dari HanzDeck."), now),
+            Cmd::TryTone => tone::play(self.set.alert_sound, self.set.alert_volume),
+            Cmd::TryHud => self.show_hud(Hud::volume(self.volume.unwrap_or(0.5), self.muted), now),
+            Cmd::AddFile | Cmd::AddFolder => {
+                let picked = if c == Cmd::AddFile { shell::pick_file(owner, "Pilih aplikasi atau berkas", ("Semua berkas", "*.*")) } else { shell::pick_folder(owner, "Pilih folder") };
+                if let Some(path) = picked {
+                    let file = path.rsplit('\\').find(|p| !p.is_empty()).unwrap_or(&path).to_owned();
+                    let name = file.rsplit_once('.').filter(|_| c == Cmd::AddFile).map_or(file.clone(), |f| f.0.to_owned());
+                    let glyph = (c == Cmd::AddFolder).then(|| "\u{E8B7}".to_owned());
+                    self.change(|s| s.shortcuts.push(Shortcut { name, target: path, glyph }));
+                }
+            }
+            Cmd::AzanFile => {
+                if let Some(path) = shell::pick_file(owner, "Pilih suara", ("Suara", "*.mp3;*.wav;*.m4a;*.wma;*.flac")) {
+                    self.change(|s| s.prayer_sound_file = path);
+                }
+            }
+            Cmd::FillTimes => {
+                let Some(p) = self.set.place.clone() else { return self.say("Pilih kotanya dulu di bagian Lokasi dan cuaca.", None) };
+                let rules = crate::core::prayer::Rules { method: self.set.prayer_method, hanafi: self.set.hanafi_asr, corrections: &self.set.prayer_corrections };
+                let off = crate::core::prayer::fixed_offset(&p.zone).unwrap_or_else(clock::offset);
+                let Some(t) = crate::core::prayer::day(clock::day_of(clock::local()), &p, rules) else { return };
+                let times = (0..7).filter(|i| crate::core::prayer::ALERTS[*i]).map(|i| (NAMES[i], (t[i] + off).rem_euclid(clock::DAY) / 60)).map(|(n, m)| CustomTime { name: n.into(), at: format!("{:02}:{:02}:00", m / 60, m % 60) }).collect();
+                self.change(|s| s.custom_times = times);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jadwal_kustom_dari_teks() {
+        let t = read_times("Doa pagi 05.30\n  Tahajud, 3:15 \nbukan jadwal\nsalah 25.00\nlain 7.5");
+        assert_eq!(write_times(&t), "Doa pagi 05.30\nTahajud 03.15");
+    }
+}

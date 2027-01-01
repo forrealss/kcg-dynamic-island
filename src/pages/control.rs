@@ -1,69 +1,140 @@
-//! Pusat Kontrol: sakelar perangkat, penggeser, musik, dan menu daya.
+//! Pusat Kontrol: modul yang bisa diurutkan, dan menu daya.
 use crate::{
     Act, Daya,
     app::App,
     geom::{Rect, rect},
     gfx::Txt,
     pages::volume_icon,
+    settings::{ControlModule, ControlSize},
     theme::DEEP_RED,
     ui::Ui,
 };
 
+const COLUMNS: usize = 6;
 const UNIT: f32 = 100.0;
-const TALL: f32 = 64.0;
 const GAP: f32 = 8.0;
 const SIDE: f32 = 30.0;
+
+pub fn module_name(m: ControlModule) -> &'static str {
+    use ControlModule::*;
+    match m {
+        Wifi => "Wi-Fi",
+        Bluetooth => "Bluetooth",
+        Hotspot => "Hotspot",
+        Airplane => "Mode pesawat",
+        Mute => "Senyap",
+        Quiet => "Mode tenang",
+        DarkMode => "Mode gelap",
+        Lock => "Kunci",
+        Capture => "Tangkap layar",
+        Power => "Daya",
+        Display => "Kecerahan layar",
+        Sound => "Volume",
+        Music => "Musik",
+        Cast => "Cast",
+        Project => "Proyeksi",
+    }
+}
+
+fn units(m: ControlModule) -> usize {
+    match m {
+        ControlModule::Wifi | ControlModule::Bluetooth => 2,
+        ControlModule::Display | ControlModule::Sound => 3,
+        ControlModule::Music => 4,
+        _ => 1,
+    }
+}
+fn tall(a: &App) -> f32 {
+    match a.set.control_size {
+        ControlSize::Small => 54.0,
+        ControlSize::Medium => 64.0,
+        ControlSize::Large => 76.0,
+    }
+}
+
+/// Letak tiap modul: kolom, baris, dan lebarnya dalam satuan ubin. Yang tidak muat turun ke baris berikutnya.
+fn flow(modules: &[ControlModule]) -> (Vec<(ControlModule, usize, usize, usize)>, usize) {
+    let (mut all, mut column, mut row) = (vec![], 0, 0);
+    for m in modules {
+        let n = units(*m);
+        if column + n > COLUMNS {
+            (column, row) = (0, row + 1);
+        }
+        all.push((*m, column, row, n));
+        column += n;
+    }
+    (all, row + 1)
+}
 
 pub fn height(a: &App) -> f32 {
     if a.power_menu {
         return 190.0;
     }
-    let rows = if a.track.is_some() { 4.0 } else { 3.0 };
-    54.0 + rows * (TALL + GAP) + 6.0
-}
-
-fn cell(r: Rect, column: usize, row: usize, units: usize) -> Rect {
-    rect(SIDE + column as f32 * (UNIT + GAP), r.y + 4.0 + row as f32 * (TALL + GAP), units as f32 * (UNIT + GAP) - GAP, TALL)
+    let rows = flow(&a.set.control_modules).1;
+    50.0 + 4.0 + (rows as f32 * (tall(a) + GAP)).max(60.0) + 10.0
 }
 
 pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
     if a.power_menu {
         return power(a, ui, r);
     }
-    let wifi = if a.network.is_empty() { "Tidak tersambung" } else { &a.network };
-    wide(ui, cell(r, 0, 0, 2), "\u{E701}", "Wi-Fi", a.wifi, wifi, Act::Wifi(a.wifi != Some(true)));
-    wide(ui, cell(r, 2, 0, 2), "\u{E702}", "Bluetooth", a.bluetooth, "Aktif", Act::Bluetooth(a.bluetooth != Some(true)));
-    let on = ui.th.accent;
-    ui.tile(cell(r, 4, 0, 1), "\u{E793}", "Mode gelap", (!a.light).then_some(on), Act::Light(!a.light), true);
-    ui.tile(cell(r, 5, 0, 1), "\u{E74F}", "Senyap", a.muted.then_some(on), Act::Mute, a.volume.is_some());
-
-    ui.tile(cell(r, 0, 1, 1), "\u{E722}", "Tangkap layar", None, Act::Open("ms-screenclip:"), true);
-    ui.tile(cell(r, 1, 1, 1), "\u{EC15}", "Cast", None, Act::WinKey(0x4B), true);
-    ui.tile(cell(r, 2, 1, 1), "\u{EBC6}", "Proyeksi", None, Act::WinKey(0x50), true);
-    ui.tile(cell(r, 3, 1, 1), "\u{E713}", "Windows", None, Act::Open("ms-settings:"), true);
-    ui.tile(cell(r, 4, 1, 1), "\u{E72E}", "Kunci", None, Act::Power(Daya::Lock), true);
-    ui.tile(cell(r, 5, 1, 1), "\u{E7E8}", "Daya", None, Act::PowerMenu(true), true);
-
-    slider(ui, cell(r, 0, 2, 3), "\u{E706}", a.brightness.map(|b| b as f32 / 100.0), Act::Brightness, Act::Open("ms-settings:display"));
-    let v = a.volume;
-    slider(ui, cell(r, 3, 2, 3), if a.muted { "\u{E74F}" } else { volume_icon(v.unwrap_or(0.0)) }, v, Act::Volume, Act::Mute);
-
-    if let Some(t) = &a.track {
-        let mut c = cell(r, 0, 3, 6);
-        ui.card(c);
-        let cover = c.cut_left(64.0).center(44.0, 44.0);
-        match &a.cover {
-            Some((pic, _)) => ui.g.picture(pic, cover, 8.0),
-            None => ui.glyph("\u{E8D6}", cover, 19.0, ui.th.fg),
-        }
-        c.cut_right(8.0);
-        for (icon, act, on) in [("\u{E893}", Act::Next, t.can_next), (if t.playing { "\u{E769}" } else { "\u{E768}" }, Act::Toggle, true), ("\u{E892}", Act::Previous, t.can_previous)] {
-            let b = c.cut_right(34.0).center(34.0, 30.0);
-            ui.icon_button(b, icon, 15.0, ui.th.fg, act, on);
-        }
-        ui.text(&t.title, rect(c.x, c.cy() - 19.0, c.w - 8.0, 20.0), ui.strong(13.5));
-        ui.text(&t.artist, rect(c.x, c.cy() + 1.0, c.w - 8.0, 17.0), ui.dim(12.0));
+    if a.set.control_modules.is_empty() {
+        return ui.text("Semua modul disembunyikan. Pilih yang ingin ditampilkan di Pengaturan, bagian Pusat Kontrol.", rect(SIDE, r.y + 4.0, r.w - 2.0 * SIDE, 40.0), ui.plain(13.0).wrap().top());
     }
+    // Ubinnya memakai kepekatan pilihan pengguna.
+    let soft = ui.th.soft;
+    ui.th.soft = soft.fade(a.set.control_opacity as f32 / 100.0);
+    let h = tall(a);
+    for (m, column, row, n) in flow(&a.set.control_modules).0 {
+        let c = rect(SIDE + column as f32 * (UNIT + GAP), r.y + 4.0 + row as f32 * (h + GAP), n as f32 * (UNIT + GAP) - GAP, h);
+        module(a, ui, m, c);
+    }
+    ui.th.soft = soft;
+}
+
+fn module(a: &App, ui: &mut Ui, m: ControlModule, r: Rect) {
+    use ControlModule::*;
+    let name = module_name(m);
+    let on = ui.th.accent;
+    match m {
+        Wifi => wide(ui, r, "\u{E701}", name, a.wifi, if a.network.is_empty() { "Tidak tersambung" } else { &a.network }, Act::Wifi(a.wifi != Some(true))),
+        Bluetooth => wide(ui, r, "\u{E702}", name, a.bluetooth, "Aktif", Act::Bluetooth(a.bluetooth != Some(true))),
+        Hotspot => ui.tile(r, "\u{E88A}", name, (a.hotspot == Some(true)).then_some(on), Act::Hotspot(a.hotspot != Some(true)), a.hotspot.is_some()),
+        Airplane => {
+            let none = a.wifi.is_none() && a.bluetooth.is_none();
+            let flying = !none && a.wifi != Some(true) && a.bluetooth != Some(true);
+            ui.tile(r, "\u{E709}", name, flying.then_some(on), Act::Airplane(!flying), !none);
+        }
+        Mute => ui.tile(r, "\u{E74F}", name, a.muted.then_some(on), Act::Mute, a.volume.is_some()),
+        Quiet => ui.tile(r, "\u{E708}", name, a.set.quiet_mode.then_some(on), Act::Quiet(!a.set.quiet_mode), true),
+        DarkMode => ui.tile(r, "\u{E793}", name, (!a.light).then_some(on), Act::Light(!a.light), true),
+        Lock => ui.tile(r, "\u{E72E}", name, None, Act::Power(Daya::Lock), true),
+        Capture => ui.tile(r, "\u{E722}", name, None, Act::Open("ms-screenclip:"), true),
+        Power => ui.tile(r, "\u{E7E8}", name, None, Act::PowerMenu(true), true),
+        Cast => ui.tile(r, "\u{EC15}", name, None, Act::WinKey(0x4B), true),
+        Project => ui.tile(r, "\u{EBC6}", name, None, Act::WinKey(0x50), true),
+        Display => slider(ui, r, "\u{E706}", a.brightness.map(|b| b as f32 / 100.0), Act::Brightness, Act::Open("ms-settings:display")),
+        Sound => slider(ui, r, if a.muted { "\u{E74F}" } else { volume_icon(a.volume.unwrap_or(0.0)) }, a.volume, Act::Volume, Act::Mute),
+        Music => music(a, ui, r),
+    }
+}
+
+fn music(a: &App, ui: &mut Ui, mut c: Rect) {
+    ui.card(c);
+    let side = c.h - 20.0;
+    let cover = c.cut_left(side + 20.0).center(side, side);
+    match &a.cover {
+        Some((pic, _)) => ui.g.picture(pic, cover, 8.0),
+        None => ui.glyph("\u{E8D6}", cover, 19.0, ui.th.fg),
+    }
+    let Some(t) = &a.track else { return ui.text("Tidak ada lagu", c, ui.strong(13.5)) };
+    c.cut_right(8.0);
+    for (icon, act, on) in [("\u{E893}", Act::Next, t.can_next), (if t.playing { "\u{E769}" } else { "\u{E768}" }, Act::Toggle, true), ("\u{E892}", Act::Previous, t.can_previous)] {
+        let b = c.cut_right(34.0).center(34.0, 30.0);
+        ui.icon_button(b, icon, 15.0, ui.th.fg, act, on);
+    }
+    ui.text(&t.title, rect(c.x, c.cy() - 19.0, c.w - 8.0, 20.0), ui.strong(13.5));
+    ui.text(&t.artist, rect(c.x, c.cy() + 1.0, c.w - 8.0, 17.0), ui.dim(12.0));
 }
 
 fn wide(ui: &mut Ui, r: Rect, icon: &str, name: &str, state: Option<bool>, detail: &str, act: Act) {
@@ -109,5 +180,18 @@ fn power(a: &App, ui: &mut Ui, r: Rect) {
         let armed = a.armed.is_some_and(|x| x.0 == what);
         let c = rect(SIDE + i as f32 * wide, r.y + 46.0, wide - GAP, 68.0);
         ui.tile(c, icon, if armed { "Klik lagi" } else { name }, armed.then_some(DEEP_RED), Act::Power(what), true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn susunan_bawaan_mengisi_baris_penuh() {
+        let (all, rows) = flow(ControlModule::ALL);
+        assert!(all.iter().all(|(_, c, _, n)| c + n <= COLUMNS));
+        assert_eq!(rows, 4);
+        assert_eq!(flow(&[ControlModule::Music, ControlModule::Sound]).0[1], (ControlModule::Sound, 0, 1, 3));
     }
 }

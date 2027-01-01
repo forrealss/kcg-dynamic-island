@@ -1,9 +1,13 @@
 //! Waktu dan tanggal. Waktu dinding disimpan sebagai detik sejak 1970 menurut jam setempat.
-use std::time::{SystemTime, UNIX_EPOCH};
+use crate::settings::ClockStyle;
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
 use windows::{
     Win32::{
         Foundation::SYSTEMTIME,
-        Globalization::{ENUM_DATE_FORMATS_FLAGS, GetDateFormatEx},
+        Globalization::{ENUM_DATE_FORMATS_FLAGS, GetDateFormatEx, GetLocaleInfoEx, LOCALE_SSHORTTIME},
         System::{
             SystemInformation::GetLocalTime,
             Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION},
@@ -76,9 +80,29 @@ pub fn day_of(t: i64) -> i64 {
     t.div_euclid(DAY)
 }
 
-/// "14.05", gaya Indonesia.
+static HALF: AtomicBool = AtomicBool::new(false);
+
+/// Jam ditulis 12 atau 24 jam di seluruh aplikasi.
+pub fn set_style(style: ClockStyle) {
+    let half = match style {
+        ClockStyle::Hours12 => true,
+        ClockStyle::Hours24 => false,
+        ClockStyle::Auto => {
+            let mut text = [0u16; 80];
+            let n = unsafe { GetLocaleInfoEx(None, LOCALE_SSHORTTIME, Some(&mut text)) };
+            String::from_utf16_lossy(&text[..n.max(0) as usize]).contains('h')
+        }
+    };
+    HALF.store(half, Ordering::Relaxed);
+}
+
+/// "14.05" atau "2.05 PM", gaya Indonesia.
 pub fn hm(t: i64) -> String {
     let s = t.rem_euclid(DAY);
+    if HALF.load(Ordering::Relaxed) {
+        let h = s / 3600;
+        return format!("{}.{:02} {}", (h + 11) % 12 + 1, s / 60 % 60, if h < 12 { "AM" } else { "PM" });
+    }
     format!("{:02}.{:02}", s / 3600, s / 60 % 60)
 }
 /// "Jumat, 1 Januari 2027"

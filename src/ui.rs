@@ -110,8 +110,11 @@ impl<'a> Ui<'a> {
             None => self.th.fg,
         }
         .fade(share);
-        self.glyph(icon, rect(r.x, r.y + 11.0, r.w, 20.0), 18.0, c);
-        self.text(label, rect(r.x + 4.0, r.y + 37.0, r.w - 8.0, 17.0), Txt::new(12.0, c).center());
+        // Ubin besar memakai ikon dan huruf yang lebih besar, ubin kecil jaraknya lebih rapat.
+        let (size, text, gap) = if r.h > 72.0 { (21.0, 13.0, 7.0) } else if r.h < 60.0 { (18.0, 12.0, 4.0) } else { (18.0, 12.0, 7.0) };
+        let top = r.cy() - (size + gap + text * 1.35) / 2.0;
+        self.glyph(icon, rect(r.x, top, r.w, size), size, c);
+        self.text(label, rect(r.x + 4.0, top + size + gap, r.w - 8.0, text * 1.35), Txt::new(text, c).center());
     }
     /// Baris daftar yang bisa diklik; isinya digambar pemanggil.
     pub fn row(&mut self, r: Rect, chosen: bool, act: Act) {
@@ -137,12 +140,6 @@ impl<'a> Ui<'a> {
         ((x - r.x - 6.0) / (r.w - 12.0)).clamp(0.0, 1.0)
     }
 
-    pub fn switch(&mut self, r: Rect, on: bool, act: Act) {
-        let rail = r.center(36.0, 20.0);
-        self.g.fill(rail, 10.0, if on { self.th.accent } else { self.th.track });
-        self.g.dot(if on { rail.right() - 10.0 } else { rail.x + 10.0 }, rail.cy(), 7.0, if on { self.th.on_accent } else { self.th.fg });
-        self.hit(r, act);
-    }
     pub fn check(&mut self, r: Rect, done: bool, act: Act) {
         let c = if done || self.over(r) { self.th.accent } else { self.th.faint };
         if done {

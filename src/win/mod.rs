@@ -5,7 +5,10 @@ pub mod http;
 pub mod media;
 pub mod radio;
 pub mod shell;
+pub mod sound;
 pub mod system;
+pub mod tone;
+pub mod wallpaper;
 pub mod window;
 
 /// Mengubah volume dan kecerahan laptop ini sekejap, lalu mengembalikannya: `cargo test laptop -- --ignored`.
@@ -47,9 +50,13 @@ mod laptop {
     fn kecerahan() {
         let (to, from) = channel();
         let ask = brightness::start(Link::new(to, HWND::default()));
-        let next = || match from.recv_timeout(WAIT) {
-            Ok(News::Brightness(Some(b))) => b,
-            _ => panic!("kecerahan tidak terbaca"),
+        // Peristiwa perubahannya juga ikut datang; yang dicari jawaban atas permintaan membaca.
+        let next = || loop {
+            match from.recv_timeout(WAIT) {
+                Ok(News::Brightness(Some(b), false)) => break b,
+                Ok(News::Brightness(Some(_), true)) => {}
+                _ => panic!("kecerahan tidak terbaca"),
+            }
         };
         let before = next();
         let wanted = if before > 50 { before - 4 } else { before + 4 };

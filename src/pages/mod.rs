@@ -3,15 +3,16 @@ use crate::{
     Act, Page,
     app::{Alert, App, HEADER},
     geom::{Rect, rect},
-    gfx::Txt,
+    gfx::{Gfx, Txt},
     notch::PANEL_WIDTH,
+    settings::AlertStyle,
+    theme::ORANGE,
     ui::Ui,
 };
 
-mod control;
+pub mod control;
 mod daily;
 mod music;
-mod options;
 mod sky;
 mod system;
 mod timer;
@@ -26,16 +27,15 @@ pub fn height(a: &App) -> f32 {
         return 320.0;
     }
     match a.page {
-        Page::Home => 248.0,
+        Page::Home => system::home_height(a),
         Page::Control => control::height(a),
         Page::Music => music::height(a),
         Page::Timer => 270.0,
         Page::Tasks => daily::tasks_height(a),
         Page::Notes => if a.notes.items.is_empty() { 232.0 } else { 344.0 },
-        Page::Prayer => if a.set.place.is_some() { 296.0 } else { 208.0 },
+        Page::Prayer => if a.worship().is_some() { 296.0 } else { 208.0 },
         Page::Weather => if a.weather.is_some() { 328.0 } else { 208.0 },
         Page::System => 214.0,
-        Page::Settings => 372.0,
     }
 }
 
@@ -53,7 +53,6 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
         Page::Prayer => sky::prayer(a, ui, r),
         Page::Weather => sky::weather(a, ui, r),
         Page::System => system::paint(a, ui, r),
-        Page::Settings => options::paint(a, ui, r),
     }
 }
 
@@ -62,16 +61,17 @@ pub fn header(a: &App, ui: &mut Ui) {
     let mut row = rect(20.0, 15.0, PANEL_WIDTH - 40.0, 30.0);
     let gear = row.cut_right(34.0);
     let pin = row.cut_right(34.0);
-    ui.icon_button(gear, "\u{E713}", 15.0, if a.page == Page::Settings { ui.th.accent_text } else { ui.th.fg }, Act::Nav(if a.page == Page::Settings { a.set.last_page } else { Page::Settings }), true);
+    let show = !a.set.nav_on_hover || ui.over(rect(0.0, 0.0, PANEL_WIDTH, HEADER));
+    if !show {
+        let name = Page::NAV.iter().find(|n| n.0 == a.page).map_or("", |n| n.1);
+        return ui.text(name, rect(32.0, 15.0, 400.0, 30.0), ui.strong(17.0));
+    }
+    ui.icon_button(gear, "\u{E713}", 15.0, ui.th.fg, Act::Settings, true);
     let pinned = a.pinned();
     ui.icon_button(pin, if pinned { "\u{E77A}" } else { "\u{E718}" }, 15.0, if pinned { ui.th.accent_text } else { ui.th.fg }, Act::Pin, true);
 
-    if a.page == Page::Settings {
-        ui.text("Pengaturan", rect(34.0, 15.0, 300.0, 30.0), ui.strong(17.0));
-        return;
-    }
     let mut x = row.x;
-    for (page, name, icon) in Page::NAV {
+    for (page, name, icon) in a.set.pages.iter().filter_map(|p| Page::NAV.into_iter().find(|n| n.0 == *p)) {
         let chosen = page == a.page;
         let label = if chosen { ui.g.width(name, ui.plain(13.0)) + 7.0 } else { 0.0 };
         let tab = rect(x, row.y, 34.0 + label, 30.0);
@@ -92,18 +92,39 @@ pub fn header(a: &App, ui: &mut Ui) {
     }
 }
 
-pub fn alert(ui: &mut Ui, a: &Alert, r: Rect) {
-    let icon = rect(30.0, r.cy() - 24.0, 48.0, 48.0);
-    ui.g.fill(icon, 14.0, ui.th.accent.fade(0.18));
-    ui.glyph(a.icon, icon, 21.0, ui.th.accent_text);
-    let text = rect(94.0, 0.0, r.w - 190.0, r.h);
-    if a.text.is_empty() {
-        ui.text(&a.title, text, ui.strong(18.0));
-    } else {
-        ui.text(&a.title, rect(text.x, r.cy() - 24.0, text.w, 26.0), ui.strong(18.0));
-        ui.text(&a.text, rect(text.x, r.cy() + 3.0, text.w, 20.0), ui.dim(13.5));
+const BODY: Txt = Txt { wrap: true, top: true, ..Txt::new(13.0, ORANGE) };
+
+/// Tinggi peringatan; kartu dengan isi panjang memakai dua baris.
+pub fn alert_height(g: &Gfx, a: &Alert, style: AlertStyle) -> f32 {
+    if style == AlertStyle::Line {
+        return 58.0;
     }
-    ui.icon_button(rect(r.w - 64.0, r.cy() - 15.0, 34.0, 30.0), "\u{E8BB}", 12.0, ui.th.fg, Act::Dismiss, true);
+    let body = if a.text.is_empty() { 0.0 } else { g.measure(&a.text, BODY, PANEL_WIDTH - 144.0).1.min(36.0) + 2.0 };
+    (14.0 + 20.0 + body + 14.0f32).max(76.0).ceil()
+}
+
+pub fn alert(ui: &mut Ui, a: &Alert, style: AlertStyle, r: Rect) {
+    // Seluruh kartunya bisa diklik untuk menutup.
+    if ui.over(r) {
+        ui.g.fill(r, 24.0, ui.th.wash);
+    }
+    ui.hit(r, Act::Dismiss);
+    let line = style == AlertStyle::Line;
+    let side = if line { 30.0 } else { 44.0 };
+    let badge = rect(18.0, if line { r.cy() - side / 2.0 } else { 14.0 }, side, side);
+    ui.g.fill(badge, 12.0, ui.th.soft);
+    ui.glyph(a.icon, badge, if line { 15.0 } else { 20.0 }, if a.warn { ORANGE } else { ui.th.accent });
+    let (x, w) = (badge.right() + 14.0, r.w - badge.right() - 62.0);
+    if line {
+        let text = if a.text.is_empty() { a.title.clone() } else { format!("{}  ·  {}", a.title, a.text) };
+        ui.text(&text, rect(x, 0.0, w, r.h), ui.strong(15.0));
+    } else {
+        let body = if a.text.is_empty() { 0.0 } else { ui.g.measure(&a.text, BODY, w).1.min(36.0) + 2.0 };
+        let top = (r.h - 20.0 - body) / 2.0;
+        ui.text(&a.title, rect(x, top, w, 20.0), ui.strong(15.0));
+        ui.text(&a.text, rect(x, top + 22.0, w, body), Txt { color: ui.th.dim, ..BODY });
+    }
+    ui.icon_button(rect(r.w - 48.0, if line { r.cy() - 15.0 } else { 14.0 }, 34.0, 30.0), "\u{E711}", 12.0, ui.th.fg, Act::Dismiss, true);
 }
 
 /// Bilah kecil di bawah setelah sesuatu dihapus.
