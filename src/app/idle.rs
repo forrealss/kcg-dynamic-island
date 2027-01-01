@@ -293,13 +293,17 @@ impl App {
         }
     }
 
-    fn slot(&self, s: IdleSlot, local: i64) -> String {
-        match s {
+    fn slot(&self, slot: IdleSlot, local: i64) -> String {
+        match slot {
             IdleSlot::Clock => clock::hm(local),
             IdleSlot::Date => clock::short_date(local),
             IdleSlot::Battery => self.stats.battery.map_or(String::new(), |b| format!("{b}%")),
             IdleSlot::Cpu => self.stats.cpu.map_or(String::new(), |c| format!("CPU {c}%")),
             IdleSlot::Ram => format!("RAM {}%", self.stats.ram),
+            IdleSlot::Temperature | IdleSlot::Gpu | IdleSlot::GpuTemperature => self.part::<crate::parts::sensor::Sensors>().map_or(String::new(), |s| {
+                s.want();
+                s.hardware().slot(slot)
+            }),
             IdleSlot::Tasks => format!("{} tugas", self.tasks.left_today(local)),
             _ => String::new(),
         }

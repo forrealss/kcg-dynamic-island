@@ -183,13 +183,22 @@ pub enum Act {
     Refresh,
 }
 
+/// Folder data yang dipakai bila tidak ada `--data`.
+pub fn default_folder() -> PathBuf {
+    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("HanzDeck Rust")
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Layanan pembaca kipas, serta pemasang dan penghapusnya, memakai program yang sama.
+    if let Some(code) = win::fans::command(&args) {
+        std::process::exit(code);
+    }
     let after = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(PathBuf::from);
     // Folder data sendiri berarti salinan yang berdiri sendiri, misalnya untuk mencoba tanpa mengganggu yang sedang dipakai.
     let own = after("--data");
     let single = own.is_none();
-    let folder = own.unwrap_or_else(|| PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("HanzDeck Rust"));
+    let folder = own.unwrap_or_else(default_folder);
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);

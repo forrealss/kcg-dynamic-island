@@ -151,27 +151,45 @@ pub fn sky_icon(sky: crate::core::weather::Sky, day: bool) -> &'static str {
     }
 }
 
+/// Satu baris lebih tinggi bila putaran kipasnya terbaca.
+pub fn height(a: &App) -> f32 {
+    if a.part::<crate::parts::sensor::Sensors>().is_some_and(|s| s.hardware().fan_rpm().is_some()) { 236.0 } else { 214.0 }
+}
+
+/// Beban dan suhu prosesor, kartu grafis, memori, dan baterai.
 pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
-    let s = &a.stats;
-    let mut dials = vec![
-        (s.cpu, "CPU", String::new(), false),
-        (Some(s.ram), "RAM", format!("{:.1}/{:.0} GB", s.ram_used, s.ram_total).replace('.', ","), s.ram >= 95),
-    ];
-    if let Some(b) = s.battery {
-        let text = match (s.plugged, s.minutes_left) {
-            (true, _) => "Tersambung listrik".into(),
-            (false, Some(m)) => format!("Sisa {}", clock::left(m as i64 * 60)),
-            _ => "Memakai baterai".into(),
-        };
-        dials.push((Some(b), "Baterai", text, s.low()));
+    use crate::{
+        core::hardware::{HardwareState, degrees, grouped, joined, number},
+        lang::t,
+        parts::sensor::{MOST_GPUS, Sensors},
+    };
+    let Some(sensors) = a.part::<Sensors>() else { return };
+    sensors.want();
+    let (s, h, gb) = (&a.stats, sensors.hardware(), t("GB"));
+    let detail = |heat, rest: Option<String>| joined([degrees(heat), rest]);
+    let mut dials = vec![(s.cpu.map(i32::from), "CPU".to_owned(), detail(h.temperature, h.cpu_ghz.map(|g| format!("{} GHz", number(g, 1)))), HardwareState::is_hot(h.temperature))];
+    for g in h.gpus.iter().take(MOST_GPUS) {
+        dials.push((g.load, g.short_name(), detail(g.temperature, g.memory_gb.map(|m| format!("{} {gb}", number(m, 1)))), HardwareState::is_hot(g.temperature)));
     }
-    let wide = (r.w - 80.0) / dials.len() as f32;
-    for (i, (value, name, detail, alarm)) in dials.into_iter().enumerate() {
-        let cell = rect(40.0 + wide * i as f32, r.y + 6.0, wide, r.h);
+    dials.push((Some(s.ram as i32), "RAM".into(), format!("{}/{} {gb}", number(s.ram_used as f64, 1), number(s.ram_total as f64, 0)), false));
+    if let Some(b) = s.battery {
+        dials.push((Some(b as i32), t("Baterai"), t(if s.plugged { "Mengisi daya" } else { "Memakai baterai" }), s.low()));
+    }
+
+    let mut body = rect(r.x + 22.0, r.y, r.w - 44.0, r.h - 14.0);
+    let fans = h.fans();
+    if !fans.is_empty() {
+        let all: Vec<String> = fans.iter().map(|rpm| format!("{} RPM", grouped(*rpm))).collect();
+        ui.text(&format!("{}  {}", t("Kipas"), all.join("  ·  ")), body.cut_bottom(17.0), ui.dim(13.0).center());
+        body.cut_bottom(4.0);
+    }
+    let (wide, top) = (body.w / dials.len() as f32, body.cy() - 59.0);
+    for (i, (percent, name, detail, alarm)) in dials.into_iter().enumerate() {
+        let cell = rect(body.x + wide * i as f32, top, wide, 118.0);
         let ring = rect(cell.cx() - 37.0, cell.y, 74.0, 74.0);
-        ui.g.ring(ring, value.unwrap_or(0) as f32 / 100.0, if alarm { RED } else { ui.th.accent }, ui.th.track);
-        ui.text(&value.map_or("–".into(), |v| format!("{v}%")), ring, ui.strong(18.0).center());
-        ui.text(name, rect(cell.x, cell.y + 82.0, wide, 18.0), ui.strong(13.0).center());
-        ui.text(&detail, rect(cell.x, cell.y + 100.0, wide, 17.0), Txt { color: if alarm { RED } else { ui.th.dim }, ..ui.dim(12.0) }.center());
+        ui.g.ring(ring, percent.unwrap_or(0) as f32 / 100.0, if alarm { RED } else { ui.th.accent }, ui.th.track);
+        ui.text(&percent.map_or("–".into(), |p| format!("{p}%")), ring, ui.strong(18.0).center());
+        ui.text(&name, rect(cell.x, cell.y + 83.0, wide, 17.0), ui.strong(13.0).center());
+        ui.text(&detail, rect(cell.x, cell.y + 102.0, wide, 16.0), Txt { color: if alarm { RED } else { ui.th.dim }, ..ui.dim(12.0) }.center());
     }
 }

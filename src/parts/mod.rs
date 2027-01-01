@@ -12,6 +12,7 @@ pub mod glass;
 pub mod links;
 pub mod marks;
 pub mod lyric;
+pub mod load;
 pub mod menu;
 pub mod notices;
 pub mod pictures;
@@ -19,6 +20,7 @@ pub mod preview;
 pub mod prompter;
 pub mod running;
 pub mod status;
+pub mod sensor;
 pub mod watch;
 pub mod work;
 pub mod search;
@@ -133,6 +135,8 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(running::Running::default())),
         Some(Box::new(status::Status::default())),
         Some(Box::new(glass::Glass::default())),
+        Some(Box::new(sensor::Sensors::default())),
+        Some(Box::new(load::Load::default())),
         Some(Box::new(links::Links::default())),
         Some(Box::new(watch::Watch::default())),
         Some(Box::new(notices::Notices::default())),

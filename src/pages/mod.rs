@@ -45,7 +45,7 @@ pub fn height(a: &App) -> f32 {
         Page::Notes => if a.notes.items.is_empty() { 232.0 } else { 344.0 },
         Page::Prayer => if a.worship().is_some() { 296.0 } else { 208.0 },
         Page::Weather => if a.weather.is_some() { 328.0 } else { 208.0 },
-        Page::System => 214.0,
+        Page::System => system::height(a),
         other => a.page_part(other).map_or(208.0, |p| p.height(a)),
     }
 }

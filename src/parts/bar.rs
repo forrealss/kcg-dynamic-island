@@ -150,7 +150,7 @@ impl View {
         let (x, y) = window::cursor();
         let (m, shared) = (&self.monitor, self.shared(a));
         let here = x >= m.left && x < m.left + m.w;
-        let hold = a.flyout_open() || a.menu_open() || a.shade_on(&m.device) || a.start_on_top() == Some(m.device.as_str()) || shared && a.keeps_bar(now);
+        let hold = a.flyout_open() || a.menu_open() || a.load_on(&m.device) || a.shade_on(&m.device) || a.start_on_top() == Some(m.device.as_str()) || shared && a.keeps_bar(now);
         let distance = if here { (y - m.top).max(0) as f32 / m.dpi } else { -1.0 };
         let hide = (a.set.bar_auto_hide || self.maximized) && !self.hover.update(now, distance, a.set.bar_height as f32, hold);
         if shared {

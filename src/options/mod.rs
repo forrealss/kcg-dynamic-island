@@ -46,6 +46,8 @@ pub enum Cmd {
 
 pub enum Editor {
     Switch { on: bool, enabled: bool, set: Set },
+    /// Sakelar yang menjalankan perintah sebuah fitur, bukan mengubah setelan.
+    Turn { on: bool, enabled: bool, call: Call },
     Startup(bool),
     Choice { options: Vec<(String, Set)>, now: Option<usize> },
     Range { min: i32, max: i32, step: i32, value: i32, show: fn(i32) -> String, set: SetNumber, enabled: bool },
@@ -612,6 +614,7 @@ impl App {
                     let set = set.clone();
                     self.change(|s| set(s));
                 }
+                Some(Editor::Turn { call, .. }) => self.order(*call),
                 Some(Editor::Startup(on)) => self.command(Cmd::Startup(!on), now),
                 _ => {}
             },
@@ -1009,7 +1012,7 @@ impl Options {
         }
         let mid = editor.cy();
         match &item.editor {
-            Editor::Switch { on, enabled, .. } => self.draw_switch(g, look, rect(editor.right() - 46.0, mid - 13.0, 46.0, 26.0), *on, *enabled, i),
+            Editor::Switch { on, enabled, .. } | Editor::Turn { on, enabled, .. } => self.draw_switch(g, look, rect(editor.right() - 46.0, mid - 13.0, 46.0, 26.0), *on, *enabled, i),
             Editor::Startup(on) => self.draw_switch(g, look, rect(editor.right() - 46.0, mid - 13.0, 46.0, 26.0), *on, true, i),
             Editor::Choice { options, now } => {
                 let b = rect(editor.x, mid - 16.5, editor.w, 33.0);
@@ -1229,6 +1232,7 @@ fn editor_width(g: &Gfx, e: &Editor, room: f32) -> f32 {
         Editor::Range { min, max, value, show, .. } => 166.0 + [*min, *max, *value].iter().map(|v| g.width(&show(*v), Txt::new(13.0, WHITE).bold())).fold(62.0, f32::max),
         Editor::Buttons(all) => all.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>() - 8.0,
         Editor::Accent(_) => 206.0,
+        Editor::Turn { .. } => 46.0,
         Editor::Color { .. } => 284.0,
         Editor::Entry { .. } => 260.0,
         Editor::Lines { .. } | Editor::None => 0.0,

@@ -4,6 +4,7 @@ pub mod colors;
 pub mod docking;
 pub mod culture;
 pub mod holidays;
+pub mod hardware;
 pub mod lyrics;
 pub mod media;
 pub mod money;

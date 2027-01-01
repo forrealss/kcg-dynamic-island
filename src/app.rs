@@ -2226,6 +2226,7 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
         a.page = page;
         shot(&mut a, name);
     }
+    sensor_photos(&mut a, to, &shot);
     for (page, name) in [(Page::Control, "samping-kontrol"), (Page::Weather, "samping-cuaca")] {
         if let Some(s) = a.shade_photo(page) {
             let _ = std::fs::write(to.join(format!("{name}.bmp")), bmp(&s));
@@ -2344,6 +2345,45 @@ fn sample_tools(a: &mut App) {
             c.sample(a);
         }
     });
+}
+
+/// Halaman Sistem dalam keadaan lain, ajakan membaca kipas, dan panel beban dari bar atas.
+#[cfg(test)]
+fn sensor_photos(a: &mut App, to: &Path, shot: &dyn Fn(&mut App, &str)) {
+    use crate::{core::hardware::HardwareState, settings::IdleSlot};
+    let states: [(&str, fn(&mut HardwareState)); 3] = [
+        ("sistem-tanpa-kipas", |h| h.own_fans.clear()),
+        ("sistem-panas", |h| (h.temperature, h.gpus[0].temperature, h.gpus[0].load) = (Some(97), Some(95), Some(100))),
+        ("sistem-tanpa-sensor", |h| *h = HardwareState::default()),
+    ];
+    a.page = Page::System;
+    for (name, change) in states {
+        a.sample();
+        if let Some(s) = a.part_mut::<parts::sensor::Sensors>() {
+            s.with_hardware(change);
+        }
+        shot(a, name);
+    }
+    a.sample();
+    a.with_part("sensor", |p, a| {
+        if let Some(s) = (p as &mut dyn std::any::Any).downcast_mut::<parts::sensor::Sensors>() {
+            s.offer(a, f64::from(1u32 << 20));
+        }
+    });
+    shot(a, "ajakan-kipas");
+    (a.alert, a.track, a.cover) = (None, None, None);
+    let (slots, timers) = ((a.set.left_slot, a.set.center_slot, a.set.right_slot), std::mem::take(&mut a.timers));
+    (a.set.left_slot, a.set.center_slot, a.set.right_slot) = (IdleSlot::Temperature, IdleSlot::Gpu, IdleSlot::GpuTemperature);
+    a.ctl.toggle_pin();
+    shot(a, "tutup-sensor");
+    a.ctl.toggle_pin();
+    ((a.set.left_slot, a.set.center_slot, a.set.right_slot), a.timers) = (slots, timers);
+    if let Some(s) = a.shade_photo(Page::System) {
+        let _ = std::fs::write(to.join("samping-sistem.bmp"), bmp(&s));
+    }
+    for (name, s) in parts::load::photos(a) {
+        let _ = std::fs::write(to.join(format!("{name}.bmp")), bmp(&s));
+    }
 }
 
 /// Gaya notch yang hanya muncul setelah pengaturannya diubah.
@@ -2504,6 +2544,9 @@ impl App {
             self.weather = r;
         }
         parts::samples(self);
+        if let Some(s) = self.part_mut::<parts::sensor::Sensors>() {
+            s.sample();
+        }
     }
 }
 
