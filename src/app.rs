@@ -281,7 +281,10 @@ impl App {
         let store = Store(folder);
         let set = store.settings();
         clock::set_style(set.clock);
-        lang::set(if cfg!(test) { "id" } else { lang::resolve(set.language) });
+        // Di tes bahasanya dipilih tesnya sendiri.
+        if !cfg!(test) {
+            lang::set(lang::resolve(set.language));
+        }
         let (to, news) = channel();
         let win = Window::new()?;
         let link = Link::new(to, win.hwnd);
