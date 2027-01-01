@@ -1,5 +1,6 @@
 //! Logika tanpa tampilan dan tanpa Windows, supaya mudah diuji.
 pub mod colors;
+pub mod docking;
 pub mod lyrics;
 pub mod media;
 pub mod notes;

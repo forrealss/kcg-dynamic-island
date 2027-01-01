@@ -4,8 +4,10 @@
 //! sebagai `Act::Part(nama, perintah, angka)`, dan hasil kerja thread latar sebagai `News::Part(nama, isi)`.
 //! Untuk menambah fitur: buat berkasnya, lalu daftarkan di `all`.
 pub mod color;
+pub mod glass;
 pub mod menu;
 pub mod prompter;
+pub mod running;
 
 use crate::{
     FieldId, Page,
@@ -72,6 +74,14 @@ pub trait Part: Any {
         false
     }
     fn settings_changed(&mut self, a: &mut App, before: &Settings, now: f64) {}
+    /// Jendela lain menjadi aktif.
+    fn foreground(&mut self, a: &mut App, hwnd: isize, now: f64) {}
+    /// Kabar dari shell tentang jendela aplikasi; hanya selama `use_running` dipakai.
+    fn shell(&mut self, a: &mut App, what: u32, hwnd: isize, now: f64) {}
+    /// Layar ditambah, dilepas, atau berganti ukuran, skala, dan wallpaper.
+    fn display(&mut self, a: &mut App, now: f64) {}
+    /// Explorer dimulai ulang; tempat yang dipesan di tepi layar hilang.
+    fn explorer(&mut self, a: &mut App, now: f64) {}
     /// Aplikasi akan ditutup: simpan dan kembalikan yang pernah diubah di luar HanzDeck.
     fn quit(&mut self, a: &mut App) {}
 
@@ -91,6 +101,8 @@ pub trait Part: Any {
 pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
     vec![
         Some(Box::new(menu::Menu::default())),
+        Some(Box::new(running::Running::default())),
+        Some(Box::new(glass::Glass::default())),
         Some(Box::new(prompter::Prompter::new(store.0.clone()))),
         Some(Box::new(color::ColorCamera::default())),
     ]

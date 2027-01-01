@@ -4,7 +4,16 @@ use crate::{
     gfx::Picture,
     theme::{Color, rgb},
 };
-use windows::Win32::UI::WindowsAndMessaging::{SPI_GETDESKWALLPAPER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
+use windows::{
+    Win32::{
+        System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree},
+        UI::{
+            Shell::{DesktopWallpaper, IDesktopWallpaper},
+            WindowsAndMessaging::{SPI_GETDESKWALLPAPER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW},
+        },
+    },
+    core::{PCWSTR, PWSTR, Result},
+};
 
 /// Sisi pendek gambarnya. Kecil saja, karena hasilnya memang buram.
 const SIDE: u32 = 160;
@@ -15,12 +24,63 @@ pub fn path() -> String {
     String::from_utf16_lossy(text.split(|c| *c == 0).next().unwrap_or_default())
 }
 
+/// Wallpaper satu monitor.
+#[derive(Clone, Debug)]
+#[allow(dead_code)]
+pub struct Shown {
+    pub id: String,
+    pub path: String,
+    pub left: i32,
+    pub top: i32,
+    pub w: i32,
+    pub h: i32,
+}
+pub fn desktop() -> Result<IDesktopWallpaper> {
+    unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }
+}
+/// Teks dari shell, yang harus dilepas setelah disalin.
+pub fn taken(p: PWSTR) -> String {
+    let text = unsafe { p.to_string() }.unwrap_or_default();
+    unsafe { CoTaskMemFree(Some(p.0.cast())) };
+    text
+}
+/// Wallpaper di tiap monitor. Bisa memakan ratusan milidetik, jadi dipanggil dari thread latar.
+pub fn on_monitors() -> Result<Vec<Shown>> {
+    let w = desktop()?;
+    let mut all = vec![];
+    unsafe {
+        for i in 0..w.GetMonitorDevicePathCount()? {
+            let id = taken(w.GetMonitorDevicePathAt(i)?);
+            let wide = windows::core::HSTRING::from(&id);
+            // Monitor yang pernah terpasang ikut terdaftar; yang tidak aktif tidak punya ukuran.
+            let Ok(r) = w.GetMonitorRECT(PCWSTR(wide.as_ptr())) else { continue };
+            if r.right > r.left {
+                let path = w.GetWallpaper(PCWSTR(wide.as_ptr())).map(taken).unwrap_or_default();
+                all.push(Shown { id, path, left: r.left, top: r.top, w: r.right - r.left, h: r.bottom - r.top });
+            }
+        }
+    }
+    Ok(all)
+}
+/// Warna desktop bila tanpa gambar.
+pub fn background() -> Color {
+    let c = desktop().and_then(|w| unsafe { w.GetBackgroundColor() }).map_or(0, |c| c.0);
+    rgb((c & 0xFF) << 16 | c & 0xFF00 | c >> 16 & 0xFF)
+}
+
 /// Dipanggil dari thread yang COM-nya sudah disiapkan.
 pub fn blurred(path: &str, blur: i32) -> Option<Picture> {
     let (w, h, mut pixels) = decode(&std::fs::read(path).ok()?, SIDE).ok()?;
     let radius = (blur as f32 * 0.14).round() as usize;
     for _ in 0..3 {
         soften(&mut pixels, w as usize, h as usize, radius);
+    }
+    // Warnanya sedikit dikuatkan supaya tidak kusam setelah diratakan.
+    for p in pixels.chunks_exact_mut(4) {
+        let gray = p[0] as f32 * 0.0722 + p[1] as f32 * 0.7152 + p[2] as f32 * 0.2126;
+        for c in &mut p[..3] {
+            *c = (gray + (*c as f32 - gray) * 1.35).round().clamp(0.0, 255.0) as u8;
+        }
     }
     Some(Picture { w, h, pixels, id: crate::clock::unix_ms() as u64 ^ 0x5A5A_0000_0000 })
 }

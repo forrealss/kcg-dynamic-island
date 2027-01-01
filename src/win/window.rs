@@ -18,6 +18,7 @@ use windows::{
             Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW},
         },
         UI::{
+            Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
             Controls::WM_MOUSELEAVE,
             HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             Input::{KeyboardAndMouse::*, *},
@@ -50,6 +51,12 @@ pub enum Input {
     Display,
     /// Tema, wallpaper, atau setelan Windows lain berubah.
     Look,
+    /// Jendela lain menjadi aktif.
+    Foreground(isize),
+    /// Kabar dari shell tentang jendela aplikasi: kejadiannya dan jendelanya.
+    Shell(u32, isize),
+    /// Explorer dimulai ulang; ikon dan tempat yang dipesan di tepi layar hilang.
+    Explorer,
     /// Caps Lock baru saja ditekan.
     Caps,
     /// Dari jendela Pengaturan.
@@ -63,6 +70,17 @@ pub enum Input {
 }
 
 static TASKBAR: AtomicU32 = AtomicU32::new(u32::MAX);
+static SHELL: AtomicU32 = AtomicU32::new(u32::MAX);
+
+/// Letak ikon tiap jendela di Dock, tujuan animasi saat jendelanya diperkecil. Dibaca langsung saat Windows bertanya.
+pub static ICONS: std::sync::Mutex<Vec<(isize, RECT)>> = std::sync::Mutex::new(vec![]);
+
+/// Kejadian shell yang dipakai: lihat `Input::Shell`.
+pub mod shell_event {
+    pub const MINIMIZE: u32 = 5;
+    pub const FLASH: u32 = 0x8006;
+    pub const KNOWN: [u32; 9] = [1, 2, 4, 5, 6, 13, 16, 0x8004, 0x8006];
+}
 
 /// Masukan untuk jendela biasa.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -221,6 +239,28 @@ impl Window {
     }
 }
 
+/// Mulai atau berhenti menerima kabar shell di jendela ini.
+pub fn watch_shell(hwnd: HWND, on: bool) {
+    unsafe {
+        SHELL.store(RegisterWindowMessageW(w!("SHELLHOOK")), Ordering::Relaxed);
+        let _ = if on { RegisterShellHookWindow(hwnd) } else { DeregisterShellHookWindow(hwnd) };
+    }
+}
+/// Kabar setiap kali pengguna berpindah jendela; tidak memantau terus. Berhenti saat dilepas.
+pub struct ForegroundWatch(HWINEVENTHOOK);
+impl ForegroundWatch {
+    pub fn start() -> ForegroundWatch {
+        extern "system" fn changed(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32, _: i32, _: u32, _: u32) {
+            push(Input::Foreground(hwnd.0 as isize));
+        }
+        ForegroundWatch(unsafe { SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(changed), 0, 0, WINEVENT_OUTOFCONTEXT) })
+    }
+}
+impl Drop for ForegroundWatch {
+    fn drop(&mut self) {
+        let _ = unsafe { UnhookWinEvent(self.0) };
+    }
+}
 pub fn foreground() -> HWND {
     unsafe { GetForegroundWindow() }
 }
@@ -396,7 +436,27 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
         WM_SETTINGCHANGE => push(Input::Look),
         WM_CLOSE | WM_ENDSESSION => push(Input::Quit),
         // Explorer dimulai ulang: ikon di dekat jam harus dipasang lagi.
-        _ if msg == TASKBAR.load(Ordering::Relaxed) => push(Input::Display),
+        _ if msg == TASKBAR.load(Ordering::Relaxed) => {
+            push(Input::Display);
+            push(Input::Explorer);
+        }
+        _ if msg == SHELL.load(Ordering::Relaxed) => {
+            let what = w.0 as u32;
+            if what == shell_event::MINIMIZE && l.0 != 0 {
+                // Dokumentasinya menulis RECT, tetapi yang dikirim Windows adalah empat angka 16-bit sesudah jendelanya.
+                let info = l.0 as *mut isize;
+                let window = unsafe { *info };
+                push(Input::Shell(what, window));
+                if let Some((_, r)) = ICONS.lock().ok().and_then(|i| i.iter().find(|i| i.0 == window).copied()) {
+                    for (i, v) in [r.left, r.top, r.right, r.bottom].into_iter().enumerate() {
+                        unsafe { info.add(1).cast::<i16>().add(i).write_unaligned(v as i16) };
+                    }
+                    return LRESULT(1);
+                }
+            } else if shell_event::KNOWN.contains(&what) {
+                push(Input::Shell(what, l.0));
+            }
+        }
         WM_MOUSEACTIVATE if unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } & WS_EX_NOACTIVATE.0 as isize != 0 => return LRESULT(MA_NOACTIVATE as isize),
         _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },
     }

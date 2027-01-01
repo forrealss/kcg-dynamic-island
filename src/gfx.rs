@@ -502,6 +502,22 @@ impl Gfx {
             unsafe { self.target.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: area(r), radiusX: radius, radiusY: radius }, &brush) };
         }
     }
+    /// Alas Dock, bar, dan widget: kaca dari wallpaper yang diburamkan, atau warna polos, dengan dua garis tipis di tepinya.
+    /// `screen` letak layarnya menurut jendela ini, supaya kacanya tepat di atas wallpaper aslinya.
+    pub fn plate(&self, r: Rect, radius: f32, glass: Option<(&Picture, Rect)>, tint: Color, light: bool, border: bool) {
+        let radius = radius.min(r.h / 2.0);
+        if let Some(brush) = glass.and_then(|(pic, screen)| self.bitmap_brush(pic, screen)) {
+            unsafe { self.target.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: area(r), radiusX: radius, radiusY: radius }, &brush) };
+        }
+        self.fill(r, radius, tint);
+        if border {
+            // Gelap di luar supaya lepas dari latar terang, terang di dalam seperti tepi kaca.
+            if radius > 0.0 {
+                self.frame(r.inset(-0.5, -0.5), radius + 0.5, crate::theme::BLACK.fade(if light { 0.15 } else { 0.36 }), 1.0);
+            }
+            self.frame(r.inset(0.5, 0.5), (radius - 0.5).max(0.0), crate::theme::WHITE.fade(if light { 0.55 } else { 0.18 }), 1.0);
+        }
+    }
     pub fn forget_pictures(&self) {
         self.pictures.borrow_mut().clear();
     }

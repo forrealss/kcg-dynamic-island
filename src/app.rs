@@ -821,6 +821,10 @@ impl App {
     pub fn hwnd(&self) -> HWND {
         self.win.hwnd
     }
+    /// Ada permainan, video, atau presentasi satu layar penuh.
+    pub fn fullscreen(&self) -> bool {
+        window::fullscreen(&self.mon).is_some()
+    }
     pub fn monitor(&self) -> &Monitor {
         &self.mon
     }
@@ -1126,6 +1130,9 @@ impl App {
             Input::Char(c) => self.char(c),
             Input::Blur => self.blur(false),
             Input::Pane(p) => self.options_input(p),
+            Input::Foreground(hwnd) => self.each_part(|p, a| p.foreground(a, hwnd, now)),
+            Input::Shell(what, hwnd) => self.each_part(|p, a| p.shell(a, what, hwnd, now)),
+            Input::Explorer => self.each_part(|p, a| p.explorer(a, now)),
             Input::Layer(id, pane) => {
                 let mut done = false;
                 self.each_part(|p, a| done = done || p.layer(a, id, pane, now));
@@ -1140,6 +1147,7 @@ impl App {
                     self.restyle();
                 }
                 self.refresh_glass();
+                self.each_part(|p, a| p.display(a, now));
             }
             Input::Display => {
                 self.mon = window::monitor(&self.set.notch_monitor);
@@ -1148,6 +1156,7 @@ impl App {
                 if let Some(t) = &self.tray {
                     t.again();
                 }
+                self.each_part(|p, a| p.display(a, now));
             }
             Input::News => {
                 while let Ok(n) = self.news.try_recv() {
