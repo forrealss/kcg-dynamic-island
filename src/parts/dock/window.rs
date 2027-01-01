@@ -405,6 +405,13 @@ impl Window {
         }
     }
 
+    pub fn calm(&mut self, id: u64) {
+        if let Some(tile) = self.tiles.iter_mut().find(|t| t.id == id) {
+            tile.bounce = None;
+            self.wake();
+        }
+    }
+
     // ------------------------------------------------------------ letak di layar
 
     pub fn move_to(&mut self, a: &mut App, shared: &mut Shared, monitor: Monitor) {

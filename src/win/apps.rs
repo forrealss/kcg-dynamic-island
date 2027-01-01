@@ -139,12 +139,17 @@ fn read() -> Vec<Installed> {
 /// Membuka aplikasi, folder, berkas, atau alamat dengan aplikasi bawaan Windows, tanpa menahan pemanggilnya.
 /// Yang tidak bisa dibuka dijelaskan ke pengguna.
 pub fn open(target: &str, arguments: &str) {
+    open_or(target, arguments, || {});
+}
+/// Seperti `open`; `failed` dijalankan di thread latar bila tidak bisa dibuka.
+pub fn open_or(target: &str, arguments: &str, failed: impl FnOnce() + Send + 'static) {
     let (target, arguments) = (target.to_owned(), arguments.to_owned());
     std::thread::spawn(move || {
         on_shell(|| unsafe {
             let (file, args) = (HSTRING::from(&target), HSTRING::from(&arguments));
             let mut run = SHELLEXECUTEINFOW { cbSize: size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC, lpVerb: PCWSTR::null(), lpFile: PCWSTR(file.as_ptr()), lpParameters: PCWSTR(args.as_ptr()), nShow: SW_SHOWNORMAL.0, ..Default::default() };
             if let Err(e) = ShellExecuteExW(&mut run) {
+                failed();
                 let text = format!("{}\n{}", f("Tidak bisa membuka {0}.", &[&target]), e.message());
                 MessageBoxW(None, &HSTRING::from(text), w!("HanzDeck"), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
             }

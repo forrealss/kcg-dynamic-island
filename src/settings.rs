@@ -1044,7 +1044,7 @@ fn from_first_release(old: &Map<String, Value>) -> Map<String, Value> {
     new
 }
 
-/// Susunan siap pakai. Data, lokasi, dan pintasan pengguna tidak disentuh.
+/// Susunan siap pakai. Data, lokasi, aplikasi tersemat, dan widget pengguna tidak disentuh.
 pub struct Preset {
     pub name: &'static str,
     pub note: &'static str,
@@ -1057,39 +1057,56 @@ fn first(pages: &mut Vec<Page>, order: &[Page]) {
     pages.splice(0..0, order.iter().copied());
 }
 
-pub const PRESETS: [Preset; 4] = [
+pub const PRESETS: [Preset; 5] = [
+    Preset {
+        name: "Mirip macOS",
+        note: "Dock kaca dan bar atas menyala, taskbar Windows disembunyikan.",
+        icon: ("\u{E7F4}", "#407BE6"),
+        change: |s| {
+            (s.theme, s.style, s.dock_on, s.dock_hide_taskbar, s.bar_on) = (NotchTheme::Dark, NotchStyle::Attached, true, true, true);
+            (s.dock_layout, s.dock_place, s.dock_size, s.dock_magnify, s.dock_spacing, s.dock_margin, s.dock_corner) = (DockLayout::Modern, DockPlace::Center, 48, 150, 6, 8, 22);
+            (s.dock_blur, s.dock_opacity, s.dock_labels, s.dock_running, s.dock_hiding, s.dock_space) = (70, 45, false, true, DockHiding::Never, DockSpace::Reserve);
+            (s.bar_color, s.bar_opacity, s.bar_height) = (String::new(), 40, 30);
+        },
+    },
     Preset {
         name: "Minimalis",
-        note: "Notch hanya menampilkan jam.",
+        note: "Notch hanya menampilkan jam. Dock, bar atas, dan Stage Manager dimatikan.",
         icon: ("\u{E916}", "#596579"),
-        change: |s| (s.notch_minimal, s.thin_logo, s.nav_on_hover, s.show_music_in_bar, s.alert_style) = (true, false, true, false, AlertStyle::Line),
+        change: |s| {
+            (s.notch_minimal, s.thin_logo, s.nav_on_hover, s.show_music_in_bar, s.alert_style) = (true, false, true, false, AlertStyle::Line);
+            (s.dock_on, s.dock_hide_taskbar, s.bar_on, s.stage_on) = (false, false, false, false);
+        },
     },
     Preset {
         name: "Produktif",
-        note: "Tugas, timer, dan catatan didahulukan. Cincin status menghitung tugas yang selesai.",
+        note: "Tugas, kalender, timer, dan catatan didahulukan. Cincin status menghitung tugas yang selesai.",
         icon: ("\u{E9D5}", "#168870"),
         change: |s| {
             (s.left_slot, s.center_slot, s.right_slot, s.ring, s.home_wide, s.task_alerts) = (IdleSlot::Clock, IdleSlot::Tasks, IdleSlot::Battery, StatusRing::Tasks, true, true);
-            first(&mut s.pages, &[Page::Home, Page::Tasks, Page::Timer, Page::Notes]);
+            first(&mut s.pages, &[Page::Home, Page::Tasks, Page::Calendar, Page::Timer, Page::Notes, Page::Shelf, Page::Search]);
         },
     },
     Preset {
         name: "Ibadah",
-        note: "Jadwal salat dan pengingatnya didahulukan.",
+        note: "Jadwal salat, kalender Hijriah, dan pengingatnya didahulukan.",
         icon: ("\u{E823}", "#8355BC"),
         change: |s| {
-            (s.left_slot, s.right_slot, s.prayer_alerts, s.prayer_in_bar, s.prayer_pause_music) = (IdleSlot::Clock, IdleSlot::Date, true, true, true);
+            (s.left_slot, s.right_slot, s.prayer_alerts, s.prayer_in_bar, s.prayer_pause_music, s.standby_prayer) = (IdleSlot::Clock, IdleSlot::Date, true, true, true, true);
             if s.prayer_early_minutes == 0 {
                 s.prayer_early_minutes = 10;
             }
-            first(&mut s.pages, &[Page::Home, Page::Prayer, Page::Weather]);
+            first(&mut s.pages, &[Page::Home, Page::Prayer, Page::Calendar, Page::Weather, Page::Reminders]);
         },
     },
     Preset {
         name: "PC ringan",
-        note: "Animasi singkat 30 FPS, tanpa kaca buram dan hiasan bergerak.",
+        note: "Animasi singkat 30 FPS, tanpa kaca buram, pembesaran ikon, dan hiasan bergerak.",
         icon: ("\u{EC0A}", "#CA662F"),
-        change: |s| (s.fps, s.fast_animation, s.backdrop, s.lyrics_glow, s.idle_eyes) = (Some(30), true, NotchBackdrop::Plain, false, false),
+        change: |s| {
+            (s.fps, s.fast_animation, s.dock_material, s.bar_material, s.dock_magnify) = (Some(30), true, DockMaterial::Flat, DockMaterial::Flat, 100);
+            (s.stage_on, s.floating_lyrics, s.lyrics_glow, s.wallpaper_rotation) = (false, false, false, WallpaperRotation::Off);
+        },
     },
 ];
 
@@ -1100,6 +1117,7 @@ impl Preset {
         (s.notch_minimal, s.peek_minutes, s.thin_logo, s.idle_eyes, s.nav_on_hover, s.fast_animation, s.fps) = (false, 0, true, false, false, false, None);
         (s.left_slot, s.center_slot, s.right_slot, s.ring, s.ring_percent, s.home_wide) = (d.left_slot, d.center_slot, d.right_slot, StatusRing::None, false, false);
         (s.show_music_in_bar, s.alert_style, s.surface_fill, s.surface_grain, s.lyrics_glow) = (true, AlertStyle::Card, SurfaceFill::Plain, 0, true);
+        (s.dock_material, s.bar_material) = (DockMaterial::Glass, DockMaterial::Glass);
         s.pages = d.pages.into_iter().filter(|p| s.pages.contains(p)).collect();
         (self.change)(s);
         *s = s.clone().normalize();
@@ -1172,6 +1190,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn susunan_tidak_menyentuh_data_dan_tidak_bergantung_urutan() {
+        let sample = || Settings { accent: "#BF5AF2".into(), dock_items: vec![DockItem::of(DockKind::Start), DockItem::app("A", "a.exe"), DockItem::of(DockKind::Trash)], ..Default::default() };
+        for p in &PRESETS {
+            let (mut direct, mut after) = (sample(), sample());
+            p.apply(&mut direct);
+            assert_eq!((direct.accent.as_str(), direct.dock_items.len()), ("#BF5AF2", 3));
+            PRESETS.iter().filter(|p| matches!(p.name, "Minimalis" | "PC ringan")).for_each(|o| o.apply(&mut after));
+            p.apply(&mut after);
+            // Dock dan Stage Manager memang dibiarkan oleh susunan yang tidak menyebutnya.
+            let look = |s: &Settings| (s.notch_minimal, s.fps, s.nav_on_hover, s.left_slot, s.center_slot, s.right_slot, s.ring, s.alert_style, s.pages.clone());
+            assert_eq!(look(&direct), look(&after), "{}", p.name);
+            let once = direct.clone();
+            p.apply(&mut direct);
+            assert_eq!(once, direct, "{}", p.name);
+        }
+        let mut s = sample();
+        PRESETS[0].apply(&mut s);
+        assert!(s.dock_on && s.dock_hide_taskbar && s.bar_on && s.dock_size == 48 && s.dock_space == DockSpace::Reserve);
+        PRESETS[1].apply(&mut s);
+        assert!(!s.dock_on && !s.dock_hide_taskbar && !s.bar_on && !s.stage_on && s.notch_minimal);
+    }
+
+    #[test]
     fn simpan_baca_dan_berkas_rusak() {
         let dir = std::env::temp_dir().join(format!("hanzdeck-uji-{}", std::process::id()));
         let store = Store(dir.clone());
@@ -1216,8 +1257,8 @@ mod tests {
         for p in &PRESETS {
             p.apply(&mut s);
         }
-        PRESETS[1].apply(&mut s);
-        assert_eq!((&s.pages[..4], s.fps, s.notch_minimal), (&[Page::Home, Page::Tasks, Page::Timer, Page::Notes][..], None, false), "tidak bergantung pada susunan sebelumnya");
+        PRESETS[2].apply(&mut s);
+        assert_eq!((&s.pages[..4], s.fps, s.notch_minimal), (&[Page::Home, Page::Tasks, Page::Calendar, Page::Timer][..], None, false), "tidak bergantung pada susunan sebelumnya");
         let text = layout(&s).unwrap();
         assert!(!text.contains("Solo"));
         let other = Settings { place: s.place.clone(), ..Default::default() };
