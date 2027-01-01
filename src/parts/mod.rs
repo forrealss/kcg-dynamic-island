@@ -3,6 +3,7 @@
 //! Setiap fitur adalah satu `Part` di berkasnya sendiri. Keadaannya disimpan di dalam dirinya, perintahnya datang
 //! sebagai `Act::Part(nama, perintah, angka)`, dan hasil kerja thread latar sebagai `News::Part(nama, isi)`.
 //! Untuk menambah fitur: buat berkasnya, lalu daftarkan di `all`.
+pub mod capture;
 pub mod color;
 pub mod menu;
 pub mod notices;
@@ -104,6 +105,8 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(menu::Menu::default())),
         Some(Box::new(notices::Notices::default())),
         Some(Box::new(shelf::Shelf::default())),
+        // Keduanya mengisi bagian "Tangkapan dan pencarian", menurut urutan ini.
+        Some(Box::new(capture::Capture::default())),
         Some(Box::new(search::Search::default())),
         Some(Box::new(prompter::Prompter::new(store.0.clone()))),
         Some(Box::new(color::ColorCamera::default())),
@@ -203,7 +206,7 @@ pub fn samples(a: &mut App) {
 
 /// Foto halaman dalam keadaan yang tidak langsung terlihat.
 #[cfg(test)]
-pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str)) {
+pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str), save: &dyn Fn(&crate::gfx::Surface, &str)) {
     use crate::{app::{Alert, Badge}, settings::ShelfStyle};
     a.sample();
     for (text, name) in [("kal", "hasil"), ("15% dari 80rb", "hitung"), ("100 usd", "kurs"), ("50rb ke ringgit", "kurs-tujuan"), ("rak", "pengaturan")] {
@@ -235,5 +238,6 @@ pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str)) {
         shot(a, &format!("peringatan-{name}"));
         a.alert = None;
     }
+    capture::photos(a, save);
     a.sample();
 }

@@ -2063,7 +2063,7 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     a.show_all = true;
     shot(&mut a, "semua-halaman");
     a.show_all = false;
-    parts::photos(&mut a, &shot);
+    parts::photos(&mut a, &shot, &|s, name| drop(std::fs::write(to.join(format!("{name}.bmp")), bmp(s))));
     a.sample();
     a.page = Page::Music;
     shot(&mut a, "lagu-musik");

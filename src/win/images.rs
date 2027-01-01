@@ -8,6 +8,19 @@ use windows::{
     core::Result,
 };
 
+/// Mengubah ukuran gambar 32 bit dengan halus, juga untuk memperbesar.
+pub fn scale((w, h): (u32, u32), px: &[u8], (tw, th): (u32, u32)) -> Result<Vec<u8>> {
+    unsafe {
+        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let from = wic.CreateBitmapFromMemory(w, h, &GUID_WICPixelFormat32bppBGR, w * 4, px)?;
+        let to = wic.CreateBitmapScaler()?;
+        to.Initialize(&from, tw, th, if tw < w { WICBitmapInterpolationModeFant } else { WICBitmapInterpolationModeCubic })?;
+        let mut out = vec![0u8; tw as usize * th as usize * 4];
+        to.CopyPixels(std::ptr::null(), tw * 4, &mut out)?;
+        Ok(out)
+    }
+}
+
 /// `px` berurutan biru, hijau, merah, lalu satu byte yang diabaikan. Dipanggil dari thread yang COM-nya sudah disiapkan.
 pub fn png((w, h): (u32, u32), px: &[u8]) -> Result<Vec<u8>> {
     unsafe {
