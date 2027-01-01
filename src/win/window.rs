@@ -340,20 +340,46 @@ pub fn held(key: VIRTUAL_KEY) -> bool {
     unsafe { GetKeyState(key.0 as i32) < 0 }
 }
 
-/// Bentuk kursor selama sebuah aplikasi diseret di dalam HanzDeck.
+/// Bentuk kursor mouse.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Shape {
     Arrow,
     Hand,
     No,
+    Text,
+    Sideways,
+    UpDown,
 }
 pub fn set_cursor(shape: Shape) {
     let id = match shape {
         Shape::Arrow => IDC_ARROW,
         Shape::Hand => IDC_HAND,
         Shape::No => IDC_NO,
+        Shape::Text => IDC_IBEAM,
+        Shape::Sideways => IDC_SIZEWE,
+        Shape::UpDown => IDC_SIZENS,
     };
     unsafe { SetCursor(LoadCursorW(None, id).ok()) };
+}
+thread_local! {
+    /// Jendela yang meminta bentuk kursor sendiri, dan bentuknya.
+    static WANTED: std::cell::Cell<(isize, Shape)> = const { std::cell::Cell::new((0, Shape::Arrow)) };
+}
+/// Bentuk kursor di tempat mouse sekarang di jendela ini. Dipanggil setiap kali mouse bergerak di sana.
+pub fn cursor_over(hwnd: HWND, shape: Shape) {
+    let now = (hwnd.0 as isize, shape);
+    if WANTED.replace(now) != now {
+        set_cursor(shape);
+    }
+}
+/// Menjawab WM_SETCURSOR, supaya Windows tidak mengembalikan kursornya ke panah setiap kali mouse bergerak.
+pub fn keep_cursor(hwnd: HWND, l: LPARAM) -> bool {
+    let (at, shape) = WANTED.get();
+    let mine = at == hwnd.0 as isize && shape != Shape::Arrow && l.0 as u32 & 0xFFFF == HTCLIENT;
+    if mine {
+        set_cursor(shape);
+    }
+    mine
 }
 /// Animasi Windows menyala di pengaturan aksesibilitasnya.
 pub fn animations() -> bool {
@@ -554,6 +580,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
             }
             return unsafe { DefWindowProcW(hwnd, msg, w, l) };
         }
+        WM_SETCURSOR if keep_cursor(hwnd, l) => return LRESULT(1),
         WM_SETTINGCHANGE => push(Input::Look),
         WM_CLOSE | WM_ENDSESSION => push(Input::Quit),
         // Explorer dimulai ulang: ikon di dekat jam harus dipasang lagi.

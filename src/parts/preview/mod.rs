@@ -8,6 +8,7 @@ use crate::{
     Act,
     app::App,
     core::{media::clock, shelf::name_of},
+    field::Go,
     geom::{Rect, rect},
     gfx::{Picture, Surface},
     lang::{f, t},
@@ -569,6 +570,28 @@ impl Preview {
         let ctrl = window::held(VK_CONTROL);
         let Some(w) = &mut self.window else { return };
         let page = w.body().h - 40.0;
+        // Dengan Shift, panahnya memilih teks dan layarnya mengikuti ujung pilihan itu.
+        if window::held(VK_SHIFT)
+            && let View::Text(v) = &mut w.view
+        {
+            let rows = (page / 20.0) as isize;
+            let moved = match k {
+                VK_LEFT => v.stretch(if ctrl { Go::WordLeft } else { Go::Left }),
+                VK_RIGHT => v.stretch(if ctrl { Go::WordRight } else { Go::Right }),
+                VK_HOME => v.stretch(if ctrl { Go::Start } else { Go::Home }),
+                VK_END => v.stretch(if ctrl { Go::Finish } else { Go::End }),
+                VK_UP => v.stretch_rows(-1),
+                VK_DOWN => v.stretch_rows(1),
+                VK_PRIOR => v.stretch_rows(-rows),
+                VK_NEXT => v.stretch_rows(rows),
+                _ => None,
+            };
+            if let Some((top, bottom)) = moved {
+                let (at, tall) = (w.at.0, page + 40.0);
+                w.dirty = true;
+                return w.scroll(if top < at { top - at } else if bottom > at + tall { bottom - at - tall } else { 0.0 }, 0.0);
+            }
+        }
         match k {
             VK_UP => w.scroll(-40.0, 0.0),
             VK_DOWN => w.scroll(40.0, 0.0),

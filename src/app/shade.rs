@@ -143,6 +143,7 @@ impl App {
             let input = match pane {
                 Pane::Move(x, y) => {
                     layer.track();
+                    window::cursor_over(layer.hwnd, a.cursor_at(a.at(x as f32, y as f32)));
                     return a.board_move(x, y);
                 }
                 Pane::Leave => {
@@ -159,6 +160,14 @@ impl App {
             };
             a.input(input);
         });
+    }
+    /// Bentuk kursor di titik ini, menurut yang terakhir digambar di sana.
+    pub(super) fn cursor_at(&self, m: (f32, f32)) -> window::Shape {
+        match self.hits.iter().rposition(|h| h.area.has(m)).map(|i| (i, &self.hits[i].act)) {
+            Some((_, Act::Focus(_))) => window::Shape::Text,
+            Some((_, Act::LyricAt(_)) | (0, Act::Dismiss)) => window::Shape::Hand,
+            _ => window::Shape::Arrow,
+        }
     }
     fn board_move(&mut self, x: i32, y: i32) {
         self.mouse = Some((x as f32, y as f32));
@@ -415,7 +424,12 @@ impl App {
             Pane::Key(k) if k == VK_ESCAPE.0 && s.board.focus.is_none() && !self.power_menu => leave = Some(true),
             Pane::Move(x, y) => {
                 s.layer.track();
-                self.hosted(&mut s, |a| a.board_move(x, y));
+                let grip = on_grip(y);
+                let shape = self.hosted(&mut s, |a| {
+                    a.board_move(x, y);
+                    a.cursor_at(a.at(x as f32, y as f32))
+                });
+                window::cursor_over(s.layer.hwnd, if grip { window::Shape::Hand } else { shape });
             }
             Pane::Leave => s.board.mouse = None,
             Pane::Close => leave = Some(true),

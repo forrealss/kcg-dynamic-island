@@ -85,7 +85,10 @@ impl Field {
         }
     }
     fn step(&self, go: Go) -> usize {
-        let (t, c) = (&self.text, self.caret);
+        Field::stepped(&self.text, self.caret, go)
+    }
+    /// Letak kursor setelah melangkah dari `c`.
+    pub fn stepped(t: &str, c: usize, go: Go) -> usize {
         let word = |ch: char| ch.is_alphanumeric();
         match go {
             Go::Left => t[..c].char_indices().next_back().map_or(0, |(i, _)| i),

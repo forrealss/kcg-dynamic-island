@@ -1358,6 +1358,9 @@ impl App {
                     }
                 }
                 let m = self.at(x, y);
+                // Baris atasnya bisa digeser selama posisinya tidak dikunci.
+                let top = self.ctl.open && !self.set.notch_locked && self.card().is_none() && m.1 <= HEADER;
+                window::cursor_over(self.hwnd(), if top { window::Shape::Sideways } else { self.cursor_at(m) });
                 if let Some(d) = &mut self.drag {
                     d.value = Ui::slide_at(d.area, m.0);
                     self.slid();

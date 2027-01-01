@@ -1,4 +1,5 @@
 //! Jendela Pengaturan. Susunan, nama, dan perilakunya mengikuti HanzDeck versi C#.
+mod keyboard;
 mod sections;
 mod window;
 
@@ -194,6 +195,10 @@ pub struct Options {
     /// Petunjuk untuk yang sedang ditunjuk mouse, dan yang terakhir diminta.
     tip: Option<(Rect, String)>,
     asked: Asked,
+    /// Tempat yang dituju dengan keyboard, letaknya saat terakhir digambar, dan apakah masih harus digulir ke sana.
+    at: Option<Hit>,
+    at_rect: Option<Rect>,
+    seek: bool,
     undo: Option<Settings>,
     said: Option<(String, f64)>,
     /// Baris yang baru dituju dari pencarian, dan kapan sorotnya hilang.
@@ -353,6 +358,9 @@ impl App {
             menu: None,
             tip: None,
             asked: Asked::default(),
+            at: None,
+            at_rect: None,
+            seek: false,
             mouse: None,
             pressed: None,
             hits: vec![],
@@ -450,6 +458,13 @@ impl App {
                 o.frame.track();
                 let m = at(x, y);
                 (o.mouse, o.dirty) = (Some(m), true);
+                keys::cursor_over(o.frame.hwnd, match o.hit(m) {
+                    _ if o.sorting.is_some() => keys::Shape::UpDown,
+                    Some(Hit::Grip(_)) => keys::Shape::UpDown,
+                    Some(Hit::Type(_) | Hit::Find) => keys::Shape::Text,
+                    Some(Hit::Swatch(..) | Hit::Call(("wallpaper", "palet", _))) => keys::Shape::Hand,
+                    _ => keys::Shape::Arrow,
+                });
                 if let Some(Hit::Slide(row)) = o.pressed {
                     self.slide_option(row, m.0);
                 } else if let Some((_, y)) = &mut o.sorting {
@@ -461,7 +476,7 @@ impl App {
             Pane::Down(x, y) => {
                 let m = at(x, y);
                 let hit = o.hit(m);
-                (o.mouse, o.pressed, o.dirty) = (Some(m), hit, true);
+                (o.mouse, o.pressed, o.dirty, o.at) = (Some(m), hit, true, None);
                 let keep = matches!((hit, o.typing), (Some(Hit::Find), Some(Typing::Find))) || matches!((hit, o.typing), (Some(Hit::Type(a)), Some(Typing::Row(b))) if a == b);
                 if !keep {
                     self.commit();
@@ -641,6 +656,9 @@ impl App {
     }
 
     fn option_key(&mut self, k: VIRTUAL_KEY, now: f64) {
+        if self.focus_key(k, now) {
+            return;
+        }
         let (ctrl, shift) = (keys::held(VK_CONTROL), keys::held(VK_SHIFT));
         let Some(o) = &mut self.options else { return };
         o.dirty = true;
@@ -798,20 +816,23 @@ impl App {
         let to: Vec<usize> = to.collect();
         let to = to.iter().copied().filter(|i| *i < from).min().or_else(|| to.iter().copied().filter(|i| *i > from).max()).unwrap_or(from);
         if to != from {
-            fn shift<T>(v: &mut Vec<T>, from: usize, to: usize) {
-                let x = v.remove(from);
-                v.insert(to, x);
-            }
-            self.change(|s| match list {
-                List::Pages => shift(&mut s.pages, from, to),
-                List::Modules => shift(&mut s.control_modules, from, to),
-                List::Shortcuts => shift(&mut s.shortcuts, from, to),
-                List::Pins => shift(&mut s.start_pins, from, to),
-                List::BarLeft => shift(&mut s.bar_left, from, to),
-                List::BarRight => shift(&mut s.bar_right, from, to),
-                List::Dock => shift(&mut s.dock_items, from, to),
-            });
+            self.move_row(list, from, to);
         }
+    }
+    fn move_row(&mut self, list: List, from: usize, to: usize) {
+        fn shift<T>(v: &mut Vec<T>, from: usize, to: usize) {
+            let x = v.remove(from);
+            v.insert(to, x);
+        }
+        self.change(|s| match list {
+            List::Pages => shift(&mut s.pages, from, to),
+            List::Modules => shift(&mut s.control_modules, from, to),
+            List::Shortcuts => shift(&mut s.shortcuts, from, to),
+            List::Pins => shift(&mut s.start_pins, from, to),
+            List::BarLeft => shift(&mut s.bar_left, from, to),
+            List::BarRight => shift(&mut s.bar_right, from, to),
+            List::Dock => shift(&mut s.dock_items, from, to),
+        });
     }
 }
 
@@ -899,6 +920,7 @@ impl Options {
         let before = self.hits.len();
         self.room = (main.y, main.bottom());
         let tall = self.draw_rows(app, &look, &rows, rect(sheet.x, sheet.y - self.scroll, sheet.w, sheet.h), now);
+        self.ring(g, &look, before);
         // Yang tergulir keluar tidak bisa diklik.
         for h in &mut self.hits[before..] {
             h.0 = h.0.cross(&main);
@@ -908,6 +930,7 @@ impl Options {
         if self.scroll > self.most {
             (self.scroll, self.dirty) = (self.most, true);
         }
+        self.follow(main);
         if let Some((label, _)) = &self.mark
             && let Some(at) = rows.iter().position(|r| matches!(r, Row::Item(i) if i.label == *label) || matches!(r, Row::Header(h) if h == label))
         {
@@ -921,7 +944,9 @@ impl Options {
             let bar = (main.h * main.h / (main.h + self.most)).max(30.0);
             g.fill(rect(main.right() - 7.0, main.y + (main.h - bar) * self.scroll / self.most, 4.0, bar), 2.0, look.muted.fade(0.55));
         }
+        let before = self.hits.len();
         self.draw_status(app, &look, status);
+        self.ring(g, &look, before);
         self.draw_menu(g, &look, &rows, all);
         g.end()
     }
@@ -979,6 +1004,10 @@ impl Options {
                 None => g.text(title, text, Txt::new(13.5, look.ink)),
             }
             this.hits.push((b.cross(&view), hit));
+            if this.at == Some(hit) && std::mem::take(&mut this.seek) && (b.y < view.y || b.bottom() > view.bottom()) {
+                let to = if b.y < view.y { this.rail - (view.y + 8.0 - b.y) } else { this.rail + b.bottom() - view.bottom() + 8.0 };
+                (this.rail, this.dirty) = (to.max(0.0), true);
+            }
             y + h + 2.0
         };
         let mut y = list.y;
@@ -1007,6 +1036,7 @@ impl Options {
             }
         }
         self.rail_most = (y + self.rail - top - view.h).max(0.0);
+        self.ring(g, look, 0);
         g.unclip();
     }
 

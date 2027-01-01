@@ -122,6 +122,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
             return LRESULT(0);
         }
         WM_CLOSE => Pane::Close,
+        WM_SETCURSOR if crate::win::window::keep_cursor(hwnd, l) => return LRESULT(1),
         _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },
     };
     push(Input::Pane(pane));
