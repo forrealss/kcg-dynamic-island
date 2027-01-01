@@ -379,6 +379,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(a.folder());
     }
 
+    #[test]
+    fn halaman_sistem_lebih_tinggi_bila_kipasnya_terbaca() {
+        let mut a = app("sistem");
+        a.page = crate::Page::System;
+        assert_eq!(crate::pages::height(&a), 214.0);
+        a.part_mut::<Sensors>().unwrap().sample();
+        assert_eq!(crate::pages::height(&a), 236.0);
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
     /// Hanya membaca sensor laptop ini: `cargo test sensor_laptop -- --ignored --nocapture`.
     #[test]
     #[ignore = "membaca sensor laptop ini lewat thread latarnya"]

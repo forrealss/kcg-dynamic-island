@@ -488,7 +488,7 @@ pub fn disk() -> Option<(f64, f64)> {
     let root = format!("{}\\", std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()));
     let (mut total, mut free) = (0, 0);
     unsafe { GetDiskFreeSpaceExW(&HSTRING::from(root), None, Some(&mut total), Some(&mut free)) }.ok()?;
-    Some(((total - free) as f64 / 1e9, total as f64 / 1e9))
+    Some((total.saturating_sub(free) as f64 / 1e9, total as f64 / 1e9))
 }
 
 /// Hanya membaca sensor laptop ini: `cargo test sensor_laptop -- --ignored --nocapture`.

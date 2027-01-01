@@ -402,7 +402,8 @@ impl Panel {
             }
             BarItem::Temperature => {
                 let gpu = shape.both.then(|| Tile { marked: true, ..Tile::heat("GPU".into(), h.main_heat()) });
-                let most = joined([s.hottest.map(|c| format!("CPU\u{A0}{c}°")), s.hottest_gpu.filter(|_| shape.both).map(|g| format!("GPU\u{A0}{g}°"))]);
+                // Spasinya tidak boleh terputus, supaya angkanya turun baris bersama-sama.
+                let most = joined([s.hottest.map(|c| format!("CPU {c}°")), s.hottest_gpu.filter(|_| shape.both).map(|g| format!("GPU {g}°"))]).replace(' ', "\u{A0}");
                 all.extend([
                     Block::Tiles([Tile { marked: shape.both, ..Tile::heat("CPU".into(), h.temperature) }].into_iter().chain(gpu).collect()),
                     graph(30.0, 100.0, warmth, [&s.temperature_past].into_iter().chain(shape.both.then_some(&s.gpu_temperature_past)).collect()),
