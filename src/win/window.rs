@@ -242,7 +242,8 @@ impl Window {
             let style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
             let flag = WS_EX_NOACTIVATE.0 as isize;
             SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, if on { style & !flag } else { style | flag });
-            if on {
+            // Saat menguji, jendela yang sedang dipakai pengguna tidak boleh kehilangan fokus.
+            if on && !cfg!(test) {
                 let _ = SetForegroundWindow(self.hwnd);
                 let _ = SetFocus(Some(self.hwnd));
             }
@@ -332,6 +333,13 @@ pub fn held(key: VIRTUAL_KEY) -> bool {
 pub fn drag_distance() -> f32 {
     unsafe { GetSystemMetrics(SM_CXDRAG) }.max(4) as f32
 }
+/// Gerakan hiasan diizinkan di Pengaturan Windows, bagian Aksesibilitas.
+pub fn lively() -> bool {
+    let mut on = BOOL(1);
+    let _ = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    on.as_bool()
+}
+
 pub fn cursor() -> (i32, i32) {
     let mut p = POINT::default();
     let _ = unsafe { GetCursorPos(&mut p) };

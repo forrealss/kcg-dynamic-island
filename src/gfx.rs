@@ -339,6 +339,18 @@ impl Gfx {
             |path| unsafe { self.target.FillGeometry(path, self.ink(c), None) },
         );
     }
+    /// Bola dengan cahaya yang memusat di `from` (bagian dari `glow`, 0 sampai 1), misalnya wajah bulan.
+    pub fn ball(&self, x: f32, y: f32, radius: f32, glow: Rect, from: (f32, f32), colors: [(f32, Color); 3]) {
+        let stops = colors.map(|(position, c)| D2D1_GRADIENT_STOP { position, color: D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a * self.alpha.get() } });
+        unsafe {
+            let Ok(stops) = self.target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+            let offset = v((from.0 - 0.5) * glow.w, (from.1 - 0.5) * glow.h);
+            let round = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: v(glow.cx(), glow.cy()), gradientOriginOffset: offset, radiusX: glow.w / 2.0, radiusY: glow.h / 2.0 };
+            if let Ok(brush) = self.target.CreateRadialGradientBrush(&round, None, &stops) {
+                self.target.FillEllipse(&D2D1_ELLIPSE { point: v(x, y), radiusX: radius, radiusY: radius }, &brush);
+            }
+        }
+    }
 
     fn path(&self, build: impl FnOnce(&ID2D1GeometrySink), draw: impl FnOnce(&ID2D1PathGeometry)) -> Result<()> {
         unsafe {
@@ -639,6 +651,11 @@ impl Gfx {
         };
         self.formats.borrow_mut().insert(key, made.clone());
         Ok(made)
+    }
+
+    /// Tanda elipsis untuk teks bergaya ini.
+    pub fn ellipsis(&self, t: &Txt) -> Option<IDWriteInlineObject> {
+        self.format(t).ok().map(|f| f.1)
     }
 
     /// Menata teks dalam kotak. Yang tidak muat diakhiri elipsis, kecuali teks yang boleh turun baris.

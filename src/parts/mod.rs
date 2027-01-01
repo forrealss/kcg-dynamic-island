@@ -13,7 +13,12 @@ pub mod links;
 pub mod marks;
 pub mod lyric;
 pub mod load;
+pub mod calendar;
+pub mod chat;
+pub mod coding;
+pub mod kit;
 pub mod menu;
+pub mod money;
 pub mod notices;
 pub mod pictures;
 pub mod preview;
@@ -23,6 +28,7 @@ pub mod status;
 pub mod sensor;
 pub mod watch;
 pub mod work;
+pub mod reminders;
 pub mod search;
 pub mod shelf;
 pub mod stack;
@@ -30,6 +36,10 @@ pub mod stage;
 pub mod standby;
 pub mod start;
 pub mod tasks;
+pub mod today;
+pub mod translate;
+pub mod water;
+pub mod widget_art;
 
 use crate::{
     FieldId, Page,
@@ -37,6 +47,7 @@ use crate::{
     geom::Rect,
     options::Rows,
     settings::Settings,
+    theme::Color,
     ui::Ui,
     win::window::Pane,
 };
@@ -72,6 +83,11 @@ pub trait Part: Any {
     /// Tombol lain selama mengetik, misalnya panah atau Esc; benar bila sudah ditangani.
     fn key(&mut self, a: &mut App, field: FieldId, key: u16, now: f64) -> bool {
         false
+    }
+
+    /// Banyaknya huruf yang muat di kolom ketiknya; None memakai batas umum.
+    fn most(&self, field: FieldId) -> Option<usize> {
+        None
     }
 
     /// Tempat yang mencatat `Act::Part(nama, what, n)` ditekan lalu ditarik; benar bila menjadi seretan, jadi bukan klik lagi.
@@ -120,6 +136,15 @@ pub trait Part: Any {
         None
     }
 
+    /// Titik status di notch tertutup, di sebelah kegiatan lain: warnanya, teks singkatnya, dan apakah perlu segera dilihat.
+    fn light(&self, a: &App) -> Option<(Color, String, bool)> {
+        None
+    }
+    /// Teks terakhir yang disalin pengguna, bila fitur ini mencatat riwayat salinan.
+    fn copied(&self, a: &App) -> Option<String> {
+        None
+    }
+
     /// Bagian Pengaturan yang diisi fitur ini, dan barisnya.
     fn sections(&self) -> &'static [&'static str] {
         &[]
@@ -154,6 +179,14 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(preview::Preview::default())),
         Some(Box::new(color::ColorCamera::default())),
         Some(Box::new(tasks::TaskAlerts::default())),
+        Some(Box::new(water::Drink::new(store))),
+        Some(Box::new(reminders::Reminding::new(store))),
+        Some(Box::new(money::Wallet::default())),
+        Some(Box::new(calendar::Calendar::new(store))),
+        Some(Box::new(today::Today::new(store))),
+        Some(Box::new(chat::Chat::new(&store.0))),
+        Some(Box::new(translate::Translate::default())),
+        Some(Box::new(coding::Coding::new(&store.0))),
     ]
 }
 
@@ -224,6 +257,7 @@ impl App {
                     self.power_now(*d);
                 }
             }
+            "hentikan-suara" => self.stop_adzan(),
             "pengaturan" => self.open_options(crate::options::SECTIONS.get(n as usize).filter(|_| n > 0).map(|s| s.title)),
             _ => {}
         }
@@ -310,6 +344,12 @@ pub fn samples(a: &mut App) {
     }
     a.with::<notices::Notices>(|n, _| n.sample());
     a.with::<shelf::Shelf>(|s, _| s.sample());
+    a.with::<water::Drink>(|d, _| d.sample());
+    a.with::<reminders::Reminding>(|r, _| r.sample());
+    a.with::<money::Wallet>(|w, _| w.sample(true));
+    a.with::<calendar::Calendar>(|c, a| c.sample(a));
+    a.with::<today::Today>(|t, _| t.sample());
+    crate::win::usage::sample();
 }
 
 /// Isi satu halaman saja, selebar ini dan dengan mouse di titik ini.
@@ -393,4 +433,5 @@ pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str), save: &dyn Fn(&crate::
     capture::photos(a, save);
     preview::photos(a, save);
     a.sample();
+    kit::photos(a, shot);
 }

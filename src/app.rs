@@ -2,7 +2,7 @@
 use crate::{
     Act, Clockwork, Daya, Field, FieldId, Page, ScrollId,
     clock::{self, unix_ms},
-    core::{lyrics, lyrics::Found, media::Track, notes::{Note, Notes}, prayer, quick, tasks::{Task, Tasks}, timers::{Plan, Timers}, weather, weather::Report},
+    core::{lyrics, lyrics::Found, media::Track, notes::{Note, Notes}, prayer, quick, tasks::{Task, Tasks}, timers::{Plan, Timers}, weather, weather::Report, zones},
     field::Go,
     geom::{Rect, rect},
     lang,
@@ -16,7 +16,7 @@ use crate::{
     settings::{AlertDuration, AlertSound, NotchBackdrop, NotchStyle, Place, PrayerSound, Settings, Store, WorshipMode},
     theme::{BLUE, Color, Theme},
     ui::{Drawn, Hit, Scrolled, Ui},
-    win::{audio, brightness, icons, media as player, radio::{self, Change}, shell, sound::Sound, tone, wallpaper, shell::{Choice, Tray}, system::{Reader, Stats}, window::{self, Input, Monitor, Window}},
+    win::{audio, brightness, icons, media as player, radio::{self, Change}, shell, sound::Sound, speech, tone, wallpaper, shell::{Choice, Tray}, system::{Reader, Stats}, window::{self, Input, Monitor, Window}},
 };
 #[cfg(test)]
 use crate::{core::media, settings::NotchTheme};
@@ -25,8 +25,12 @@ use std::path::Path;
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
-    sync::{Arc, mpsc::{Receiver, Sender, channel}},
-    time::Instant,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering::Relaxed},
+        mpsc::{Receiver, Sender, channel},
+    },
+    time::{Duration, Instant},
 };
 use windows::{
     Win32::{
@@ -160,6 +164,8 @@ pub struct App {
     pub wide: f32,
     /// Skala dan letak isinya selama panel samping yang diolah, bukan notch.
     view: Option<(f32, f32, f32)>,
+    /// Petunjuk untuk yang sedang ditunjuk: daerahnya, teksnya, kapan muncul, dan apakah sudah tampil.
+    tip: Option<(Rect, String, f64, bool)>,
     /// Jendela yang dipakai sebelum mengetik di notch.
     pub unsaved: bool,
     surface: Option<Surface>,
@@ -217,6 +223,8 @@ pub struct App {
     plugged: Option<bool>,
     warned: u8,
     adzan: Option<Sound>,
+    /// Berganti setiap suara ibadahnya dihentikan, supaya yang masih menunggu giliran tidak menyusul berbunyi.
+    spoken: Arc<AtomicU32>,
     paused_music: bool,
 
     pub kind: Clockwork,
@@ -251,7 +259,11 @@ pub struct App {
 
 impl App {
     pub fn new(folder: PathBuf) -> windows::core::Result<App> {
+        let first = !folder.join("pengaturan.json").exists();
         let mut a = App::quiet(folder)?;
+        if first && let Some(r) = crate::win::home::region(&crate::win::home::code()) {
+            crate::core::country::apply(&mut a.set, &crate::win::home::code(), &r);
+        }
         a.tray = Some(Tray::new(a.win.hwnd));
         a.player = Some(player::start(a.link.clone()));
         a.audio = Some(audio::start(a.link.clone()));
@@ -312,6 +324,7 @@ impl App {
             shade: None,
             wide: PANEL_WIDTH,
             view: None,
+            tip: None,
             unsaved: false,
             surface: None,
             progress: Anim::still(0.0),
@@ -361,6 +374,7 @@ impl App {
             plugged: None,
             warned: 100,
             adzan: None,
+            spoken: Arc::default(),
             paused_music: false,
             kind: Clockwork::Timer,
             timers: store.load("waktu.json"),
@@ -460,7 +474,7 @@ impl App {
     /// Selisih UTC di kota jadwal ibadah, dalam detik.
     pub fn place_offset(&self) -> i64 {
         let Some(p) = self.set.place.as_ref().filter(|_| self.set.worship == WorshipMode::Prayer) else { return clock::offset() };
-        prayer::fixed_offset(&p.zone).or_else(|| self.weather.as_ref().filter(|_| self.set.weather_place.is_none()).map(|w| w.offset)).unwrap_or_else(clock::offset)
+        prayer::fixed_offset(&p.zone).or_else(|| zones::find(&p.zone).map(|z| z.offset(unix_ms() / 1000))).or_else(|| self.weather.as_ref().filter(|_| self.set.weather_place.is_none()).map(|w| w.offset)).unwrap_or_else(clock::offset)
     }
     pub fn worship_source(&self) -> Option<prayer::Source<'_>> {
         let s = &self.set;
@@ -568,6 +582,9 @@ impl App {
             soon(self.alert_until);
         }
         soon(self.again.0);
+        if let Some(t) = self.tip.as_ref().filter(|t| !t.3) {
+            soon(t.2);
+        }
         if let Some((_, until)) = &self.hud {
             soon(*until);
         }
@@ -654,6 +671,7 @@ impl App {
             self.hud = None;
             self.dirty = true;
         }
+        self.dirty |= self.tip.as_ref().is_some_and(|t| !t.3 && now >= t.2);
         self.each_part(|p, a| p.step(a, now));
         self.ring(now);
         if now - self.ticked >= 1000.0 {
@@ -736,8 +754,9 @@ impl App {
         let at = clock::hm(time.at + offset);
         let quiet = self.set.prayer_sound == PrayerSound::None;
         if soon {
-            let a = Alert::new("\u{E823}", format!("{} menit lagi {}", self.set.prayer_early_minutes, time.name), at);
-            return self.announce(Alert { sound: quiet.then_some(AlertSound::None), ..a }, now);
+            let title = lang::f("{0} menit lagi {1}", &[&self.set.prayer_early_minutes, &time.name]);
+            self.announce(Alert { sound: quiet.then_some(AlertSound::None), ..Alert::new("\u{E823}", title.clone(), at) }, now);
+            return self.speak(&title, !quiet, false);
         }
         if !self.set.prayer_alerts {
             return;
@@ -747,18 +766,41 @@ impl App {
             Some(p) if self.set.worship == WorshipMode::Prayer => format!("{at}  ·  {}", p.name),
             _ => at,
         };
-        self.announce(Alert { sound: (quiet || file).then_some(AlertSound::None), persistent: file, ..Alert::new("\u{E823}", format!("Waktunya {}", time.name), text) }, now);
-        if file && !self.set.quiet_mode {
-            self.stop_adzan();
-            let most = (self.set.prayer_sound == PrayerSound::Takbir).then_some(self.set.prayer_takbir_seconds as f64);
-            self.adzan = Sound::play(&self.set.prayer_sound_file, self.set.prayer_volume as f64 / 100.0, most);
-            if self.adzan.is_some() && self.set.prayer_pause_music && self.track.as_ref().is_some_and(|t| t.playing) {
-                self.paused_music = true;
-                self.play(player::Ask::Toggle);
+        let title = lang::f("Waktunya {0}", &[&time.name]);
+        let actions = if file { vec![(lang::t("Hentikan suara"), ("app", "hentikan-suara", 0))] } else { vec![] };
+        self.announce(Alert { sound: (quiet || file).then_some(AlertSound::None), actions, persistent: file, ..Alert::new("\u{E823}", title.clone(), text) }, now);
+        self.speak(&title, self.set.prayer_sound == PrayerSound::Tone, file);
+    }
+    /// Mengucapkan pengingatnya bila diminta, lalu memutar azannya. `after_tone`: ada nada yang sedang berbunyi.
+    fn speak(&mut self, text: &str, after_tone: bool, azan: bool) {
+        self.stop_adzan();
+        if self.hushed() {
+            return;
+        }
+        if !self.set.prayer_voice {
+            if azan {
+                self.play_adzan();
             }
+            return;
+        }
+        let (n, now, link) = (self.spoken.load(Relaxed), self.spoken.clone(), self.link.clone());
+        let wait = Duration::from_millis(if after_tone { 1100 } else { 0 });
+        speech::say_then(text, lang::code(), self.set.prayer_volume as f64 / 100.0, wait, move || now.load(Relaxed) == n, move || {
+            if azan {
+                link.send(News::Spoken(n));
+            }
+        });
+    }
+    fn play_adzan(&mut self) {
+        let most = (self.set.prayer_sound == PrayerSound::Takbir).then_some(self.set.prayer_takbir_seconds as f64);
+        self.adzan = Sound::play(&self.set.prayer_sound_file, self.set.prayer_volume as f64 / 100.0, most);
+        if self.adzan.is_some() && self.set.prayer_pause_music && self.track.as_ref().is_some_and(|t| t.playing) {
+            self.paused_music = true;
+            self.play(player::Ask::Toggle);
         }
     }
-    fn stop_adzan(&mut self) {
+    pub fn stop_adzan(&mut self) {
+        self.spoken.fetch_add(1, Relaxed);
         if self.adzan.take().is_some() && std::mem::take(&mut self.paused_music) {
             self.play(player::Ask::Toggle);
         }
@@ -821,9 +863,6 @@ impl App {
         self.alert.as_ref().filter(|a| a.page.is_none())
     }
     fn next_alert(&mut self, now: f64) {
-        if self.alert.is_some() {
-            self.stop_adzan();
-        }
         self.alert = self.alerts.pop_front();
         self.again = (f64::MAX, 0);
         self.alert_seen = self.mouse.is_some();
@@ -1036,6 +1075,18 @@ impl App {
         self.fields.entry(id).or_default().set(text);
         self.dirty = true;
     }
+    /// Menggambar ulang notch saja.
+    pub fn redraw(&mut self) {
+        self.dirty = true;
+    }
+    /// Geseran sebuah daftar sekarang, dan menggesernya dari dalam fitur.
+    pub fn scrolled_to(&self, id: ScrollId) -> f32 {
+        self.scrolls.get(&id).copied().unwrap_or(0.0)
+    }
+    pub fn scroll_to(&mut self, id: ScrollId, at: f32) {
+        self.scrolls.insert(id, at);
+        self.dirty = true;
+    }
     pub fn media(&self, a: player::Ask) {
         self.play(a);
     }
@@ -1046,6 +1097,9 @@ impl App {
         if self.page == Page::Notes {
             self.save_note();
             self.notes.tidy();
+        }
+        if self.page == Page::Tasks {
+            quick::forget();
         }
     }
 
@@ -1130,7 +1184,7 @@ impl App {
             g.unclip();
         }
         let shown = ((p - 0.55) / 0.45).clamp(0.0, 1.0);
-        let (mut out, mut fields, mut rights) = ((vec![], vec![]), vec![], vec![]);
+        let (mut out, mut fields, mut rights, mut tip) = ((vec![], vec![]), vec![], vec![], None);
         if shown > 0.0 {
             // Isinya ikut tumbuh dari tepi atas bersama bentuknya.
             let z = k * c * (0.92 + 0.08 * p.clamp(0.0, 1.0));
@@ -1161,6 +1215,14 @@ impl App {
                     pages::undo(&mut ui, text, rect(0.0, tall - 50.0, PANEL_WIDTH, 40.0));
                 }
             }
+            // Waktunya dihitung sejak mouse masuk ke daerah itu, bukan sejak gambar terakhir.
+            tip = ui.tip.take().filter(|_| self.pressed.is_none()).map(|(r, text, wait)| {
+                let at = self.tip.as_ref().filter(|t| (t.0, &t.1) == (r, &text)).map_or(now + wait, |t| t.2);
+                (r, text, at, now >= at)
+            });
+            if let (Some((_, text, _, true)), Some(m)) = (&tip, ui.mouse) {
+                pages::tip(&ui, text, m, rect(0.0, 0.0, PANEL_WIDTH, tall));
+            }
             out = (ui.hits, ui.scrolled);
             (fields, rights) = (ui.fields, ui.rights);
             // Indikator melayang di atas notch yang terbuka.
@@ -1176,7 +1238,7 @@ impl App {
         }
         g.end()?;
         (self.hits, self.scrolled) = out;
-        (self.fields_at, self.rights) = (fields, rights);
+        (self.fields_at, self.rights, self.tip) = (fields, rights, tip);
         Ok(())
     }
 
@@ -1492,7 +1554,7 @@ impl App {
     // ---------------------------------------------------------------- mengetik
 
     fn box_of(&self, id: FieldId) -> Drawn {
-        self.fields_at.iter().find(|f| f.id == id).copied().unwrap_or(Drawn { id, area: rect(0.0, 0.0, 300.0, 40.0), lines: false, size: 14.0, pad: 13.0 })
+        self.fields_at.iter().find(|f| f.id == id).copied().unwrap_or(Drawn { id, area: rect(0.0, 0.0, 300.0, 40.0), lines: false, size: 14.0, pad: 13.0, tail: 0.0 })
     }
     /// Kolomnya berbaris banyak.
     fn lines(&self, id: FieldId) -> bool {
@@ -1501,7 +1563,9 @@ impl App {
     /// Daerah teks di dalam kolomnya.
     fn room(&self, id: FieldId) -> Rect {
         let d = self.box_of(id);
-        d.area.inset(d.pad, if d.lines { 9.0 } else { 0.0 })
+        let mut r = d.area.inset(d.pad, if d.lines { 9.0 } else { 0.0 });
+        r.cut_right(d.tail);
+        r
     }
     fn layout(&self, id: FieldId) -> Option<windows::Win32::Graphics::DirectWrite::IDWriteTextLayout> {
         let (f, d) = (self.fields.get(&id)?, self.box_of(id));
@@ -1606,7 +1670,7 @@ impl App {
             }
             VK_BACK => f.erase(if ctrl { Go::WordLeft } else { Go::Left }),
             VK_DELETE => f.erase(if ctrl { Go::WordRight } else { Go::Right }),
-            VK_RETURN => f.insert("\n", MOST_TEXT),
+            VK_RETURN => return self.insert(id, "\n"),
             VK_A if ctrl => f.all(),
             VK_C | VK_X if ctrl && secret(id) => return,
             VK_C | VK_X if ctrl && !f.chosen().is_empty() => {
@@ -1615,13 +1679,10 @@ impl App {
                     f.insert("", MOST_TEXT);
                 }
             }
-            VK_V if ctrl => {
-                let text = shell::paste(hwnd);
-                f.insert(&if lines { text } else { text.replace('\n', " ") }, if lines { MOST_TEXT } else { 300 });
-            }
+            VK_V if ctrl => return self.insert(id, &shell::paste(hwnd)),
             _ => return,
         }
-        let changed = f.text.len() != before || k == VK_V || k == VK_X;
+        let changed = f.text.len() != before || k == VK_X;
         self.edited(id, changed);
     }
 
@@ -1634,8 +1695,25 @@ impl App {
         if c < 32 || c == 127 || (0xD800..0xDC00).contains(&c) || window::held(VK_CONTROL) && !window::held(VK_MENU) {
             return;
         }
-        let most = if self.lines(id) { MOST_TEXT } else { 300 };
-        self.fields.entry(id).or_default().insert(&text, most);
+        self.insert(id, &text);
+    }
+
+    /// Menyisipkan teks sebanyak yang masih muat di kolomnya.
+    fn insert(&mut self, id: FieldId, text: &str) {
+        let (lines, mut most) = (self.lines(id), None);
+        if let FieldId::Part(name) = id {
+            self.with_part(name.split('.').next().unwrap_or(name), |p, _| most = p.most(id));
+        }
+        let text = if lines { text.to_owned() } else { text.replace('\n', " ") };
+        let f = self.fields.entry(id).or_default();
+        match most {
+            // Batas dari fiturnya dihitung dalam huruf, karena banyaknya juga diperlihatkan ke pengguna.
+            Some(most) => {
+                let room = most.saturating_sub(f.text.chars().count() - f.chosen().chars().count());
+                f.insert(&text.chars().take(room).collect::<String>(), usize::MAX);
+            }
+            None => f.insert(&text, if lines { MOST_TEXT } else { 300 }),
+        }
         self.edited(id, true);
     }
 
@@ -1676,7 +1754,18 @@ impl App {
         let plain = Field::default();
         let f = self.fields.get(&id).unwrap_or(&plain);
         let hidden = f.masked();
-        ui.field_at(Drawn { id, area: r, lines: false, size, pad }, if secret(id) { &hidden } else { f }, hint, self.focus == Some(id), self.caret_on());
+        ui.field_at(Drawn { id, area: r, lines: false, size, pad, tail: 0.0 }, if secret(id) { &hidden } else { f }, hint, self.focus == Some(id), self.caret_on());
+    }
+    /// Kolom satu baris dengan tombol kirim di dalamnya, yang muncul begitu ada isinya; Enter sama saja.
+    pub fn paint_entry(&self, ui: &mut Ui, r: Rect, id: FieldId, hint: &str, send: Act) {
+        let empty = Field::default();
+        let f = self.fields.get(&id).unwrap_or(&empty);
+        ui.field_at(Drawn { id, area: r, lines: false, size: 14.0, pad: 13.0, tail: 29.0 }, f, hint, self.focus == Some(id), self.caret_on());
+        if !f.text.is_empty() {
+            let (b, accent) = (rect(r.right() - 38.0, r.cy() - 15.0, 34.0, 30.0), ui.th.accent);
+            ui.icon_button(b, "\u{E710}", 15.0, accent, send, true);
+            ui.tip(b, lang::t("Tambah"), false);
+        }
     }
     pub fn caret_on(&self) -> bool {
         ((self.now() - self.typed) / 530.0) as i64 % 2 == 0
@@ -1900,7 +1989,7 @@ impl App {
             }
             Act::RemoveTask(id) => {
                 if let Some(t) = self.tasks.remove(id) {
-                    self.undo = Some((format!("Dihapus: {}", t.title), Undo::Task(t), now + 6000.0));
+                    self.undo = Some((lang::f("Dihapus: {0}", &[&t.title]), Undo::Task(t), now + 6000.0));
                     self.store.save("tugas.json", &self.tasks);
                 }
             }
@@ -1990,7 +2079,7 @@ impl App {
         }
     }
 
-    fn save_task(&mut self) {
+    pub fn save_task(&mut self) {
         let local = clock::local();
         let f = self.fields.entry(FieldId::Task).or_default();
         if f.text.trim().is_empty() {
@@ -2109,6 +2198,11 @@ impl App {
                     self.ensure_weather(true);
                 }
             }
+            News::Spoken(n) => {
+                if n == self.spoken.load(Relaxed) {
+                    self.play_adzan();
+                }
+            }
             News::Places(name, found) => {
                 self.option_cities(&name, &found);
                 if self.fields.get(&FieldId::City).is_some_and(|f| f.text.trim() == name) {
@@ -2177,6 +2271,40 @@ fn note_text() -> Txt {
 
 #[cfg(test)]
 #[test]
+fn nada_peringatan_diulang_sampai_lima_kali() {
+    let mut a = App::trial("nada");
+    a.announce(Alert { repeat_sound: true, persistent: true, ..Alert::new("", "Waktunya minum", "") }, 0.0);
+    assert_eq!(a.again, (6000.0, 0));
+    for i in 1..=5 {
+        a.step(i as f64 * 6001.0);
+        assert_eq!(a.again.1, i);
+    }
+    assert!(a.again.0 == f64::MAX && a.alert.is_some());
+    a.act(Act::Dismiss);
+    assert!(a.alert.is_none() && a.again == (f64::MAX, 0));
+    let _ = std::fs::remove_dir_all(a.folder());
+}
+
+/// Pindah halaman berarti pesannya sudah dilihat; yang berikutnya menunggu notch tertutup, seperti versi C#.
+#[cfg(test)]
+#[test]
+fn peringatan_di_halamannya_ditinggalkan() {
+    let mut a = App::trial("pindah-halaman");
+    a.announce(Alert { page: Some(Page::Reminders), persistent: true, ..Alert::new("", "Minum obat", "") }, 0.0);
+    a.announce(Alert::new("", "Berikutnya", ""), 0.0);
+    assert!(a.page == Page::Reminders && a.card().is_none() && a.ctl.open);
+    a.act(Act::Nav(Page::Home));
+    assert!(a.alert.is_none() && a.alerts.len() == 1 && a.ctl.open && a.page == Page::Home);
+    a.ctl.close();
+    for i in 1..=8 {
+        a.step(i as f64 * 100.0);
+    }
+    assert!(a.card().is_some_and(|x| x.title == "Berikutnya"));
+    let _ = std::fs::remove_dir_all(a.folder());
+}
+
+#[cfg(test)]
+#[test]
 fn foto() {
     // Hanya bila diminta: HANZDECK_FOTO berisi folder tujuannya.
     let Some(to) = std::env::var_os("HANZDECK_FOTO") else { return };
@@ -2185,6 +2313,8 @@ fn foto() {
         let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
     }
+    // HANZDECK_BAHASA memotret dalam bahasa lain, misalnya "ru".
+    let _bahasa = std::env::var("HANZDECK_BAHASA").ok().and_then(|c| lang::AVAILABLE.iter().find(|l| l.1 == c)).map(|l| lang::only(l.1));
     photos(data.clone(), Path::new(&to)).unwrap();
     let _ = std::fs::remove_dir_all(data);
 }
@@ -2290,6 +2420,11 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
             let _ = std::fs::write(to.join(format!("mulai-{name}.bmp")), bmp(&s));
         }
     }
+    for (name, page, set) in parts::chat::page::SHOTS.iter().chain(&parts::translate::SHOTS).chain(&parts::coding::SHOTS) {
+        set(&mut a);
+        a.page = *page;
+        shot(&mut a, name);
+    }
     a.sample();
     a.page = Page::Music;
     shot(&mut a, "lagu-musik");
@@ -2324,6 +2459,23 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
         for (i, name) in crate::options::SECTIONS.iter().map(|s| s.title).enumerate() {
             if let (true, Some(s)) = (suffix.is_empty() || i < 3, a.option_photo(i)) {
                 let _ = std::fs::write(to.join(format!("atur-{}{suffix}.bmp", name.to_lowercase().replace(' ', "-"))), bmp(&s));
+            }
+        }
+    }
+    a.sample();
+    for (theme, suffix) in [(NotchTheme::Dark, ""), (NotchTheme::Light, "-terang")] {
+        a.set.theme = theme;
+        a.th = Theme::of(&a.set, false);
+        if let Some(s) = parts::widget_art::sheet(&a) {
+            let _ = std::fs::write(to.join(format!("widget-semua{suffix}.bmp")), bmp(&s));
+        }
+    }
+    // Bagian yang panjang difoto juga setelah digulir, dengan kalender contoh.
+    a.with::<parts::calendar::Calendar>(|c, a| c.sample(a));
+    for (i, name) in crate::options::SECTIONS.iter().map(|s| s.title).enumerate().filter(|s| ["Beranda", "Harian", "Kalender"].contains(&s.1)) {
+        for (scroll, end) in [(0.0, "contoh"), (1e6, "bawah")] {
+            if let Some(s) = a.option_photo_at(i, scroll) {
+                let _ = std::fs::write(to.join(format!("atur-{}-{end}.bmp", name.to_lowercase())), bmp(&s));
             }
         }
     }
@@ -2391,7 +2543,7 @@ fn sensor_photos(a: &mut App, to: &Path, shot: &dyn Fn(&mut App, &str)) {
 fn gaya(a: &mut App, to: &Path) {
     use crate::settings::*;
     let base = Settings { place: a.set.place.clone(), ..Default::default() };
-    let changes: [(&str, bool, Page, fn(&mut App)); 13] = [
+    let changes: [(&str, bool, Page, fn(&mut App)); 16] = [
         ("melayang", false, Page::Home, |a| (a.set.style, a.set.ring, a.set.ring_percent) = (NotchStyle::Floating, StatusRing::Battery, true)),
         ("melayang-buka", true, Page::Home, |a| (a.set.style, a.set.home_wide) = (NotchStyle::Floating, true)),
         ("gradasi", true, Page::Timer, |a| (a.set.theme, a.set.surface_fill, a.set.surface_grain, a.set.pomodoro_style, a.kind) = (NotchTheme::Custom, SurfaceFill::Full, 60, PomodoroStyle::Wheel, Clockwork::Pomodoro)),
@@ -2401,7 +2553,12 @@ fn gaya(a: &mut App, to: &Path) {
             let pixels = (0..160 * 100u32).flat_map(|i| [(i / 160 * 2 + 40) as u8, (i % 160) as u8, (200 - i / 160) as u8, 255]).collect();
             a.glass = Some(Picture { w: 160, h: 100, pixels, id: 77 });
         }),
-        ("mata", false, Page::Home, |a| a.set.idle_eyes = true),
+        ("status-ai", false, Page::Home, |a| parts::coding::sample(a, false)),
+        ("status-ai-izin", false, Page::Home, |a| parts::coding::sample(a, true)),
+        ("mata", false, Page::Home, |a| {
+            parts::coding::sample_off(a, false);
+            a.set.idle_eyes = true;
+        }),
         ("mata-klasik", false, Page::Home, |a| (a.set.idle_eyes, a.set.eye_style) = (true, EyeStyle::Classic)),
         ("mata-terpejam", false, Page::Home, |a| {
             a.set.idle_eyes = true;
@@ -2415,6 +2572,7 @@ fn gaya(a: &mut App, to: &Path) {
             a.set.alert_style = AlertStyle::Line;
             (a.alert, a.alert_until) = (Some(Alert::new("\u{E916}", "Fokus selesai", "Sekarang: jeda pendek, 5 menit")), f64::MAX);
         }),
+        ("air", false, Page::Home, |a| (a.set.right_slot, a.set.ring, a.set.ring_percent) = (IdleSlot::Water, StatusRing::Water, true)),
         ("kaset", true, Page::Music, |a| a.set.music_style = MusicStyle::Cassette),
     ];
     for (name, open, page, change) in changes {
@@ -2510,6 +2668,39 @@ fn sample_place() -> Place {
 
 #[cfg(test)]
 impl App {
+    /// Menaruh mouse di titik panel ini, untuk memotret yang hanya muncul saat ditunjuk.
+    pub fn aim(&mut self, at: Option<(f32, f32)>) {
+        let z = 1.5 * self.compact();
+        self.mouse = at.map(|(x, y)| (540.0 - PANEL_WIDTH / 2.0 * z + x * z, self.top() * 1.5 + y * z));
+        self.tip = None;
+    }
+    /// Petunjuk yang sedang ditunggu langsung tampil.
+    pub fn hurry(&mut self) {
+        if let Some(t) = &mut self.tip {
+            t.2 = 0.0;
+        }
+    }
+    /// Untuk menguji fitur: folder data sementara, tanpa nada peringatan.
+    pub fn trial(name: &str) -> App {
+        let folder = std::env::temp_dir().join(format!("hanzdeck-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let mut a = App::quiet(folder).unwrap();
+        a.set.alert_volume = 0;
+        a
+    }
+    /// Memutar lingkaran utama sampai `done`, termasuk kabar dari thread latar.
+    pub fn until(&mut self, what: &str, done: impl Fn(&App) -> bool) {
+        let start = Instant::now();
+        while !done(self) {
+            assert!(start.elapsed() < Duration::from_secs(8), "{what}");
+            let now = self.now();
+            while let Ok(n) = self.news.try_recv() {
+                self.heard(n, now);
+            }
+            self.each_part(|p, a| p.step(a, now));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
     pub fn sample(&mut self) {
         let (unix, local) = (unix_ms(), clock::local());
         let pixels = (0..120 * 120u32).flat_map(|i| [(i % 120 + 90) as u8, 60, (i / 120 + 120) as u8, 255]).collect::<Vec<u8>>();
