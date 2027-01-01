@@ -341,8 +341,10 @@ mod tests {
     use super::*;
     use crate::{
         Page,
-        settings::{IdleSlot, NotchTheme, NotchTrigger, Place, StatusRing, WidgetKind, WidgetSize},
+        settings::{NotchTheme, Place, WidgetKind, WidgetSize},
     };
+    #[cfg(not(target_os = "macos"))]
+    use crate::settings::{IdleSlot, NotchTrigger, StatusRing};
 
     /// Dibuat HanzDeck versi C# 1.6.0 dari setelan `sample()`, dari susunan "Mirip macOS", dan dari setelan yang hampir semuanya diubah.
     const FROM_CSHARP: [&str; 3] = [

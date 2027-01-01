@@ -52,7 +52,14 @@ cek "tertutup saat ditinggalkan" '[ "$(tinggi)" -lt 150 ]'
 xdotool key ctrl+alt+f; sleep 1.5
 cek "pintasan global membuka pencarian" '[ "$(tinggi)" -gt 150 ]'
 xdotool type --delay 60 '12*12'; sleep 1.5; foto 31-cari
-xdotool key Escape; sleep 0.5; xdotool key Escape; sleep 1
+# Salinan dari HanzDeck terbaca aplikasi lain, dan sebaliknya.
+xdotool key Return; sleep 1
+cek "hasil hitungannya tersalin" '[ "$(timeout 3 xclip -o -selection clipboard)" = 144 ]'
+printf 'teks dari aplikasi lain' | xclip -i -selection clipboard > /dev/null 2>&1; sleep 1.5
+ke 720 600 1; ke 720 6 1.6; klik 445 22 1; foto 32-salinan
+ke 720 600 1
+xdotool key ctrl+shift+3; sleep 3; foto 33-tangkapan
+cek "tangkapan layarnya tersimpan" '[ -n "$(find "$HOME/Pictures" -name "*.png" -size +2k 2> /dev/null)" ]'
 cek "masih jalan setelah semua halaman dibuka" hidup
 cat "$data/galat.txt" 2> /dev/null | head -40
 

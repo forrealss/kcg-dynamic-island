@@ -35,7 +35,7 @@ jobs:
         run: |
           rustup toolchain install
           sudo apt-get update -qq
-          sudo apt-get install -yqq --no-install-recommends xvfb openbox picom hsetroot xdotool x11-utils x11-xserver-utils imagemagick dbus dbus-x11 poppler-utils > /dev/null
+          sudo apt-get install -yqq --no-install-recommends xvfb openbox picom hsetroot xclip xdotool x11-utils x11-xserver-utils imagemagick dbus dbus-x11 poppler-utils > /dev/null
       - name: Tes
         run: uji/tes.sh
       # Tetap dicoba walau ada tes yang gagal, supaya semua masalahnya terlihat sekaligus.
@@ -52,6 +52,29 @@ jobs:
       - name: Foto layar
         if: ${{ !cancelled() }}
         run: uji/foto.sh foto layar - 2 820 01 4
+
+  # Desktop bawaan Ubuntu dan Fedora. Di Wayland, HanzDeck berjalan lewat XWayland.
+  gnome:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pasang Rust dan GNOME
+        run: |
+          rustup toolchain install
+          sudo apt-get update -qq
+          sudo apt-get install -yqq --no-install-recommends gnome-shell xwayland python3-gi gir1.2-glib-2.0 libglib2.0-bin dbus adwaita-icon-theme libgl1-mesa-dri x11-utils imagemagick > /dev/null
+      - name: Bangun
+        run: cargo build --release --locked
+      - name: Jalankan di GNOME
+        run: uji/lapor.sh "Uji di GNOME" uji/gnome.sh target/release/hanzdeck foto
+      - name: Foto
+        if: ${{ !cancelled() }}
+        run: uji/foto.sh foto gnome - 2 820 0
 
   macos:
     runs-on: macos-15

@@ -40,7 +40,12 @@ done
 ke "$tengah" $((tinggi - 200)) 1.5; foto 30-tertutup-lagi
 # Pintasan global membuka pencarian, dan ketikannya sampai ke kolomnya.
 "$temp/mouse" spasi; sleep 1.5; "$temp/mouse" ketik '12*12'; sleep 1.5; foto 31-cari
-"$temp/mouse" esc; sleep 0.5; "$temp/mouse" esc; sleep 1
+# Salinan dari HanzDeck terbaca aplikasi lain, dan sebaliknya.
+"$temp/mouse" enter; sleep 1
+cek "hasil hitungannya tersalin" '[ "$(pbpaste)" = 144 ]'
+printf 'teks dari aplikasi lain' | pbcopy; sleep 1.5
+ke "$tengah" $((tinggi - 200)) 1; ke "$tengah" $((bar + 8)) 1.6; klik $((tengah - 275)) $((bar + 20)) 1; foto 32-salinan
+ke "$tengah" $((tinggi - 200)) 1
 cek "masih jalan setelah semua halaman dibuka" hidup
 cat "$data/galat.txt" 2> /dev/null | head -40
 
