@@ -6,6 +6,7 @@ pub mod camera;
 pub mod clip;
 pub mod drop;
 pub mod files;
+pub mod home;
 pub mod http;
 pub mod icons;
 pub mod images;

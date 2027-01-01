@@ -246,7 +246,11 @@ pub struct App {
 
 impl App {
     pub fn new(folder: PathBuf) -> windows::core::Result<App> {
+        let first = !folder.join("pengaturan.json").exists();
         let mut a = App::quiet(folder)?;
+        if first && let Some(r) = crate::win::home::region(&crate::win::home::code()) {
+            crate::core::country::apply(&mut a.set, &crate::win::home::code(), &r);
+        }
         a.tray = Some(Tray::new(a.win.hwnd));
         a.player = Some(player::start(a.link.clone()));
         a.audio = Some(audio::start(a.link.clone()));
@@ -2138,6 +2142,8 @@ fn foto() {
         let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
     }
+    // HANZDECK_BAHASA memotret dalam bahasa lain, misalnya "ru".
+    let _bahasa = std::env::var("HANZDECK_BAHASA").ok().and_then(|c| lang::AVAILABLE.iter().find(|l| l.1 == c)).map(|l| lang::only(l.1));
     photos(data.clone(), Path::new(&to)).unwrap();
     let _ = std::fs::remove_dir_all(data);
 }

@@ -24,14 +24,10 @@ use crate::{
     settings::{CalendarSource, DayOfWeek, Settings, Store, is_web},
     theme::{Color, rgb},
     ui::Ui,
-    win::{http::Server, secrets::Secrets, shell},
+    win::{home, http::Server, secrets::Secrets, shell},
 };
 use feed::Fetched;
 use std::{any::Any, collections::HashMap, path::PathBuf};
-use windows::{
-    Win32::Globalization::{GetLocaleInfoEx, GetUserDefaultGeoName, LOCALE_SNATIVECOUNTRYNAME},
-    core::HSTRING,
-};
 
 pub const MOST_SOURCES: usize = 8;
 /// Menit antara dua penyegaran yang berhasil.
@@ -225,7 +221,11 @@ impl Calendar {
                 if !secrets.write(&secret(&s.id), &text) {
                     return Err(t("Alamatnya tidak bisa disimpan di Windows."));
                 }
-                feed::keep(&folder, &s.id, &ics).inspect_err(|_| drop(secrets.delete(&secret(&s.id)))).map(|()| s)
+                feed::keep(&folder, &s.id, &ics)
+                    .inspect_err(|_| {
+                        secrets.delete(&secret(&s.id));
+                    })
+                    .map(|()| s)
             };
             link.send(News::Part("kalender", Box::new(Heard::Added(add()))));
         });
@@ -276,21 +276,6 @@ pub fn first_day(s: &Settings) -> usize {
 /// Tautan acaranya, atau tempatnya bila itu sebuah alamat web.
 fn link_of(e: &Event) -> Option<&str> {
     [e.link.as_str(), e.place.as_str()].into_iter().find(|s| is_web(s))
-}
-
-/// Kode negara pilihan pengguna di Windows, dan nama negaranya dalam bahasanya sendiri.
-fn home() -> (String, String) {
-    if cfg!(test) {
-        return ("ID".into(), "Indonesia".into());
-    }
-    let mut code = [0u16; 16];
-    let n = unsafe { GetUserDefaultGeoName(&mut code) };
-    let code = String::from_utf16_lossy(&code[..n.max(1) as usize - 1]).to_uppercase();
-    let Some((culture, _)) = country::holidays(&code) else { return (code.clone(), code) };
-    let mut name = [0u16; 120];
-    let n = unsafe { GetLocaleInfoEx(&HSTRING::from(culture), LOCALE_SNATIVECOUNTRYNAME, Some(&mut name)) };
-    let name = String::from_utf16_lossy(&name[..n.max(1) as usize - 1]);
-    (code.clone(), if name.is_empty() { code } else { name })
 }
 
 impl Part for Calendar {
@@ -360,9 +345,9 @@ impl Part for Calendar {
                 self.subscribe(a, &text, None);
             }
             "libur" => {
-                let (code, name) = home();
-                if let Some((_, url)) = country::holidays(&code) {
-                    self.subscribe(a, &url, Some(f("Hari libur {0}", &[&name])));
+                let code = home::code();
+                if let Some(url) = country::holidays(&code) {
+                    self.subscribe(a, &url, Some(f("Hari libur {0}", &[&home::name(&code)])));
                 }
             }
             "impor" => {
@@ -498,9 +483,9 @@ impl Part for Calendar {
         r.item("", Editor::Ask { id: ADDRESS, now: a.field(ADDRESS).to_owned(), enabled: !self.busy, button: ("Langganan", ("kalender", "langganan", 0)) });
         r.tell(self.said.clone().unwrap_or_else(|| t("Tempel alamat https:// atau webcal://. Alamatnya disimpan aman di Windows.")));
         r.call("Berkas .ics dari komputer ini", "Impor", ("kalender", "impor", 0));
-        let (code, name) = home();
+        let code = home::code();
         if country::holidays(&code).is_some() {
-            r.call(f("Hari libur {0}, dari Google", &[&name]), "Tambah", ("kalender", "libur", 0));
+            r.call(f("Hari libur {0}, dari Google", &[&home::name(&code)]), "Tambah", ("kalender", "libur", 0));
         }
         r.head("Google Calendar dan Outlook");
         r.note("Google: buka calendar.google.com, Setelan, pilih kalendernya, lalu salin \"Alamat rahasia dalam format iCal\".");

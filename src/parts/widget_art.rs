@@ -83,6 +83,7 @@ pub fn page_of(kind: WidgetKind) -> Option<Page> {
 }
 
 /// Lebar dan tinggi kartunya; selalu pas dengan kelipatan grid, jadi yang bersebelahan berjarak sama.
+#[allow(dead_code)] // untuk jendela widget di desktop
 pub fn extent(size: WidgetSize) -> (f32, f32) {
     const SHORT: f32 = 168.0;
     const LONG: f32 = 344.0;
@@ -95,6 +96,7 @@ pub fn extent(size: WidgetSize) -> (f32, f32) {
 }
 
 /// Ukuran yang tersedia; yang pertama adalah bawaannya.
+#[allow(dead_code)] // untuk jendela widget di desktop
 pub fn sizes(kind: WidgetKind) -> &'static [WidgetSize] {
     use WidgetSize::*;
     match kind {
@@ -903,6 +905,7 @@ pub fn next_photo(link: &Link, w: &Widget, pixels: u32) -> bool {
     true
 }
 /// Melupakan foto milik widget yang dihapus.
+#[allow(dead_code)] // untuk jendela widget di desktop
 pub fn forget_photos(id: &str) {
     shows(|all| all.remove(id));
 }

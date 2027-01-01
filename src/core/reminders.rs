@@ -99,6 +99,7 @@ impl Reminders {
         self.items.iter_mut().find(|r| r.id == id)
     }
     /// Kapan yang berikutnya berbunyi.
+    #[cfg(test)]
     pub fn next(&self) -> Option<i64> {
         self.items.iter().filter(|r| r.enabled).map(Reminder::next).min()
     }

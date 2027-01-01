@@ -52,20 +52,22 @@ pub fn code() -> &'static str {
 #[cfg(test)]
 thread_local! {
     /// Bahasa untuk satu tes saja; tes lain yang berjalan bersamaan tidak ikut berubah.
-    static OWN: std::cell::RefCell<Option<(&'static str, Option<HashMap<String, String>>)>> = const { std::cell::RefCell::new(None) };
+    static OWN: std::cell::RefCell<Own> = const { std::cell::RefCell::new(None) };
 }
 /// Memakai bahasa ini di thread ini sampai hasilnya dilepas.
 #[cfg(test)]
 pub fn only(code: &'static str) -> Only {
-    OWN.set(Some((code, read(code))));
-    Only
+    Only(OWN.replace(Some((code, read(code)))))
 }
+/// Mengembalikan bahasa sebelumnya saat dilepas.
 #[cfg(test)]
-pub struct Only;
+pub struct Only(Own);
+#[cfg(test)]
+type Own = Option<(&'static str, Option<HashMap<String, String>>)>;
 #[cfg(test)]
 impl Drop for Only {
     fn drop(&mut self) {
-        OWN.set(None);
+        OWN.set(self.0.take());
     }
 }
 
