@@ -178,7 +178,7 @@ impl App {
     }
     /// Halaman ini sudah bisa dipakai.
     pub fn has_page(&self, page: Page) -> bool {
-        crate::pages::core_page(page) || self.page_part(page).is_some()
+        crate::pages::core_page(page) || self.part_pages.contains(&page)
     }
     /// Halaman yang tampil, sesuai urutan pengguna.
     pub fn shown_pages(&self) -> Vec<Page> {
@@ -192,6 +192,16 @@ impl App {
         self.with_part(name, |p, a| p.act(a, what, n, now));
         self.refresh();
     }
+}
+
+/// Menguji perilaku fitur pada aplikasi yang jendelanya tidak tampil, dengan folder data sementara.
+#[cfg(test)]
+pub fn trial(name: &str, test: impl FnOnce(&mut App)) {
+    let folder = std::env::temp_dir().join(format!("hanzdeck-uji-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    test(&mut App::quiet(folder.clone()).unwrap());
+    let _ = std::fs::remove_dir_all(folder);
 }
 
 /// Isi karangan untuk foto halaman.

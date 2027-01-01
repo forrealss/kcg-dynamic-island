@@ -132,6 +132,8 @@ pub struct App {
     glass_of: String,
     pub options: Option<Options>,
     pub parts: Vec<Option<Box<dyn Part>>>,
+    /// Halaman semua fitur, juga milik fitur yang sedang bekerja dan karena itu tidak ada di daftarnya.
+    pub part_pages: Vec<Page>,
     /// Perubahan setelan yang dibuat sebuah fitur, untuk dikabarkan kepadanya setelah perintahnya selesai.
     pub owed: Vec<(usize, Settings)>,
     /// Semua halaman sedang ditampilkan sebagai ubin.
@@ -259,6 +261,7 @@ impl App {
         let link = Link::new(to, win.hwnd);
         let light = shell::light();
         let (weather_of, weather) = store.load::<Option<(Place, Report)>>("cuaca.json").map_or((None, None), |(p, r)| (Some(p), Some(r)));
+        let parts = parts::all(&store);
         let mut a = App {
             g: Gfx::new()?,
             win,
@@ -277,7 +280,8 @@ impl App {
             glass: None,
             glass_of: String::new(),
             options: None,
-            parts: parts::all(&store),
+            part_pages: parts.iter().flatten().filter_map(|p| p.page()).collect(),
+            parts,
             owed: vec![],
             show_all: false,
             guest: None,
@@ -405,6 +409,12 @@ impl App {
         if !self.ctl.pinned {
             self.ctl.close();
         }
+    }
+    /// Menutup notch juga bila sedang disematkan, karena yang dipilih pengguna ada di luar notch.
+    pub fn leave_notch(&mut self) {
+        self.blur(true);
+        self.ctl.close();
+        self.dirty = true;
     }
     pub fn pinned(&self) -> bool {
         self.ctl.pinned
@@ -1418,7 +1428,7 @@ impl App {
             if self.editing.take().is_some() {
                 self.fields.entry(FieldId::Task).or_default().set("");
             } else if matches!(id, FieldId::Part(_)) {
-                self.close_notch();
+                self.leave_notch();
             }
             return;
         }

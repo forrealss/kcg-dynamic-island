@@ -203,8 +203,7 @@ impl Search {
     fn run(&mut self, a: &mut App, i: usize, now: f64) {
         let Some(found) = self.shown.get(i).cloned() else { return };
         if !matches!(found.run, Run::Page(_) | Run::Nothing) {
-            a.blur(true);
-            a.close_notch();
+            a.leave_notch();
         }
         match found.run {
             Run::Copy(text) => drop(a.copy(&text)),
@@ -406,6 +405,50 @@ mod tests {
         s.files = (0..20).map(|i| found(&format!("berkas {i}"), 500)).collect();
         s.arrange(None);
         assert_eq!((s.shown.len(), s.shown[6].glyph), (MOST, "\u{E774}"), "baris web selalu ada di akhir");
+    }
+
+    fn typed(a: &mut App, text: &str, now: f64) -> Vec<String> {
+        a.set_field(FIELD, text);
+        a.with::<Search>(|s, a| s.edited(a, FIELD, now));
+        a.part::<Search>().unwrap().shown.iter().map(|f| f.title.clone()).collect()
+    }
+
+    #[test]
+    fn mengetik_lalu_memilih_dengan_papan_ketik() {
+        super::super::trial("cari", |a| {
+            a.with::<Search>(|s, a| s.sample(a, ""));
+            assert_eq!(typed(a, " kal ", 1000.0), ["Kalender", "Kalkulator", "Toko Kalung", "Cari \"kal\" di web"]);
+            a.with::<Search>(|s, a| {
+                assert_eq!(s.wake(a, 0.0), Some(1000.0 + PAUSE), "berkas menunggu ketikannya berhenti");
+                assert!(s.key(a, FIELD, VK_UP.0, 0.0) && s.at == 3 && s.key(a, FIELD, VK_DOWN.0, 0.0) && s.at == 0, "berputar di kedua ujung");
+                assert!(s.key(a, FIELD, VK_ESCAPE.0, 0.0) && s.shown.is_empty() && a.field(FIELD).is_empty());
+                assert!(!s.key(a, FIELD, VK_ESCAPE.0, 0.0), "Esc berikutnya menutup notch");
+            });
+            a.set.search_files = false;
+            typed(a, "kal", 0.0);
+            assert_eq!(a.part::<Search>().unwrap().due, None);
+            assert_eq!(typed(a, "waktu", 0.0)[..2], ["Waktu", "Waktu"], "halamannya, lalu bagian Pengaturannya");
+            a.with::<Search>(|s, a| s.submit(a, FIELD, 5.0));
+            assert!(a.is_open(Page::Timer) && a.field(FIELD).is_empty());
+        });
+    }
+
+    #[test]
+    fn hitungan_dan_kurs() {
+        super::super::trial("kurs", |a| {
+            a.set.currency_home = "IDR".into();
+            assert_eq!(typed(a, "15% dari 80rb", 0.0)[0], "= 12.000");
+            assert_eq!(typed(a, "100 usd", 0.0)[0], "Mengambil kurs…");
+            let hear = |a: &mut App, r| a.with::<Search>(|s, a| s.heard(a, Box::new(NewRates(r)), 0.0));
+            hear(a, None);
+            assert_eq!(a.part::<Search>().unwrap().shown[0].title, "Kurs belum bisa diambil");
+            hear(a, Rates::read(br#"{"base_code":"USD","time_last_update_unix":1798761600,"rates":{"USD":1,"IDR":16250,"MYR":4}}"#));
+            assert_eq!(a.part::<Search>().unwrap().shown[0].title, "= 1.625.000 IDR");
+            assert!(!a.store().load::<Saved>("kurs.json").rates.per_dollar.is_empty(), "dipakai lagi setelah HanzDeck dibuka ulang");
+            assert!(typed(a, "50rb ke ringgit", 0.0)[0].ends_with("MYR"));
+            a.set.currency_online = false;
+            assert_eq!(typed(a, "100 usd", 0.0), ["Cari \"100 usd\" di web"]);
+        });
     }
 
     #[test]

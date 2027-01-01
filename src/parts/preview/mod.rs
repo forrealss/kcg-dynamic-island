@@ -884,6 +884,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn jendela_digulir_dan_ditutup() {
+        super::super::trial("pratinjau", |a| {
+            let file = std::path::Path::new(&a.folder()).join("a.txt").display().to_string();
+            std::fs::write(&file, "satu dua tiga\n".repeat(500)).unwrap();
+            a.preview(&file);
+            a.with::<Preview>(|p, a| {
+                let serial = p.window.as_ref().unwrap().serial;
+                let ((body, w, h, detail), _) = load::open(&file, p.window.as_ref().unwrap().room);
+                p.loaded(a, Loaded { serial: serial + 1, body: Body::Card(None, vec![]), w, h, detail: "salah".into() });
+                assert!(matches!(p.window.as_ref().unwrap().view, View::Waiting), "jawaban untuk berkas lain diabaikan");
+                p.loaded(a, Loaded { serial, body, w, h, detail });
+                p.step(a, 0.0);
+                let w = p.window.as_mut().unwrap();
+                assert!(w.detail.ends_with("KB") && w.most().0 > 1000.0 && !w.dirty);
+                let id = w.sheet.id();
+                assert!(p.layer(a, id, Pane::Wheel(-2.0), 0.0) && p.window.as_ref().unwrap().at.0 == 120.0);
+                p.layer(a, id, Pane::Key(VK_END.0), 0.0);
+                let w = p.window.as_ref().unwrap();
+                assert_eq!(w.at.0, w.most().0);
+                p.act(a, "semua", 0, 0.0);
+                let View::Text(v) = &p.window.as_ref().unwrap().view else { panic!() };
+                assert_eq!(v.chosen().len(), 14 * 500);
+                p.act(a, "rak", 0, 0.0);
+                assert!(!p.layer(a, id + 1, Pane::Key(VK_ESCAPE.0), 0.0) && p.window.is_some());
+                p.layer(a, id, Pane::Key(VK_ESCAPE.0), 0.0);
+                assert!(p.window.is_none());
+            });
+            assert!(std::fs::read_to_string(std::path::Path::new(&a.folder()).join("rak.json")).unwrap().contains("a.txt"));
+        });
+    }
+
+    #[test]
     fn letak_halaman_pdf() {
         assert_eq!(pdf_tops(&[1.0, 2.0], 100.0), [0.0, 112.0, 332.0]);
         let r = room((0, 0, 1920, 1000), 1.0);

@@ -406,8 +406,7 @@ impl Part for Capture {
         match what {
             "penuh" => self.start(a, Goal::Whole),
             "pilih" | "daerah" | "teks" => {
-                a.blur(true);
-                a.close_notch();
+                a.leave_notch();
                 self.start(a, if what != "teks" { Goal::Picture } else if n == 1 { Goal::Translate } else { Goal::Text });
             }
             "buka" => apps::open(&file, ""),
@@ -554,6 +553,40 @@ mod tests {
         assert_eq!(enlarged((800, 600), 10_000), (1600, 1200));
         assert_eq!(enlarged((3000, 2000), 10_000), (3000, 2000));
         assert_eq!(enlarged((4000, 500), 2000), (2000, 250), "tidak melebihi batas pengenalnya");
+    }
+
+    #[test]
+    fn kartu_hasil_tangkapan() {
+        super::super::trial("tangkap", |a| {
+            let file = std::path::Path::new(&a.folder()).join("a.png").display().to_string();
+            std::fs::write(&file, "").unwrap();
+            let done = |copied, file: Option<&String>, error: Option<&str>| Done { size: (640, 400), copied, file: file.cloned(), error: error.map(String::from), small: icons::picture(1, 1, vec![0; 4]) };
+            let cases = [
+                (done(true, Some(&file), None), "Tangkapan layar disalin dan disimpan", "640 × 400", 3),
+                (done(true, None, None), "Tangkapan layar disalin", "640 × 400", 0),
+                (done(false, Some(&file), None), "Tangkapan layar disimpan", "640 × 400", 3),
+                (done(true, None, Some("penuh")), "Tangkapan layar disalin", "penuh", 0),
+                (done(false, None, Some("penuh")), "Tangkapan layar gagal disimpan", "penuh", 0),
+            ];
+            for (d, title, text, actions) in cases {
+                a.with::<Capture>(|c, a| c.tell(a, d, 0.0));
+                let card = a.alert.take().unwrap();
+                assert_eq!((card.title.as_str(), card.text.as_str(), card.actions.len()), (title, text, actions));
+            }
+            a.order(("tangkap", "rak", 0));
+            assert!(std::fs::read_to_string(std::path::Path::new(&a.folder()).join("rak.json")).unwrap().contains("a.png"));
+            a.with::<Capture>(|c, a| c.tell_text(a, None, Goal::Text, 0.0));
+            assert_eq!(a.alert.take().unwrap().title, "Tidak ada tulisan yang terbaca");
+            a.with::<Capture>(|c, a| {
+                c.tell_text(a, Some(format!("baris\n{}", "é".repeat(200))), Goal::Text, 0.0);
+                let card = a.alert.take().unwrap();
+                assert!(card.text.starts_with("baris é") && card.text.chars().count() == 141 && !card.logged);
+                c.second(a, 59_000.0);
+                assert!(c.text.is_some());
+                c.second(a, 60_000.0);
+                assert!(c.text.is_none(), "isi layar tidak diingat lama-lama");
+            });
+        });
     }
 
     #[test]
