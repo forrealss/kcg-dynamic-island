@@ -109,7 +109,7 @@ fn module(a: &App, ui: &mut Ui, m: ControlModule, r: Rect) {
         Quiet => ui.tile(r, "\u{E708}", name, a.set.quiet_mode.then_some(on), Act::Quiet(!a.set.quiet_mode), true),
         DarkMode => ui.tile(r, "\u{E793}", name, (!a.light).then_some(on), Act::Light(!a.light), true),
         Lock => ui.tile(r, "\u{E72E}", name, None, Act::Power(Daya::Lock), true),
-        Capture => ui.tile(r, "\u{E722}", name, None, Act::Open("ms-screenclip:"), true),
+        Capture => ui.tile(r, "\u{E722}", name, None, Act::Part("tangkap", "pilih", 0), true),
         Power => ui.tile(r, "\u{E7E8}", name, None, Act::PowerMenu(true), true),
         Cast => ui.tile(r, "\u{EC15}", name, None, Act::WinKey(0x4B), true),
         Project => ui.tile(r, "\u{EBC6}", name, None, Act::WinKey(0x50), true),

@@ -190,10 +190,7 @@ impl Search {
         }
         (self.busy, self.tried) = (true, now);
         let link = a.link();
-        std::thread::spawn(move || {
-            let rates = http::get("open.er-api.com", "/v6/latest/USD").ok().filter(|r| r.0 == 200).and_then(|r| Rates::read(&r.1));
-            link.send(crate::news::News::Part("cari", Box::new(NewRates(rates))));
-        });
+        std::thread::spawn(move || link.send(crate::news::News::Part("cari", Box::new(NewRates(fetch())))));
     }
 
     fn on_web(&self) -> Found {
@@ -203,8 +200,7 @@ impl Search {
     fn run(&mut self, a: &mut App, i: usize, now: f64) {
         let Some(found) = self.shown.get(i).cloned() else { return };
         if !matches!(found.run, Run::Page(_) | Run::Nothing) {
-            a.blur(true);
-            a.close_notch();
+            a.leave_notch();
         }
         match found.run {
             Run::Copy(text) => drop(a.copy(&text)),
@@ -279,6 +275,10 @@ impl Part for Search {
         self.update(a, now);
     }
     fn edited(&mut self, a: &mut App, _field: FieldId, now: f64) {
+        if let Some((end, _)) = a.field(FIELD).char_indices().nth(200) {
+            let text = a.field(FIELD)[..end].to_owned();
+            a.set_field(FIELD, &text);
+        }
         self.update(a, now);
     }
     fn submit(&mut self, a: &mut App, _field: FieldId, now: f64) {
@@ -358,10 +358,15 @@ impl Part for Search {
     }
 }
 
+/// Hanya daftar kursnya yang diminta; yang diketik pengguna tidak ikut dikirim.
+fn fetch() -> Option<Rates> {
+    http::get("open.er-api.com", "/v6/latest/USD").ok().filter(|r| r.0 == 200).and_then(|r| Rates::read(&r.1))
+}
+
 fn file(path: String, query: &str) -> Found {
     let name = name_of(&path).to_owned();
     let folder = path[..path.len() - name.len()].trim_end_matches('\\');
-    // "C:" saja berarti folder lain; disknya ditulis "C:\\".
+    // "C:" saja berarti folder lain, jadi garis miringnya dikembalikan.
     let folder = if folder.ends_with(':') { format!("{folder}\\") } else { folder.to_owned() };
     Found { score: (score(&name, query) - 40).max(100), title: name, detail: folder, glyph: "\u{E8A5}", icon: Some(path.clone()), run: Run::Open(path) }
 }
@@ -406,6 +411,57 @@ mod tests {
         s.files = (0..20).map(|i| found(&format!("berkas {i}"), 500)).collect();
         s.arrange(None);
         assert_eq!((s.shown.len(), s.shown[6].glyph), (MOST, "\u{E774}"), "baris web selalu ada di akhir");
+    }
+
+    fn typed(a: &mut App, text: &str, now: f64) -> Vec<String> {
+        a.set_field(FIELD, text);
+        a.with::<Search>(|s, a| s.edited(a, FIELD, now));
+        a.part::<Search>().unwrap().shown.iter().map(|f| f.title.clone()).collect()
+    }
+
+    #[test]
+    fn mengetik_lalu_memilih_dengan_papan_ketik() {
+        super::super::trial("cari", |a| {
+            a.with::<Search>(|s, a| s.sample(a, ""));
+            assert_eq!(typed(a, " kal ", 1000.0), ["Kalender", "Kalkulator", "Toko Kalung", "Cari \"kal\" di web"]);
+            a.with::<Search>(|s, a| {
+                assert_eq!(s.wake(a, 0.0), Some(1000.0 + PAUSE), "berkas menunggu ketikannya berhenti");
+                assert!(s.key(a, FIELD, VK_UP.0, 0.0) && s.at == 3 && s.key(a, FIELD, VK_DOWN.0, 0.0) && s.at == 0, "berputar di kedua ujung");
+                assert!(s.key(a, FIELD, VK_ESCAPE.0, 0.0) && s.shown.is_empty() && a.field(FIELD).is_empty());
+                assert!(!s.key(a, FIELD, VK_ESCAPE.0, 0.0), "Esc berikutnya menutup notch");
+            });
+            a.set.search_files = false;
+            typed(a, "kal", 0.0);
+            assert_eq!(a.part::<Search>().unwrap().due, None);
+            assert_eq!(typed(a, "waktu", 0.0)[..2], ["Waktu", "Waktu"], "halamannya, lalu bagian Pengaturannya");
+            a.with::<Search>(|s, a| s.submit(a, FIELD, 5.0));
+            assert!(a.is_open(Page::Timer) && a.field(FIELD).is_empty());
+        });
+    }
+
+    #[test]
+    fn hitungan_dan_kurs() {
+        super::super::trial("kurs", |a| {
+            a.set.currency_home = "IDR".into();
+            assert_eq!(typed(a, "15% dari 80rb", 0.0)[0], "= 12.000");
+            assert_eq!(typed(a, "100 usd", 0.0)[0], "Mengambil kurs…");
+            let hear = |a: &mut App, r| a.with::<Search>(|s, a| s.heard(a, Box::new(NewRates(r)), 0.0));
+            hear(a, None);
+            assert_eq!(a.part::<Search>().unwrap().shown[0].title, "Kurs belum bisa diambil");
+            hear(a, Rates::read(br#"{"base_code":"USD","time_last_update_unix":1798761600,"rates":{"USD":1,"IDR":16250,"MYR":4}}"#));
+            assert_eq!(a.part::<Search>().unwrap().shown[0].title, "= 1.625.000 IDR");
+            assert!(!a.store().load::<Saved>("kurs.json").rates.per_dollar.is_empty(), "dipakai lagi setelah HanzDeck dibuka ulang");
+            assert!(typed(a, "50rb ke ringgit", 0.0)[0].ends_with("MYR"));
+            a.set.currency_online = false;
+            assert_eq!(typed(a, "100 usd", 0.0), ["Cari \"100 usd\" di web"]);
+        });
+    }
+
+    #[test]
+    #[ignore = "butuh internet"]
+    fn kurs_sungguhan() {
+        let rates = fetch().unwrap();
+        assert!(rates.per_dollar["IDR"].parse::<f64>().unwrap() > 1000.0 && clock::unix_ms() / 1000 - rates.at < 3 * clock::DAY);
     }
 
     #[test]

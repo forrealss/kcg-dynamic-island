@@ -431,6 +431,12 @@ impl App {
             self.ctl.close();
         }
     }
+    /// Menutup notch juga bila sedang disematkan, karena yang dipilih pengguna ada di luar notch.
+    pub fn leave_notch(&mut self) {
+        self.blur(true);
+        self.ctl.close();
+        self.dirty = true;
+    }
     pub fn pinned(&self) -> bool {
         self.ctl.pinned
     }
@@ -929,7 +935,10 @@ impl App {
             self.next_alert(now);
         }
         self.guest = Some(page);
-        self.ctl.peek(now, 20_000.0);
+        self.ctl.peek(now, 12_000.0);
+        if self.look == Look::Hidden {
+            self.refresh_look(now);
+        }
         self.go(page);
         self.on_page(page, |p, a| p.selected(a, now));
     }
@@ -944,15 +953,18 @@ impl App {
     pub fn pointed(&self) -> bool {
         self.mouse.is_some()
     }
-    /// Mouse di atas notch selagi menyeret berkas, saat pesan mouse biasa tidak datang.
+    /// Berkas sedang diseret di atas notch, atau baru keluar. Pesan mouse biasa tidak datang selama itu.
     pub fn hover(&mut self, inside: bool, now: f64) {
-        if !inside {
-            return self.leave(now);
+        if inside {
+            self.ctl.entered(now);
+        } else if self.mouse.is_none() {
+            self.ctl.left(now);
         }
-        if self.mouse.is_none() {
-            self.mouse = Some(self.win.cursor());
-            self.win.track(true);
-        }
+    }
+    /// Seretannya dilepas di atas notch, jadi letak mouse-nya diikuti lagi.
+    pub fn hover_ended(&mut self, now: f64) {
+        self.mouse = Some(self.win.cursor());
+        self.win.track(true);
         self.ctl.entered(now);
     }
     pub fn is_open(&self, page: Page) -> bool {
@@ -1240,8 +1252,9 @@ impl App {
                     let mut taken = false;
                     self.with_part(name, |p, a| taken = p.dragged(a, what, n, now));
                     if taken {
+                        // Tombolnya dilepas entah di mana; bila masih di sini, gerakan berikutnya mengabarkannya.
                         self.pressed = None;
-                        return;
+                        return self.leave(self.now());
                     }
                 }
                 let m = self.at(x, y);
@@ -1510,7 +1523,7 @@ impl App {
             if self.editing.take().is_some() {
                 self.fields.entry(FieldId::Task).or_default().set("");
             } else if matches!(id, FieldId::Part(_)) {
-                self.close_notch();
+                self.leave_notch();
             }
             return;
         }
@@ -2225,7 +2238,7 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     a.show_all = true;
     shot(&mut a, "semua-halaman");
     a.show_all = false;
-    parts::photos(&mut a, &shot);
+    parts::photos(&mut a, &shot, &|s, name| drop(std::fs::write(to.join(format!("{name}.bmp")), bmp(s))));
     for (name, page, set) in parts::chat::page::SHOTS.iter().chain(&parts::translate::SHOTS).chain(&parts::coding::SHOTS) {
         set(&mut a);
         a.page = *page;

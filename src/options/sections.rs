@@ -296,7 +296,7 @@ fn pages(r: &mut Rows, a: &App) {
 fn home(r: &mut Rows, s: &Settings) {
     r.head("Beranda");
     r.choice("Isi halaman", &[("Ringkas", false), ("Lengkap", true)], s.home_wide, |s, v| s.home_wide = v);
-    r.note("Mode lengkap menambahkan baris pintasan di bawah jam.");
+    r.note("Mode lengkap menambahkan teks yang terakhir disalin dan baris pintasan di bawah jam.");
     r.head("Hari ini");
     let kinds: Vec<(&str, WidgetKind)> = widget_art::FOR_NOTCH.iter().map(|k| (widget_art::name(*k), *k)).collect();
     // Memilih widget yang sudah tampil di sebelahnya menukar letak keduanya.
@@ -384,6 +384,8 @@ fn time(r: &mut Rows, s: &Settings) {
     r.toggle("Lanjut ke sesi berikutnya otomatis", s.pomodoro_auto_next, |s, v| s.pomodoro_auto_next = v);
     r.head("Saat waktunya habis");
     r.toggle("Bunyikan nada setelah sesi pomodoro", s.pomodoro_sound, |s, v| s.pomodoro_sound = v);
+    r.toggle("Kirim juga sebagai notifikasi Windows", s.pomodoro_desktop, |s, v| s.pomodoro_desktop = v);
+    r.note("Notifikasi Windows berlaku untuk timer dan pomodoro, dan tetap tersimpan di pusat notifikasi.");
 }
 
 fn daily(r: &mut Rows, s: &Settings) {
@@ -519,6 +521,7 @@ fn about(r: &mut Rows) {
         ("Kalender", "Alamat langganan yang Anda tambahkan dibaca tiap 30 menit."),
         ("Tanya AI", "Pertanyaan dikirim ke penyedia yang Anda pilih, dengan kunci Anda sendiri."),
         ("Terjemahan", "Teksnya dikirim ke penyedia AI yang Anda pilih, dengan kunci Anda sendiri."),
+        ("Konversi mata uang", "Kurs harian diambil dari exchangerate-api.com setelah Anda mengetik konversi. Angkanya tidak ikut dikirim."),
     ] {
         r.item(name, Editor::None).note = Some(note);
     }
