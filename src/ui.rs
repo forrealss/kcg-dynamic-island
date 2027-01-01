@@ -18,6 +18,16 @@ pub struct Scrolled {
     pub most: f32,
 }
 
+/// Kolom ketik yang digambar: letaknya, apakah berbaris banyak, ukuran huruf, dan jarak tepinya.
+#[derive(Clone, Copy)]
+pub struct Drawn {
+    pub id: FieldId,
+    pub area: Rect,
+    pub lines: bool,
+    pub size: f32,
+    pub pad: f32,
+}
+
 pub struct Ui<'a> {
     pub g: &'a Gfx,
     pub th: Theme,
@@ -29,8 +39,7 @@ pub struct Ui<'a> {
     pub scrolled: Vec<Scrolled>,
     /// Daerah yang punya menu klik kanan.
     pub rights: Vec<Hit>,
-    /// Kolom ketik yang digambar: letaknya dan apakah berbaris banyak.
-    pub fields: Vec<(FieldId, Rect, bool)>,
+    pub fields: Vec<Drawn>,
     clip: Option<Rect>,
 }
 
@@ -186,20 +195,24 @@ impl<'a> Ui<'a> {
 
     /// Kolom ketik. `focus` benar bila sedang diketik.
     pub fn field(&mut self, r: Rect, id: FieldId, f: &Field, hint: &str, focus: bool, caret: bool, lines: bool) {
+        self.field_at(Drawn { id, area: r, lines, size: 14.0, pad: 13.0 }, f, hint, focus, caret);
+    }
+    pub fn field_at(&mut self, d: Drawn, f: &Field, hint: &str, focus: bool, caret: bool) {
+        let Drawn { id, area: r, lines, size, pad } = d;
         self.g.fill(r, 10.0, self.th.soft);
         if focus {
             self.g.frame(r.inset(0.75, 0.75), 10.0, self.th.accent, 1.5);
         }
         self.hit(r, Act::Focus(id));
-        self.fields.push((id, r, lines));
-        let inner = r.inset(13.0, if lines { 9.0 } else { 0.0 });
-        let t = if lines { self.plain(14.0).wrap().top() } else { self.plain(14.0) };
+        self.fields.push(d);
+        let inner = r.inset(pad, if lines { 9.0 } else { 0.0 });
+        let t = if lines { self.plain(size).wrap().top() } else { self.plain(size) };
         if f.text.is_empty() {
             self.text(hint, inner, Txt { wrap: false, color: self.th.faint, ..t });
         }
         let shift = f.shift;
         let Ok(l) = self.g.layout(&f.text, &Txt { wrap: true, top: true, ..t }, if lines { inner.w } else { 100_000.0 }, 100_000.0) else { return };
-        let y = if lines { inner.y - shift } else { inner.cy() - 9.5 };
+        let y = if lines { inner.y - shift } else { inner.cy() - size * 0.68 };
         let x = if lines { inner.x } else { inner.x - shift };
         self.g.clip(inner.inset(-2.0, 0.0));
         if focus {
@@ -228,6 +241,11 @@ impl<'a> Ui<'a> {
 }
 
 impl Ui<'_> {
+    /// Tombol tanpa latar dengan huruf biasa, misalnya "Bersihkan".
+    pub fn text_button(&mut self, r: Rect, label: &str, act: Act, on: bool) {
+        let share = self.face(r, 10.0, None, act, on);
+        self.text(label, r, self.faded(self.plain(13.0), share).center());
+    }
     /// Tombol teks tanpa latar, misalnya "Ganti kota".
     pub fn icon_text(&mut self, r: Rect, label: &str, act: Act) {
         let share = self.face(r, 10.0, None, act, true);

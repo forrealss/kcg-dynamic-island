@@ -15,7 +15,7 @@ use crate::{
     theme::{Color, WHITE, hex, rgb, rgba},
     win::{shell, window::{self as keys, Pane}},
 };
-pub use sections::{Rows, SECTIONS};
+pub use sections::{Rows, SECTIONS, filled};
 use std::rc::Rc;
 use window::Frame;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -71,6 +71,7 @@ pub enum List {
     Pages,
     Modules,
     Shortcuts,
+    Pins,
 }
 
 pub struct Item {
@@ -672,6 +673,7 @@ impl App {
                 List::Pages => shift(&mut s.pages, from, to),
                 List::Modules => shift(&mut s.control_modules, from, to),
                 List::Shortcuts => shift(&mut s.shortcuts, from, to),
+                List::Pins => shift(&mut s.start_pins, from, to),
             });
         }
     }

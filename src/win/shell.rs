@@ -55,6 +55,18 @@ impl Tray {
         let _ = unsafe { Shell_NotifyIconW(NIM_ADD, &self.0) };
     }
 
+    /// Notifikasi Windows, untuk saat notch tidak terlihat dan peringatan yang memang diminta tampil di sana.
+    pub fn tell(&self, title: &str, text: &str) {
+        let mut d = NOTIFYICONDATAW { uFlags: NIF_INFO, dwInfoFlags: NIIF_NONE, ..self.0 };
+        let put = |to: &mut [u16], text: &str| {
+            let last = to.len() - 1;
+            to[..last].iter_mut().zip(text.encode_utf16()).for_each(|(t, c)| *t = c);
+        };
+        put(&mut d.szInfoTitle, title);
+        put(&mut d.szInfo, if text.is_empty() { " " } else { text });
+        let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &d) };
+    }
+
     pub fn menu(&self) -> Option<Choice> {
         let items = [(Choice::Open, w!("Buka HanzDeck")), (Choice::Settings, w!("Pengaturan")), (Choice::Startup, w!("Mulai bersama Windows")), (Choice::Exit, w!("Keluar"))];
         unsafe {
@@ -152,6 +164,27 @@ pub fn pick_kinds(owner: HWND, title: &str, kinds: &[(&str, &str)]) -> Option<St
 }
 pub fn pick_folder(owner: HWND, title: &str) -> Option<String> {
     dialog(owner, &FileOpenDialog, title, &[], None, FOS_PICKFOLDERS)
+}
+/// Beberapa berkas atau folder sekaligus.
+pub fn pick_many(owner: HWND, title: &str, folders: bool) -> Vec<String> {
+    let pick = || -> Result<Vec<String>> {
+        unsafe {
+            let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            d.SetTitle(&HSTRING::from(title))?;
+            d.SetOptions(d.GetOptions()? | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM | if folders { FOS_PICKFOLDERS } else { FOS_FILEMUSTEXIST })?;
+            d.Show(Some(owner))?;
+            let all = d.GetResults()?;
+            (0..all.GetCount()?)
+                .map(|i| {
+                    let path = all.GetItemAt(i)?.GetDisplayName(SIGDN_FILESYSPATH)?;
+                    let text = path.to_string().unwrap_or_default();
+                    CoTaskMemFree(Some(path.0.cast()));
+                    Ok(text)
+                })
+                .collect()
+        }
+    };
+    pick().unwrap_or_default()
 }
 pub fn save_file(owner: HWND, title: &str, name: &str, kind: (&str, &str)) -> Option<String> {
     dialog(owner, &FileSaveDialog, title, &[kind], Some(name), FOS_OVERWRITEPROMPT)

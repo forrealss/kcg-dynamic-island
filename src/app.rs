@@ -15,8 +15,8 @@ use crate::{
     options::Options,
     settings::{AlertDuration, AlertSound, NotchBackdrop, NotchStyle, Place, PrayerSound, Settings, Store, WorshipMode},
     theme::{BLUE, Color, Theme},
-    ui::{Hit, Scrolled, Ui},
-    win::{audio, brightness, media as player, radio::{self, Change}, shell, sound::Sound, tone, wallpaper, shell::{Choice, Tray}, system::{Reader, Stats}, window::{self, Input, Monitor, Window}},
+    ui::{Drawn, Hit, Scrolled, Ui},
+    win::{audio, brightness, icons, media as player, radio::{self, Change}, shell, sound::Sound, tone, wallpaper, shell::{Choice, Tray}, system::{Reader, Stats}, window::{self, Input, Monitor, Window}},
 };
 #[cfg(test)]
 use crate::{core::media, settings::NotchTheme};
@@ -25,7 +25,7 @@ use std::path::Path;
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
-    sync::mpsc::{Receiver, Sender, channel},
+    sync::{Arc, mpsc::{Receiver, Sender, channel}},
     time::Instant,
 };
 use windows::{
@@ -38,6 +38,7 @@ use windows::{
 
 mod idle;
 mod shade;
+pub use shade::{Board, View};
 pub use idle::{Hud, Look};
 use idle::{Eyes, Glancer};
 
@@ -59,11 +60,39 @@ pub struct Alert {
     pub actions: Vec<(String, Call)>,
     /// Yang dijalankan saat kartunya diklik.
     pub click: Option<Call>,
+    /// Gambar yang menggantikan ikonnya.
+    pub image: Option<Badge>,
+    /// Dicatat di aktivitas hari ini.
+    pub logged: bool,
+    /// Penting: tampil empat kali lebih lama, dan ditandai terlewat bila tidak sempat dilihat.
+    pub persistent: bool,
+    /// Nadanya diulang selama pesannya belum ditanggapi.
+    pub repeat_sound: bool,
+    /// Tampil di halaman ini, bukan sebagai kartu; fiturnya yang menggambar `App::alert`.
+    pub page: Option<Page>,
+    /// Juga dikirim sebagai notifikasi Windows, yang tetap ada di pusat notifikasinya.
+    pub desktop: bool,
+    /// Nomor catatannya; diisi saat diumumkan.
+    pub key: u64,
 }
 
 impl Alert {
     pub fn new(icon: &'static str, title: impl Into<String>, text: impl Into<String>) -> Alert {
-        Alert { icon, title: title.into(), text: text.into(), warn: false, sound: None, actions: vec![], click: None }
+        Alert { icon, title: title.into(), text: text.into(), warn: false, sound: None, actions: vec![], click: None, image: None, logged: true, persistent: false, repeat_sound: false, page: None, desktop: false, key: 0 }
+    }
+}
+
+/// Gambar di kartu peringatan.
+#[derive(Clone)]
+pub enum Badge {
+    /// Ikon aplikasi asalnya, menurut alamatnya.
+    App(String),
+    /// Gambar yang memenuhi lencananya, misalnya tangkapan layar.
+    Shot(Arc<Picture>),
+}
+impl std::fmt::Debug for Badge {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(if matches!(self, Badge::App(_)) { "App" } else { "Shot" })
     }
 }
 
@@ -115,8 +144,10 @@ pub struct App {
     pub later: Vec<Call>,
     /// Semua halaman sedang ditampilkan sebagai ubin.
     pub show_all: bool,
+    /// Halaman yang dibuka atas permintaan, walau disembunyikan dari baris navigasi.
+    guest: Option<Page>,
     /// Kolom ketik yang terakhir digambar.
-    fields_at: Vec<(FieldId, Rect, bool)>,
+    fields_at: Vec<Drawn>,
     rights: Vec<Hit>,
     shade: Option<shade::Shade>,
     /// Lebar halaman yang sedang digambar; panel samping bisa lebih sempit dari notch.
@@ -140,6 +171,8 @@ pub struct App {
 
     mouse: Option<(f32, f32)>,
     pressed: Option<Act>,
+    /// Tempat tombol mouse mulai ditekan, selama belum menjadi seretan.
+    pressed_at: Option<(f32, f32)>,
     drag: Option<Drag>,
     hits: Vec<Hit>,
     scrolled: Vec<Scrolled>,
@@ -199,7 +232,13 @@ pub struct App {
     prayed: i64,
     pub alert: Option<Alert>,
     alert_until: f64,
+    /// Mouse sudah sempat berada di atas peringatan yang sedang tampil.
+    alert_seen: bool,
     alerts: VecDeque<Alert>,
+    /// Kapan nada peringatannya diulang lagi, dan sudah berapa kali.
+    again: (f64, u8),
+    /// Peringatan yang tercatat hari ini, terbaru lebih dulu.
+    pub today: Vec<parts::notices::Entry>,
     ticked: f64,
     quit: bool,
 }
@@ -214,7 +253,7 @@ impl App {
             a.screen = Some(brightness::start(a.link.clone()));
         }
         radio::watch(a.link.clone());
-        window::hear_caps(a.win.hwnd, a.set.hud_caps_lock);
+        a.hear_keys();
         a.ctl.pinned = a.set.keep_open;
         a.ctl.open = a.set.keep_open;
         a.win.show(true);
@@ -257,6 +296,7 @@ impl App {
             owed: vec![],
             later: vec![],
             show_all: false,
+            guest: None,
             fields_at: vec![],
             rights: vec![],
             shade: None,
@@ -276,6 +316,7 @@ impl App {
             idle_seen: String::new(),
             mouse: None,
             pressed: None,
+            pressed_at: None,
             drag: None,
             hits: vec![],
             scrolled: vec![],
@@ -330,7 +371,10 @@ impl App {
             prayed: unix_ms() / 1000,
             alert: None,
             alert_until: 0.0,
+            alert_seen: false,
             alerts: VecDeque::new(),
+            again: (f64::MAX, 0),
+            today: vec![],
             ticked: f64::MIN,
             quit: false,
             set,
@@ -414,6 +458,12 @@ impl App {
     /// Kota untuk cuaca; bawaannya sama dengan kota salat.
     pub fn weather_city(&self) -> Option<&Place> {
         self.set.weather_place.as_ref().or(self.set.place.as_ref())
+    }
+
+    /// Mendengar tombol dari semua aplikasi hanya selama ada setelan yang memerlukannya.
+    fn hear_keys(&self) {
+        let s = &self.set;
+        window::hear_keys(self.win.hwnd, s.hud_caps_lock, s.space_preview || s.start_windows_key);
     }
 
     // ---------------------------------------------------------------- lingkaran utama
@@ -500,6 +550,7 @@ impl App {
         if self.alert.is_some() {
             soon(self.alert_until);
         }
+        soon(self.again.0);
         if let Some((_, until)) = &self.hud {
             soon(*until);
         }
@@ -556,7 +607,23 @@ impl App {
         }
         if self.alert.is_some() && now >= self.alert_until {
             // Jangan menghilang selagi dibaca.
-            if self.mouse.is_some() { self.alert_until = now + 1500.0 } else { self.next_alert(now) }
+            if self.mouse.is_some() {
+                self.alert_until = now + 1500.0;
+            } else {
+                if let (false, Some(key)) = (self.alert_seen, self.alert.as_ref().map(|a| a.key)) {
+                    self.miss(key);
+                }
+                self.next_alert(now);
+            }
+        }
+        if now >= self.again.0 {
+            let times = self.again.1 + 1;
+            self.again = (if times >= 5 || self.hushed() { f64::MAX } else { now + 6000.0 }, times);
+            tone::play(self.set.alert_sound, self.set.alert_volume);
+        }
+        // Yang menunggu karena peringatan sebelumnya ditinggalkan pindah halaman.
+        if self.alert.is_none() && !self.alerts.is_empty() && !self.ctl.open && self.look != Look::Hidden && self.progress.at(now) <= 0.0 {
+            self.next_alert(now);
         }
         if self.undo.as_ref().is_some_and(|u| now >= u.2) {
             self.undo = None;
@@ -583,7 +650,7 @@ impl App {
             self.dirty |= self.focus.is_some() || self.page == Page::Timer || self.page == Page::Music && self.track.as_ref().is_some_and(|t| t.playing);
         }
         self.refresh_idle(now);
-        let height = match &self.alert {
+        let height = match self.card() {
             Some(a) => pages::alert_height(&self.g, a, self.set.alert_style),
             None => pages::height(self),
         };
@@ -609,14 +676,6 @@ impl App {
         self.power(now);
         self.each_part(|p, a| p.second(a, now));
         self.refresh_glass();
-        let local = clock::local();
-        for t in self.tasks.due(local, self.set.task_morning_hour) {
-            if self.set.task_alerts {
-                let when = t.schedule(local);
-                self.announce(Alert::new("\u{E9D5}", t.title, when), now);
-            }
-            self.store.save("tugas.json", &self.tasks);
-        }
         let (from, unix) = (self.prayed, unix_ms() / 1000);
         self.prayed = unix;
         // Lewat dari lima menit, misalnya karena laptop tidur, pengingatnya tidak lagi berguna.
@@ -671,7 +730,7 @@ impl App {
             Some(p) if self.set.worship == WorshipMode::Prayer => format!("{at}  ·  {}", p.name),
             _ => at,
         };
-        self.announce(Alert { sound: (quiet || file).then_some(AlertSound::None), ..Alert::new("\u{E823}", format!("Waktunya {}", time.name), text) }, now);
+        self.announce(Alert { sound: (quiet || file).then_some(AlertSound::None), persistent: file, ..Alert::new("\u{E823}", format!("Waktunya {}", time.name), text) }, now);
         if file && !self.set.quiet_mode {
             self.stop_adzan();
             let most = (self.set.prayer_sound == PrayerSound::Takbir).then_some(self.set.prayer_takbir_seconds as f64);
@@ -694,13 +753,14 @@ impl App {
         let timer = self.timers.timer.tick(unix);
         let phase = self.timers.pomodoro.tick(&plan, unix);
         if timer {
-            self.announce(Alert::new("\u{E916}", "Waktu habis", format!("Timer {} selesai", clock::left(self.timers.timer.length / 1000))), now);
+            let desktop = self.set.pomodoro_desktop;
+            self.announce(Alert { persistent: true, desktop, ..Alert::new("\u{E916}", "Waktu habis", format!("Timer {} selesai", clock::left(self.timers.timer.length / 1000))) }, now);
         }
         if let Some(p) = phase {
             let next = self.timers.pomodoro;
             let text = format!("{}: {}, {}", if plan.auto { "Sekarang" } else { "Berikutnya" }, next.phase.name().to_lowercase(), clock::left(next.clock.length / 1000));
             let sound = (!self.set.pomodoro_sound).then_some(AlertSound::None);
-            self.announce(Alert { sound, ..Alert::new("\u{E916}", format!("{} selesai", p.name()), text) }, now);
+            self.announce(Alert { sound, desktop: self.set.pomodoro_desktop, ..Alert::new("\u{E916}", format!("{} selesai", p.name()), text) }, now);
         }
         if timer || phase.is_some() {
             self.store.save("waktu.json", &self.timers);
@@ -716,40 +776,66 @@ impl App {
         self.undo = Some((text, Undo::Call(call), now + 6000.0));
         self.dirty = true;
     }
-    pub fn announce(&mut self, a: Alert, now: f64) {
+    pub fn announce(&mut self, mut a: Alert, now: f64) {
+        let (hushed, hidden) = (self.hushed(), self.look == Look::Hidden);
+        a.key = self.record(&a, hushed);
         // Dalam mode tenang, waktunya tetap berjalan tetapi tidak ada yang muncul atau berbunyi.
-        if self.hushed() {
+        if hushed {
             return;
         }
+        if let (true, Some(t)) = (hidden || a.desktop, &self.tray) {
+            t.tell(&a.title, &a.text);
+        }
+        // Selama layar penuh notch-nya tidak terlihat, jadi cukup Windows yang menampilkannya.
+        if hidden {
+            if a.repeat_sound {
+                self.again = (now + 6000.0, 0);
+            }
+            tone::play(a.sound.unwrap_or(self.set.alert_sound), self.set.alert_volume);
+            return self.miss(a.key);
+        }
         self.alerts.push_back(a);
-        // Selama layar penuh notch-nya tidak terlihat, jadi pengingatnya menunggu.
-        if self.alert.is_none() && self.look != Look::Hidden {
+        if self.alert.is_none() {
             self.next_alert(now);
         }
+    }
+    /// Peringatan yang tampil sebagai kartu. Yang punya halaman sendiri digambar oleh halamannya.
+    pub fn card(&self) -> Option<&Alert> {
+        self.alert.as_ref().filter(|a| a.page.is_none())
     }
     fn next_alert(&mut self, now: f64) {
         if self.alert.is_some() {
             self.stop_adzan();
         }
         self.alert = self.alerts.pop_front();
+        self.again = (f64::MAX, 0);
+        self.alert_seen = self.mouse.is_some();
         self.dirty = true;
-        if let Some(a) = &self.alert {
-            tone::play(a.sound.unwrap_or(self.set.alert_sound), self.set.alert_volume);
-            self.blur(false);
-            let long = match self.set.alert_duration {
-                AlertDuration::Short => 4000.0,
-                AlertDuration::Normal => 8000.0,
-                AlertDuration::Long => 15_000.0,
-            };
-            self.alert_until = now + long;
-            self.ctl.peek(now, 60_000.0);
-            self.ctl.hold(true, now);
-        } else {
+        let Some((sound, persistent, repeat, page)) = self.alert.as_ref().map(|a| (a.sound, a.persistent, a.repeat_sound, a.page)) else {
             self.ctl.hold(self.focus.is_some(), now);
             if !self.ctl.pinned && self.mouse.is_none() {
                 self.ctl.close();
             }
+            return;
+        };
+        tone::play(sound.unwrap_or(self.set.alert_sound), self.set.alert_volume);
+        self.blur(false);
+        let long = match self.set.alert_duration {
+            AlertDuration::Short => 4000.0,
+            AlertDuration::Normal => 8000.0,
+            AlertDuration::Long => 15_000.0,
+        };
+        self.alert_until = now + long * if persistent { 4.0 } else { 1.0 };
+        if repeat {
+            self.again = (now + 6000.0, 0);
         }
+        self.ctl.peek(now, 60_000.0);
+        if let Some(page) = page {
+            // Juga bila halamannya sedang tidak dipakai.
+            (self.guest, self.show_all) = (Some(page), false);
+            self.go(page);
+        }
+        self.ctl.hold(true, now);
     }
 
     fn opened(&mut self, now: f64) {
@@ -759,7 +845,7 @@ impl App {
         self.progress.go(now, if open { 1.0 } else { 0.0 }, time, if open { Ease::Springy } else { Ease::Smooth });
         self.dirty = true;
         if open {
-            if !self.shown_pages().contains(&self.page) {
+            if !self.shown_pages().contains(&self.page) && self.guest != Some(self.page) {
                 self.page = self.set.last_page;
             }
             self.entered(now);
@@ -769,7 +855,7 @@ impl App {
             self.drag = None;
             self.pressed = None;
             // Waktu halaman ditutup, daftar hasil dan menu tidak perlu menunggu pengguna.
-            (self.city, self.cities, self.power_menu, self.armed) = (false, None, false, None);
+            (self.city, self.cities, self.power_menu, self.armed, self.guest) = (false, None, false, None, None);
             // Dibuka lagi pada halaman pilihan pengguna, bukan yang sempat tampil sendiri.
             self.page = if self.set.remember_last_page { self.set.last_page } else { self.set.pages[0] };
         }
@@ -806,10 +892,18 @@ impl App {
             o.stale();
         }
     }
-    /// Membuka notch pada halaman ini.
+    /// Membuka notch pada halaman ini, juga bila halamannya disembunyikan dari baris navigasi.
     pub fn open_page(&mut self, page: Page, now: f64) {
+        if !self.has_page(page) {
+            return;
+        }
+        if self.alert.is_some() {
+            self.next_alert(now);
+        }
+        self.guest = Some(page);
         self.ctl.peek(now, 20_000.0);
         self.go(page);
+        self.on_page(page, |p, a| p.selected(a, now));
     }
     /// Membuka sebentar tanpa diminta, misalnya karena ada kabar.
     pub fn peek_page(&mut self, page: Page, length: f64, now: f64) {
@@ -818,8 +912,23 @@ impl App {
             self.page = page;
         }
     }
+    /// Mouse sedang berada di atas notch.
+    pub fn pointed(&self) -> bool {
+        self.mouse.is_some()
+    }
+    /// Mouse di atas notch selagi menyeret berkas, saat pesan mouse biasa tidak datang.
+    pub fn hover(&mut self, inside: bool, now: f64) {
+        if !inside {
+            return self.leave(now);
+        }
+        if self.mouse.is_none() {
+            self.mouse = Some(self.win.cursor());
+            self.win.track(true);
+        }
+        self.ctl.entered(now);
+    }
     pub fn is_open(&self, page: Page) -> bool {
-        self.ctl.open && self.page == page && self.alert.is_none() || self.shade_page() == Some(page) || self.elsewhere() && self.page == page
+        self.ctl.open && self.page == page && self.card().is_none() || self.shade_page() == Some(page) || self.elsewhere() && self.page == page
     }
     /// Selama benar, notch tidak menutup sendiri.
     pub fn hold(&mut self, on: bool, now: f64) {
@@ -991,8 +1100,13 @@ impl App {
                 _ => self.th,
             };
             let mut ui = Ui::new(g, th, mouse, self.pressed.clone(), &self.scrolls);
-            if let Some(a) = &self.alert {
-                pages::alert(&mut ui, a, self.set.alert_style, rect(0.0, 0.0, PANEL_WIDTH, tall));
+            if let Some(a) = self.card() {
+                let image = match &a.image {
+                    Some(Badge::App(target)) => icons::get(&self.link, "app", target, 56),
+                    Some(Badge::Shot(p)) => Some(p.clone()),
+                    None => None,
+                };
+                pages::alert(&mut ui, a, image.as_deref(), self.set.alert_style, rect(0.0, 0.0, PANEL_WIDTH, tall));
             } else {
                 pages::header(self, &mut ui);
                 g.alpha.set(shown * self.fade.at(now));
@@ -1104,6 +1218,7 @@ impl App {
                         return;
                     }
                     self.ctl.entered(now);
+                    self.alert_seen = true;
                 }
                 self.win.track(true);
                 self.mouse = Some((x, y));
@@ -1112,6 +1227,17 @@ impl App {
                     g.2 |= (window::cursor().0 - g.0).abs() >= 6;
                     self.dirty |= g.2;
                     return;
+                }
+                if let (Some(Act::Part(name, what, n)), Some((px, py))) = (self.pressed.clone(), self.pressed_at)
+                    && (x - px).abs().max((y - py).abs()) >= window::drag_distance()
+                {
+                    self.pressed_at = None;
+                    let mut taken = false;
+                    self.with_part(name, |p, a| taken = p.dragged(a, what, n, now));
+                    if taken {
+                        self.pressed = None;
+                        return;
+                    }
                 }
                 let m = self.at(x, y);
                 if let Some(d) = &mut self.drag {
@@ -1132,10 +1258,11 @@ impl App {
                 let m = self.at(x as f32, y as f32);
                 let hit = self.hit(m).filter(|_| self.live());
                 self.pressed = hit.as_ref().map(|h| h.act.clone());
+                self.pressed_at = Some((x as f32, y as f32));
                 self.dirty = true;
                 let Some(h) = hit else {
                     self.blur(true);
-                    if !self.elsewhere() && !self.set.notch_locked && self.alert.is_none() && (!self.ctl.open || m.1 <= HEADER) {
+                    if !self.elsewhere() && !self.set.notch_locked && self.card().is_none() && (!self.ctl.open || m.1 <= HEADER) {
                         self.grab = Some((window::cursor().0, self.offset(self.set.notch_offset as f32), false));
                     }
                     return;
@@ -1201,6 +1328,7 @@ impl App {
                     self.show_hud(Hud::text("\u{E84B}", if window::caps_on() { "Caps Lock aktif" } else { "Caps Lock mati" }), now);
                 }
             }
+            Input::Raw(key, down) => self.each_part(|p, a| p.raw_key(a, key, down, now)),
             Input::Look => {
                 if self.light != shell::light() {
                     self.restyle();
@@ -1261,9 +1389,9 @@ impl App {
             Some(Act::Volume) => self.set_volume(self.volume.unwrap_or(0.0) + by * 0.02),
             Some(Act::Brightness) => self.set_brightness(self.brightness.unwrap_or(0) as f32 / 100.0 + by * 0.02),
             Some(Act::Focus(id)) if self.lines(id) => {
-                let room = self.room(id);
+                let (room, size) = (self.room(id), self.box_of(id).size);
                 if let Some(f) = self.fields.get_mut(&id) {
-                    let most = self.g.measure(&f.text, note_text(), room.w).1 - room.h;
+                    let most = self.g.measure(&f.text, Txt { size, ..note_text() }, room.w).1 - room.h;
                     f.shift = (f.shift - by * 48.0).clamp(0.0, most.max(0.0));
                     self.dirty = true;
                 }
@@ -1316,22 +1444,22 @@ impl App {
 
     // ---------------------------------------------------------------- mengetik
 
-    fn box_of(&self, id: FieldId) -> (Rect, bool) {
-        self.fields_at.iter().find(|f| f.0 == id).map_or((rect(0.0, 0.0, 300.0, 40.0), false), |f| (f.1, f.2))
+    fn box_of(&self, id: FieldId) -> Drawn {
+        self.fields_at.iter().find(|f| f.id == id).copied().unwrap_or(Drawn { id, area: rect(0.0, 0.0, 300.0, 40.0), lines: false, size: 14.0, pad: 13.0 })
     }
     /// Kolomnya berbaris banyak.
     fn lines(&self, id: FieldId) -> bool {
-        self.box_of(id).1
+        self.box_of(id).lines
     }
     /// Daerah teks di dalam kolomnya.
     fn room(&self, id: FieldId) -> Rect {
-        let (r, lines) = self.box_of(id);
-        r.inset(13.0, if lines { 9.0 } else { 0.0 })
+        let d = self.box_of(id);
+        d.area.inset(d.pad, if d.lines { 9.0 } else { 0.0 })
     }
     fn layout(&self, id: FieldId) -> Option<windows::Win32::Graphics::DirectWrite::IDWriteTextLayout> {
-        let f = self.fields.get(&id)?;
+        let (f, d) = (self.fields.get(&id)?, self.box_of(id));
         let text = if secret(id) { f.masked().text } else { f.text.clone() };
-        self.g.layout(&text, &note_text(), if self.lines(id) { self.room(id).w } else { 100_000.0 }, 100_000.0).ok()
+        self.g.layout(&text, &Txt { size: d.size, ..note_text() }, if d.lines { self.room(id).w } else { 100_000.0 }, 100_000.0).ok()
     }
 
     pub fn focus_on(&mut self, id: FieldId) {
@@ -1384,13 +1512,6 @@ impl App {
         let Some(id) = self.focus else { return };
         let (ctrl, shift) = (window::held(VK_CONTROL), window::held(VK_SHIFT));
         let lines = self.lines(id);
-        if k == VK_ESCAPE {
-            self.blur(true);
-            if self.editing.take().is_some() {
-                self.fields.entry(FieldId::Task).or_default().set("");
-            }
-            return;
-        }
         if let FieldId::Part(name) = id {
             let (now, mut done) = (self.now(), false);
             self.with_part(name.split('.').next().unwrap_or(name), |p, a| done = p.key(a, id, k.0, now));
@@ -1398,6 +1519,15 @@ impl App {
                 self.dirty = true;
                 return;
             }
+        }
+        if k == VK_ESCAPE {
+            self.blur(true);
+            if self.editing.take().is_some() {
+                self.fields.entry(FieldId::Task).or_default().set("");
+            } else if matches!(id, FieldId::Part(_)) {
+                self.close_notch();
+            }
+            return;
         }
         if k == VK_RETURN && !lines {
             match id {
@@ -1494,6 +1624,13 @@ impl App {
         let hidden = f.masked();
         ui.field(r, id, if secret(id) { &hidden } else { f }, hint, self.focus == Some(id), self.caret_on(), lines);
     }
+    /// Kolom satu baris dengan ukuran huruf dan jarak tepi sendiri.
+    pub fn paint_field_sized(&self, ui: &mut Ui, r: Rect, id: FieldId, hint: &str, size: f32, pad: f32) {
+        let plain = Field::default();
+        let f = self.fields.get(&id).unwrap_or(&plain);
+        let hidden = f.masked();
+        ui.field_at(Drawn { id, area: r, lines: false, size, pad }, if secret(id) { &hidden } else { f }, hint, self.focus == Some(id), self.caret_on());
+    }
     pub fn caret_on(&self) -> bool {
         ((self.now() - self.typed) / 530.0) as i64 % 2 == 0
     }
@@ -1520,10 +1657,6 @@ impl App {
         // Ikon halaman yang dipilih selalu terlihat di barisnya.
         let at = self.shown_pages().iter().position(|p| *p == to).unwrap_or(0) as f32;
         self.scrolls.insert(ScrollId::Nav, (at * 34.0 - 240.0).max(0.0));
-        if self.set.last_page != to {
-            self.set.last_page = to;
-            self.save();
-        }
         self.entered(now);
         self.dirty = true;
     }
@@ -1541,10 +1674,10 @@ impl App {
             self.ctl.by_click = self.by_click();
         }
         self.mon = window::monitor(&self.set.notch_monitor);
-        window::hear_caps(self.win.hwnd, self.set.hud_caps_lock);
+        self.hear_keys();
         let plan = self.plan();
         self.timers.pomodoro.prepare(&plan);
-        if !self.shown_pages().contains(&self.page) {
+        if !self.shown_pages().contains(&self.page) && self.guest != Some(self.page) {
             self.page = self.set.pages[0];
         }
         self.surface = None;
@@ -1592,7 +1725,21 @@ impl App {
         let (now, unix, local) = (self.now(), unix_ms(), clock::local());
         self.dirty = true;
         match a {
-            Act::Nav(p) => self.go(p),
+            Act::Nav(p) => {
+                // Meninggalkan halaman yang sedang berbunyi berarti pesannya sudah dilihat; notch tetap terbuka.
+                if self.alert.as_ref().is_some_and(|a| a.page.is_some_and(|r| r != p)) {
+                    (self.alert, self.again) = (None, (f64::MAX, 0));
+                    self.ctl.hold(false, now);
+                }
+                self.guest = Some(p);
+                self.go(p);
+                // Hanya halaman yang dipilih sendiri yang diingat, bukan yang terbuka lewat pintasan.
+                if self.set.last_page != p && self.set.pages.contains(&p) {
+                    self.set.last_page = p;
+                    self.save();
+                }
+                self.on_page(p, |p, a| p.selected(a, now));
+            }
             Act::Settings => self.open_options(None),
             Act::Launch(target) => {
                 shell::open(&target);
@@ -1700,8 +1847,8 @@ impl App {
             Act::EditTask(id) => {
                 let Some(t) = self.tasks.items.iter().find(|t| t.id == id && t.done.is_none()) else { return };
                 self.editing = Some(id);
-                let title = t.title.clone();
-                self.fields.entry(FieldId::Task).or_default().set(&title);
+                let text = t.editable();
+                self.fields.entry(FieldId::Task).or_default().set(&text);
                 self.focus_on(FieldId::Task);
             }
             Act::RemoveTask(id) => {
@@ -1802,12 +1949,11 @@ impl App {
         if f.text.trim().is_empty() {
             return;
         }
-        let q = quick::read(&f.text, local);
+        let q = quick::task(&f.text, local);
         f.set("");
-        match self.editing.take().and_then(|id| self.tasks.remove(id)) {
-            // Kalau kalimat barunya tanpa jadwal, jadwal lamanya dipertahankan.
-            Some(old) if q.when.is_none() => self.tasks.restore(Task { title: q.title, ..old }),
-            _ => self.tasks.add(q, local),
+        match self.editing.take() {
+            Some(id) => self.tasks.update(id, q, local),
+            None => drop(self.tasks.add(q, local)),
         }
         self.store.save("tugas.json", &self.tasks);
         self.dirty = true;
@@ -2051,6 +2197,18 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     a.show_all = true;
     shot(&mut a, "semua-halaman");
     a.show_all = false;
+    parts::photos(&mut a, &shot);
+    for (style, size, text, name) in [(crate::settings::StartStyle::Classic, crate::settings::StartSize::Medium, "", "klasik"), (crate::settings::StartStyle::Classic, crate::settings::StartSize::Large, "kal", "cari"), (crate::settings::StartStyle::Drawer, crate::settings::StartSize::Medium, "", "laci")] {
+        (a.set.start_style, a.set.start_size) = (style, size);
+        let mut made = None;
+        a.with::<parts::start::Start>(|s, a| {
+            s.sample(a);
+            made = s.photo(a, text);
+        });
+        if let Some(s) = made {
+            let _ = std::fs::write(to.join(format!("mulai-{name}.bmp")), bmp(&s));
+        }
+    }
     a.sample();
     a.page = Page::Music;
     shot(&mut a, "lagu-musik");
@@ -2232,7 +2390,7 @@ fn sample_place() -> Place {
 
 #[cfg(test)]
 impl App {
-    fn sample(&mut self) {
+    pub fn sample(&mut self) {
         let (unix, local) = (unix_ms(), clock::local());
         let pixels = (0..120 * 120u32).flat_map(|i| [(i % 120 + 90) as u8, 60, (i / 120 + 120) as u8, 255]).collect::<Vec<u8>>();
         let tone = media::tone(&pixels);
@@ -2242,7 +2400,7 @@ impl App {
         (self.volume, self.brightness, self.wifi, self.bluetooth, self.network) = (Some(0.62), Some(70), Some(true), Some(false), "Rumah".into());
         if self.tasks.items.is_empty() {
             for t in ["Rapat tim besok jam 10", "Bayar listrik hari ini", "Buang sampah setiap senin dan kamis jam 6", "Beli lampu meja"] {
-                self.tasks.add(quick::read(t, local), local);
+                self.tasks.add(quick::task(t, local), local);
             }
             self.tasks.set_done(4, true, local);
             for t in ["Ide kado\nbuku, lampu meja", "Daftar belanja\nsusu\ntelur\nkopi\nroti tawar"] {
@@ -2265,6 +2423,7 @@ impl App {
             }
             self.weather = r;
         }
+        parts::samples(self);
     }
 }
 

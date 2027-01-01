@@ -153,23 +153,26 @@ pub fn read(path: &str, size: u32, icon_only: bool) -> Option<Picture> {
     }
 }
 
+pub fn size_of_bitmap(bitmap: HBITMAP) -> Option<(u32, u32)> {
+    let mut info = BITMAP::default();
+    let ok = unsafe { GetObjectW(bitmap.into(), size_of::<BITMAP>() as i32, Some((&raw mut info).cast())) } != 0;
+    (ok && info.bmWidth > 0 && info.bmHeight > 0).then_some((info.bmWidth as u32, info.bmHeight as u32))
+}
 /// Lebar, tinggi, dan piksel BGRA sebuah bitmap Windows.
 pub fn pixels_of(bitmap: HBITMAP) -> Result<(u32, u32, Vec<u8>)> {
-    unsafe {
-        let mut info = BITMAP::default();
-        if GetObjectW(bitmap.into(), size_of::<BITMAP>() as i32, Some((&raw mut info).cast())) == 0 || info.bmWidth <= 0 || info.bmHeight <= 0 {
-            return Err(windows::core::Error::empty());
-        }
-        let mut header = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: info.bmWidth, biHeight: -info.bmHeight, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
-            ..Default::default()
-        };
-        let mut px = vec![0u8; info.bmWidth as usize * info.bmHeight as usize * 4];
+    let (w, h) = size_of_bitmap(bitmap).ok_or_else(windows::core::Error::empty)?;
+    let mut header = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w as i32, biHeight: -(h as i32), biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
+        ..Default::default()
+    };
+    let mut px = vec![0u8; w as usize * h as usize * 4];
+    let lines = unsafe {
         let dc = GetDC(None);
-        let lines = GetDIBits(dc, bitmap, 0, info.bmHeight as u32, Some(px.as_mut_ptr().cast()), &mut header, DIB_RGB_COLORS);
+        let n = GetDIBits(dc, bitmap, 0, h, Some(px.as_mut_ptr().cast()), &mut header, DIB_RGB_COLORS);
         ReleaseDC(None, dc);
-        if lines == 0 { Err(windows::core::Error::empty()) } else { Ok((info.bmWidth as u32, info.bmHeight as u32, px)) }
-    }
+        n
+    };
+    if lines == 0 { Err(windows::core::Error::empty()) } else { Ok((w, h, px)) }
 }
 
 /// Nama jenis berkas seperti di Explorer, dalam bahasa Windows.
@@ -200,7 +203,10 @@ pub fn sample(path: &str, size: u32) {
             [(b as f32 * k).min(255.0 * a) as u8, (g as f32 * k).min(255.0 * a) as u8, (r as f32 * k).min(255.0 * a) as u8, (255.0 * a) as u8]
         })
         .collect();
-    kept(|k| keep(k, (path.to_owned(), size, false), Some(Arc::new(picture(size, size, px)))));
+    let made = Arc::new(picture(size, size, px));
+    for plain in [false, true] {
+        kept(|k| keep(k, (path.to_owned(), size, plain), Some(made.clone())));
+    }
 }
 
 #[cfg(test)]
