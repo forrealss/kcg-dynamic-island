@@ -10,6 +10,8 @@ from gi.repository import Gio, GLib
 
 BUS = Gio.bus_get_sync(Gio.BusType.SESSION)
 REMOTE = "org.gnome.Mutter.RemoteDesktop"
+# Ukuran layar tiruannya di gnome.sh.
+SIZE = (1440, 900)
 KEYS = {"Return": 0xFF0D, "Escape": 0xFF1B, "Control_L": 0xFFE3, "Alt_L": 0xFFE9}
 
 
@@ -48,10 +50,11 @@ for step in sys.argv[2:]:
         print("foto", rest, done[0])
     elif what == "ke":
         x, y = (float(v) for v in rest.split(","))
-        tell("NotifyPointerMotionRelative", "(dd)", -5000.0, -5000.0)
-        tell("NotifyPointerMotionRelative", "(dd)", x - 4, y)
+        # Dihitung dari pojok kanan bawah, karena pojok kiri atas membuka ikhtisar GNOME.
+        tell("NotifyPointerMotionRelative", "(dd)", 5000.0, 5000.0)
+        tell("NotifyPointerMotionRelative", "(dd)", x - SIZE[0] + 5, y - SIZE[1] + 1)
         time.sleep(0.05)
-        tell("NotifyPointerMotionRelative", "(dd)", 4.0, 0.0)
+        tell("NotifyPointerMotionRelative", "(dd)", -4.0, 0.0)
     elif what == "klik":
         for down in (True, False):
             tell("NotifyPointerButton", "(ib)", 0x110, down)

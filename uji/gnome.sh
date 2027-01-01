@@ -30,7 +30,12 @@ cek "programnya jalan di GNOME" hidup
 tutup
 mulai; sleep 5
 # Bar GNOME setinggi 32 di atas; notch-nya menempel di bawahnya.
-layar foto:02-tertutup ke:720,44 tunggu:1.6 foto:03-terbuka ke:500,58 klik tunggu:0.8 foto:04-halaman ke:560,58 klik tunggu:0.8 ketik:12x12 tunggu:1.2 foto:05-cari ke:720,700 tunggu:1.5 foto:06-tertutup
+# Tinggi jendela notch-nya menurut XWayland; yang terbuka jauh lebih tinggi.
+tinggi() { xwininfo -root -tree | sed -n 's/.*"HanzDeck": .* \([0-9]*\)x\([0-9]*\)+.*/\2/p' | sort -n | tail -1; }
+layar foto:02-tertutup ke:720,44 tunggu:1.6 foto:03-terbuka
+cek "terbuka saat ditunjuk" '[ "$(tinggi)" -gt 150 ]'
+layar ke:500,54 klik tunggu:0.8 foto:04-halaman ke:560,54 klik tunggu:0.8 ketik:12x12 tunggu:1.2 foto:05-cari ke:720,700 tunggu:1.5 foto:06-tertutup
+cek "tertutup saat ditinggalkan" '[ "$(tinggi)" -lt 150 ]'
 cek "masih jalan" hidup
 xprop -root _NET_WORKAREA _NET_SUPPORTING_WM_CHECK 2> /dev/null
 cat "$data/galat.txt" 2> /dev/null | head -20

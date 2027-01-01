@@ -48,7 +48,7 @@ jobs:
           cd rilis
           V="${TAG#hanzdeck-rust-beta-v}"
           cat > ../catatan.md <<CATATAN
-          Versi **beta** untuk Linux dan macOS. Versi Windows ada di rilis \`hanzdeck-rust-v...\`.
+          Versi **beta** untuk Linux dan macOS. Sudah dijalankan dan diuji di mesin milik GitHub, tetapi belum pernah dicoba di komputer sungguhan. Versi Windows ada di rilis \`hanzdeck-rust-v...\`.
 
           | Komputer | Unduh |
           |---|---|

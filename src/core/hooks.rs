@@ -180,6 +180,9 @@ fn text(root: Object) -> String {
     out
 }
 
+/// Tempat membuang jawabannya.
+const NOWHERE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
 /// `curl` program bawaan Windows, `header` berkas berisi tokennya.
 pub fn install(json: Option<&str>, curl: &str, header: &str) -> Result<String, String> {
     #[derive(Serialize)]
@@ -196,7 +199,7 @@ pub fn install(json: Option<&str>, curl: &str, header: &str) -> Result<String, S
         hooks: [Handler<'a>; 1],
     }
     let (from, to) = (format!("@{header}"), url());
-    let args = ["-q", "-s", "-m", "1", "--noproxy", "*", "-o", "NUL", "-H", &from, "-H", "Content-Type: application/json", "-H", "Expect:", "--data-binary", "@-", &to];
+    let args = ["-q", "-s", "-m", "1", "--noproxy", "*", "-o", NOWHERE, "-H", &from, "-H", "Content-Type: application/json", "-H", "Expect:", "--data-binary", "@-", &to];
     let group = Group { hooks: [Handler { r#type: "command", command: curl, args, r#async: true, timeout: 2 }] };
     // Menjorok tiga tingkat, sesuai letaknya di dalam berkas.
     let group = serde_json::to_string_pretty(&group).unwrap_or_default().replace('\n', "\n      ");

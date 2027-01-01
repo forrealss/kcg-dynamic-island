@@ -1,5 +1,6 @@
 //! Mengambil halaman lewat program curl bawaan sistemnya, jadi tidak perlu pustaka TLS sendiri.
-//! Alamat, kepala, dan isinya dikirim lewat masukan curl, bukan argumennya, jadi kunci API tidak terlihat di daftar proses.
+//! Alamat dan kepalanya dikirim lewat pipa di tempat keluaran galatnya, dan isinya lewat masukannya. Jadi kunci API tidak terlihat
+//! di daftar proses, dan isi yang panjang tidak terpotong: curl lama membatasi tiap baris setelannya 100 KB.
 pub use crate::shared::http::*;
 use std::{
     cell::RefCell,
@@ -156,7 +157,7 @@ fn begin(to: &Server, agent: &str, connect: u32, method: &str, path: &str, heade
         if !headers.to_lowercase().contains("content-type:") {
             add("header", b"Content-Type:");
         }
-        add("data-binary", send);
+        add("data-binary", b"@-");
     }
     if !to.secure {
         add("noproxy", b"*");
@@ -166,17 +167,20 @@ fn begin(to: &Server, agent: &str, connect: u32, method: &str, path: &str, heade
     if guard.0 {
         return Err(Error::Halted);
     }
-    let spawn = Command::new(super::program::curl()).args(["-q", "--config", "-"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    let (setting, mut tell) = std::io::pipe().map_err(|_| Error::Curl(127))?;
+    let spawn = Command::new(super::program::curl()).args(["-q", "--config", "/dev/fd/2"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(setting).spawn();
     let mut child = spawn.map_err(|_| Error::Curl(127))?;
-    let (Some(mut input), Some(mut output)) = (child.stdin.take(), child.stdout.take()) else { return Err(Error::Curl(127)) };
+    let (Some(mut input), Some(mut output), body) = (child.stdin.take(), child.stdout.take(), send.to_vec()) else { return Err(Error::Curl(127)) };
     guard.1 = Some(child);
     drop(guard);
     let (forward, from) = channel();
     std::thread::spawn(move || {
         // Isinya bisa lebih besar dari ruang pipanya, jadi ditulis di sini supaya pemanggilnya tidak tertahan.
-        let _ = input.write_all(&set);
+        let _ = tell.write_all(&set);
         set.fill(0);
-        drop(input);
+        drop(tell);
+        let _ = input.write_all(&body);
+        drop((input, body));
         let mut part = vec![0u8; 16 << 10];
         while let Ok(n) = output.read(&mut part) {
             if n == 0 || forward.send(part[..n].to_vec()).is_err() {
