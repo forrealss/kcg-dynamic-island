@@ -31,5 +31,6 @@ pub mod timers;
 pub mod wallpaper;
 pub mod water;
 pub mod weather;
+pub mod widgets;
 pub mod zip;
 pub mod zones;

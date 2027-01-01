@@ -99,6 +99,31 @@ impl Layer {
             let _ = SetFocus(Some(self.hwnd));
         }
     }
+    /// Jendela `Level::Bottom` biasanya dikunci tepat di atas desktop. Dengan `up` ia dinaikkan ke lapisan paling bawah dari
+    /// yang selalu di atas, dan tidak ditarik turun lagi sampai dikembalikan.
+    pub fn lift(&self, up: bool) {
+        unsafe {
+            SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, isize::from(!up));
+            if up {
+                let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                super::window::lowest_topmost(self.hwnd);
+            } else {
+                let _ = SetWindowPos(self.hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+        }
+    }
+    /// Jendela yang dibuat tanpa fokus boleh mengambil fokus, misalnya selama teksnya disunting, lalu dibawa ke depan.
+    pub fn accept_focus(&self, on: bool) {
+        unsafe {
+            let (style, flag) = (GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE), WS_EX_NOACTIVATE.0 as isize);
+            SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, if on { style & !flag } else { style | flag });
+            if on && !cfg!(test) {
+                SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
+                let _ = SetWindowPos(self.hwnd, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+                self.focus();
+            }
+        }
+    }
     /// Klik diteruskan ke jendela di bawahnya.
     pub fn click_through(&self, on: bool) {
         unsafe {

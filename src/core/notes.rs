@@ -54,8 +54,8 @@ impl Notes {
         self.items.insert(at, note);
     }
     /// Catatan baru yang ditinggalkan tanpa isi tidak perlu disimpan.
-    pub fn tidy(&mut self) {
-        self.items.retain(|n| !n.blank());
+    pub fn tidy(&mut self, pinned: impl Fn(u64) -> bool) {
+        self.items.retain(|n| !n.blank() || pinned(n.id));
     }
 }
 
@@ -77,7 +77,7 @@ mod tests {
         b.restore(gone);
         assert_eq!(b.items[1].id, a);
         b.add(10);
-        b.tidy();
+        b.tidy(|_| false);
         assert_eq!(b.items.len(), 2);
     }
 }

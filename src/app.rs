@@ -1099,7 +1099,8 @@ impl App {
         self.on_page(self.page, |p, a| p.closed(a, now));
         if self.page == Page::Notes {
             self.save_note();
-            self.notes.tidy();
+            let pinned: Vec<u64> = self.notes.items.iter().map(|n| n.id).filter(|id| self.note_on_desk(*id)).collect();
+            self.notes.tidy(|id| pinned.contains(&id));
         }
         if self.page == Page::Tasks {
             quick::forget();
@@ -2116,6 +2117,27 @@ impl App {
             self.store.save("catatan.json", &self.notes);
             self.dirty = true;
         }
+    }
+
+    /// Menyimpan tulisan dari luar halaman Catatan, misalnya dari widget. Catatan yang belum ada dibuat bila ada isinya;
+    /// hasilnya nomor catatannya.
+    pub fn keep_note(&mut self, id: u64, text: &str) -> u64 {
+        let now = clock::local();
+        let id = if self.notes.find(id).is_some() {
+            id
+        } else if text.trim().is_empty() {
+            return id;
+        } else {
+            self.notes.add(now)
+        };
+        if self.notes.update(id, text, now) {
+            self.store.save("catatan.json", &self.notes);
+            if self.note == id {
+                self.load_note();
+            }
+            self.dirty = true;
+        }
+        id
     }
 
     // ---------------------------------------------------------------- kabar dari latar

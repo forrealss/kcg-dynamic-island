@@ -67,6 +67,10 @@ impl Board {
     pub fn over(&self) -> bool {
         self.mouse.is_some()
     }
+    /// Ada tombol atau bagian lain yang bisa ditekan.
+    pub fn has_hits(&self) -> bool {
+        !self.hits.is_empty()
+    }
     pub fn focused(&self) -> bool {
         self.focus.is_some()
     }

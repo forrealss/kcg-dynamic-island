@@ -158,8 +158,9 @@ impl Part for ColorCamera {
             "ucapkan" => self.say(self.name_now()),
             "mati" => self.stop(a, now),
             "salin" => {
-                shell::copy(a.hwnd(), &self.hex());
-                self.copied = now;
+                if a.copy(&self.hex()) {
+                    self.copied = now;
+                }
             }
             _ => {}
         }

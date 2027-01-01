@@ -120,6 +120,10 @@ impl Calendar {
     }
 
     /// Acara pada hari ini (hari sejak 1970), menurut waktunya.
+    /// Berubah setiap kali acaranya dibaca ulang.
+    pub fn stamp(&self) -> (u32, usize, (i64, i64)) {
+        (self.version, self.items.len(), self.range)
+    }
     pub fn on(&self, day: i64) -> impl Iterator<Item = &Event> {
         let from = self.items.partition_point(|e| e.start < day * DAY - self.longest);
         self.items[from..].iter().take_while(move |e| e.start < (day + 1) * DAY).filter(move |e| e.on(day))

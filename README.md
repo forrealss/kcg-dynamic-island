@@ -6,15 +6,11 @@ Notch kecil di tengah atas layar **Windows 10/11**: jam, baterai, dan lagu yang 
   <img src="docs/gambar/demo.gif" width="720" alt="Notch tertutup menampilkan jam, lirik, dan baterai, lalu terbuka dan berpindah ke Beranda, Pusat Kontrol, Musik, Tugas, Salat, dan Cuaca">
 </p>
 
-> Branch `hanzdeck-rust` berisi aplikasi yang terpisah dari kcgdesk. Kode kcgdesk ada di branch [`main`](../../tree/main).
+> Branch `hanzdeck-rust` berisi HanzDeck versi Rust. Kode versi C# ada di branch [`master`](../../tree/master).
 
 ## Download
 
-Rilis terbaru: **0.1.0**. Isi halaman ini mengikuti kode 0.2.0 di branch ini, yang belum dirilis; untuk mencobanya, lihat [Membangun sendiri](#membangun-sendiri).
-
-| Untuk | File |
-|---|---|
-| Windows 10/11, 64-bit | [`HanzDeck-Rust-0.1.0-windows-x64.exe`](../../releases/download/hanzdeck-rust-v0.1.0/HanzDeck-Rust-0.1.0-windows-x64.exe) |
+Versi Rust belum dirilis di repo ini. Untuk mencobanya, lihat [Membangun sendiri](#membangun-sendiri).
 
 Versi Linux dan macOS belum ada.
 
@@ -56,15 +52,43 @@ Susunan, nama, dan perilakunya mengikuti HanzDeck versi C#: tema dan warna, gaya
 
 Semua gambar memakai data contoh.
 
+### Halaman lain
+
+| Halaman | Isinya |
+|---|---|
+| **Hari ini** | acara dan tugas hari ini, notifikasi terbaru, dan dua widget pilihan |
+| **Cari** | aplikasi, berkas, hitungan, kurs mata uang, dan setelan dari satu kolom |
+| **Rak** | berkas yang ditaruh sementara, serta riwayat teks dan gambar yang disalin |
+| **Notifikasi** | notifikasi Windows dan peringatan HanzDeck hari ini |
+| **Kalender** | tampilan bulan dan pekan, hari libur, serta langganan dan impor `.ics` |
+| **Pengingat** | pengingat berulang dari kalimat biasa, dengan gambar dan tombol tunda |
+| **Air minum** | target harian, grafik sepekan, dan pengingat minum |
+| **Keuangan** | catatan pemasukan dan pengeluaran per bulan, dengan ekspor CSV |
+| **Tanya AI** dan **Terjemahan** | memakai kunci API milikmu sendiri |
+| **Ngoding** | status Claude Code, termasuk saat ia menunggu izin |
+| **Prompter** | naskah berjalan di dekat kamera |
+| **Kamera warna** | nama warna yang sedang disorot kamera |
+
+Ada juga tangkapan layar (daerah, layar penuh, atau menyalin teksnya) dan pratinjau berkas dengan tombol spasi.
+
 ### Yang belum ada
 
-Dibanding HanzDeck 1.6.0, versi ini belum punya Dock, bar atas, Menu Mulai, Stage Manager, widget, wallpaper, pencarian, Tanya AI, status AI coding, kalender, air minum, rak dan riwayat salinan, pengingat berulang, notifikasi Windows, keuangan, prompter, kamera warna, lirik melayang, pintasan keyboard, cadangan data, bahasa selain Indonesia, dan pembaruan otomatis. Setelan untuk fitur itu belum ditampilkan di Pengaturan.
+Dibanding HanzDeck 1.6.0, versi ini belum punya Dock, bar atas, Menu Mulai, Stage Manager, widget, wallpaper, layar siaga, lirik melayang, pintasan keyboard, cadangan data, bahasa selain Indonesia, dan pembaruan otomatis. Setelan untuk fitur itu belum ditampilkan di Pengaturan.
 
 ## Data dan privasi
 
 - Tugas, catatan, dan pengaturan disimpan di `%LOCALAPPDATA%\HanzDeck Rust`, terpisah dari versi C#. Folder lain bisa dipilih dengan `hanzdeck.exe --data <folder>`.
 - Jadwal salat dihitung di komputer, tanpa internet.
-- Yang dikirim ke internet hanya nama kota yang dicari dan koordinatnya (Open-Meteo), serta judul, artis, album, dan durasi lagu untuk mencari lirik (LRCLIB). Pencarian lirik bisa dimatikan di Pengaturan.
+- Kunci API dan alamat langganan kalender disimpan di Credential Manager Windows, tidak di berkas pengaturan.
+- Yang dikirim ke internet:
+
+| Fitur | Yang dikirim |
+|---|---|
+| Cuaca | nama kota yang dicari dan koordinatnya, ke Open-Meteo |
+| Lirik | judul, artis, album, dan durasi lagu, ke LRCLIB; bisa dimatikan |
+| Konversi mata uang | permintaan kurs harian ke exchangerate-api.com; angkanya tidak ikut dikirim |
+| Kalender | permintaan ke alamat langganan yang kamu tambahkan, tiap 30 menit |
+| Tanya AI dan Terjemahan | pertanyaan atau teksnya, ke penyedia AI yang kamu pilih dengan kuncimu sendiri |
 
 ## Membangun sendiri
 
@@ -106,8 +130,8 @@ Jadwal salatnya diuji terhadap 20 jadwal resmi Kemenag: selisihnya paling banyak
 Naikkan `version` di `Cargo.toml` dan tautan di bagian [Download](#download), lalu push tag-nya. GitHub Actions menjalankan tes, membangun, dan menerbitkannya.
 
 ```powershell
-git tag hanzdeck-rust-v0.1.1
-git push origin hanzdeck-rust-v0.1.1
+git tag hanzdeck-rust-v0.2.0
+git push origin hanzdeck-rust-v0.2.0
 ```
 
 ## Asal-usul

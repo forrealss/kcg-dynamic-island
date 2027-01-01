@@ -1,5 +1,5 @@
 //! Pengaturan. Nama dan nilainya sama dengan HanzDeck versi C#, jadi berkasnya bisa saling dipakai.
-use crate::Page;
+use crate::{Page, core::widgets};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -859,8 +859,18 @@ impl Settings {
         for (text, most) in [(&mut self.prompter_title, 60), (&mut self.prompter_hint, 160), (&mut self.chat_instructions, 2000)] {
             *text = text.trim().chars().take(most).collect();
         }
-        self.widgets.retain(|w| !w.id.is_empty() && w.x.is_finite() && w.y.is_finite());
-        self.widgets.truncate(24);
+        let mut known = vec![];
+        self.widgets.retain(|w| !w.id.is_empty() && w.x.is_finite() && w.y.is_finite() && !known.contains(&w.id) && { known.push(w.id.clone()); true });
+        self.widgets.truncate(widgets::MOST);
+        for w in &mut self.widgets {
+            let sizes = crate::parts::widget_art::sizes(w.kind);
+            if !sizes.contains(&w.size) {
+                w.size = sizes[0];
+            }
+            if !widgets::COLORS.contains(&w.color.as_str()) {
+                w.color.clear();
+            }
+        }
         self.dock_items = DockItem::clean(std::mem::take(&mut self.dock_items));
         self.start_pins = DockItem::clean(std::mem::take(&mut self.start_pins)).into_iter().filter(|i| i.kind == DockKind::App).collect();
         let saved = std::mem::take(&mut self.hotkeys);

@@ -247,15 +247,15 @@ impl Chat {
         busy
     }
 
-    fn copy(&mut self, a: &App, text: &str, which: i64, now: f64) {
-        shell::copy(a.hwnd(), text);
-        self.copied = Some((which, now + 1600.0));
+    fn copy(&mut self, a: &mut App, text: &str, which: i64, now: f64) {
+        if a.copy(text) {
+            self.copied = Some((which, now + 1600.0));
+        }
     }
 }
 
 impl App {
     /// Membuka halamannya lalu langsung bertanya, misalnya dari hasil pencarian.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn ask(&mut self, question: &str) {
         let now = self.now();
         self.open_page(Page::Chat, now);
@@ -276,7 +276,7 @@ fn announcement(e: &Entry, p: &Provider) -> Alert {
         let first = markdown::parse(&e.answer).into_iter().next().map_or(String::new(), |b| markdown::inline(&b.text).into_iter().map(|s| s.text).collect());
         (f("{0} sudah menjawab", &[&p.name]), first.replace('\n', " "))
     };
-    Alert { warn: failed, click: Some(("app", "halaman", Page::Chat as i64)), ..Alert::new("\u{E8F2}", title, text) }
+    Alert { warn: failed, logged: false, click: Some(("app", "halaman", Page::Chat as i64)), ..Alert::new("\u{E8F2}", title, text) }
 }
 
 impl Part for Chat {

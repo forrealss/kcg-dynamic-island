@@ -9,6 +9,7 @@ pub mod capture;
 pub mod chat;
 pub mod coding;
 pub mod color;
+pub mod desk;
 pub mod dock_icons;
 pub mod flyout;
 pub mod glass;
@@ -178,6 +179,7 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(bar::Bar::default())),
         Some(Box::new(lyric::Lyric::default())),
         Some(Box::new(wallpaper::Wallpaper::new(store.0.clone()))),
+        Some(Box::new(desk::Desk::default())),
         Some(Box::new(standby::Standby::default())),
         Some(Box::new(pictures::Pictures::default())),
         Some(Box::new(stage::Stage::default())),

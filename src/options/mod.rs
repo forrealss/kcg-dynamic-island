@@ -66,8 +66,8 @@ pub enum Editor {
     Secret { id: FieldId, long: usize, enabled: bool, buttons: Vec<(&'static str, Action)> },
     /// Kolom selebar barisnya dengan tombol di ujungnya. Yang diketik disimpan di `App::fields`; Enter sama dengan tombolnya.
     Ask { id: FieldId, now: String, enabled: bool, button: (&'static str, Call) },
-    /// Digambar sendiri oleh fiturnya lewat `Part::drawn`. Lebar 0 berarti selebar barisnya, tanpa nama.
-    Drawn { part: &'static str, what: &'static str, size: (f32, f32) },
+    /// Digambar sendiri oleh fiturnya lewat `Part::drawn`. Lebar 0 berarti selebar barisnya, tanpa nama; tingginya menurut lebar itu.
+    Drawn { part: &'static str, what: &'static str, wide: f32, tall: fn(f32) -> f32 },
     /// Isi daftar yang bisa dimatikan dan dihapus.
     Listed { on: bool, switch: Call, remove: Call },
     None,
@@ -178,6 +178,8 @@ pub struct Options {
     sorting: Option<(usize, f32)>,
     /// Kotak tiap baris saat terakhir digambar.
     rows_at: Vec<Rect>,
+    /// Bagian jendela tempat barisnya terlihat, dari atas ke bawah.
+    room: (f32, f32),
     undo: Option<Settings>,
     said: Option<(String, f64)>,
     /// Baris yang baru dituju dari pencarian, dan kapan sorotnya hilang.
@@ -242,8 +244,14 @@ pub struct Paper<'a> {
     pub look: &'a Look,
     mouse: Option<(f32, f32)>,
     pressed: Option<Hit>,
+    /// Bagian jendela yang terlihat, dari atas ke bawah.
+    room: (f32, f32),
 }
 impl Paper<'_> {
+    /// Salah bila daerah ini tergulir keluar, jadi tidak perlu digambar.
+    pub fn seen(&self, r: Rect) -> bool {
+        r.bottom() > self.room.0 && r.y < self.room.1
+    }
     pub fn over(&self, r: Rect) -> bool {
         self.mouse.is_some_and(|m| r.has(m))
     }
@@ -272,7 +280,9 @@ fn draw_button(g: &Gfx, look: &Look, r: Rect, label: &str, on: bool, down: bool,
     if over {
         g.fill(r, 8.0, look.wash);
     }
-    g.text(label, r, Txt::new(13.0, ink.fade(share)).center());
+    // Tulisannya boleh berupa ikon, misalnya tempat sampah.
+    let icon = label.chars().next().is_some_and(|c| ('\u{E000}'..='\u{F8FF}').contains(&c));
+    g.text(label, r, if icon { Txt::icon(13.0, ink.fade(share)) } else { Txt::new(13.0, ink.fade(share)).center() });
 }
 
 const BACK: [(&str, &str); 8] = [("Biru malam", "#16213A"), ("Arang", "#1E1F24"), ("Hutan", "#12291F"), ("Anggur", "#3A1626"), ("Kopi", "#2B1D14"), ("Ungu tua", "#2A1C4A"), ("Krem", "#F3E9D8"), ("Kabut", "#DDE3EA")];
@@ -319,6 +329,7 @@ impl App {
             hits: vec![],
             sorting: None,
             rows_at: vec![],
+            room: (0.0, 0.0),
             undo: None,
             said: None,
             mark: None,
@@ -873,6 +884,7 @@ impl Options {
         let sheet = rect(main.x + (main.w - width) / 2.0, main.y, width, main.h);
         g.clip(main);
         let before = self.hits.len();
+        self.room = (main.y, main.bottom());
         let tall = self.draw_rows(app, &look, &rows, rect(sheet.x, sheet.y - self.scroll, sheet.w, sheet.h), now);
         // Yang tergulir keluar tidak bisa diklik.
         for h in &mut self.hits[before..] {
@@ -1085,12 +1097,12 @@ impl Options {
 
     fn draw_item(&mut self, app: &App, look: &Look, i: usize, item: &Item, mut at: Rect, now: f64) {
         let g = app.gfx();
-        if let Editor::Drawn { part, what, size } = &item.editor {
-            let b = if size.0 > 0.0 { rect(at.right() - size.0, at.y + 10.0, size.0, size.1) } else { at };
-            let paper = Paper { g, look, mouse: self.mouse.filter(|_| self.menu.is_none() && self.city.is_none()), pressed: self.pressed };
+        if let Editor::Drawn { part, what, wide, tall } = &item.editor {
+            let b = if *wide > 0.0 { rect(at.right() - wide, at.y + 10.0, *wide, tall(*wide)) } else { at };
+            let paper = Paper { g, look, mouse: self.mouse.filter(|_| self.menu.is_none() && self.city.is_none()), pressed: self.pressed, room: self.room };
             let spots = app.parts.iter().flatten().find(|p| p.name() == *part).map_or(vec![], |p| p.drawn(app, &paper, what, b));
             self.hits.extend(spots.into_iter().map(|(r, call)| (r, Hit::Call(call))));
-            at.w -= size.0 + 16.0;
+            at.w -= wide + 16.0;
             return g.text(&item.label, at, Txt::new(14.0, look.ink).wrap());
         }
         if let Editor::Lines { now: text, .. } = &item.editor {
@@ -1398,7 +1410,7 @@ fn editor_width(g: &Gfx, e: &Editor, room: f32) -> f32 {
         Editor::Turn { .. } => 46.0,
         Editor::Color { .. } => 284.0,
         Editor::Entry { .. } => 260.0,
-        Editor::Drawn { size, .. } => size.0,
+        Editor::Drawn { wide, .. } => *wide,
         Editor::Said(text, all) => g.width(text, Txt::new(13.5, WHITE)).min(SAID) + 10.0 + all.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>() - 8.0,
         Editor::Secret { buttons, .. } => SECRET + buttons.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>(),
         Editor::Lines { .. } | Editor::Text { .. } | Editor::Ask { .. } | Editor::None => 0.0,
@@ -1419,7 +1431,7 @@ fn row_height(g: &Gfx, r: &Row, w: f32, live: Option<&str>) -> f32 {
         Row::Note(text) => g.measure(text, Txt::new(12.5, WHITE).wrap(), (w - 34.0).min(620.0)).1 + 15.0,
         Row::Item(Item { editor: Editor::Lines { .. }, .. }) => 150.0,
         Row::Item(Item { editor: Editor::Ask { .. }, .. }) => 50.0,
-        Row::Item(Item { editor: Editor::Drawn { size, .. }, .. }) => size.1 + if size.0 > 0.0 { 20.0 } else { 0.0 },
+        Row::Item(Item { editor: Editor::Drawn { wide, tall, .. }, .. }) => if *wide > 0.0 { tall(*wide) + 20.0 } else { tall(w - 34.0) },
         Row::Item(Item { editor: Editor::Text { now, .. }, .. }) => TITLE + (g.measure(live.unwrap_or(now), entry_text(WHITE, true), w - 54.0).1 + 18.0).clamp(74.0, 160.0).ceil() + 10.0,
         Row::Item(i) => {
             let lead = if i.grip.is_some() { 26.0 } else { 0.0 } + if i.icon.is_some() { 42.0 } else { 0.0 } + if i.dot.is_some() { 20.0 } else { 0.0 };

@@ -906,6 +906,14 @@ pub fn next_photo(link: &Link, w: &Widget, pixels: u32) -> bool {
 }
 /// Melupakan foto milik widget yang dihapus.
 #[allow(dead_code)] // untuk jendela widget di desktop
+/// Foto yang sedang tampil, untuk tahu kapan kartunya perlu digambar lagi.
+pub fn photo_now(id: &str) -> Option<u64> {
+    shows(|all| all.get(id).and_then(|s| s.now.as_ref()).map(|p| p.id))
+}
+/// Fotonya sedang berganti.
+pub fn fading(id: &str) -> bool {
+    shows(|all| all.get(id).is_some_and(|s| s.now.is_some() && s.changed.is_some_and(|c| c.elapsed().as_secs_f32() < FADE + 0.05)))
+}
 pub fn forget_photos(id: &str) {
     shows(|all| all.remove(id));
 }

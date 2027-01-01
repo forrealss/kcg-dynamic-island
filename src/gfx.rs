@@ -251,6 +251,14 @@ impl Gfx {
     pub fn place(&self, scale: f32, x: f32, y: f32) {
         unsafe { self.target.SetTransform(&Matrix3x2 { m11: scale, m12: 0.0, m21: 0.0, m22: scale, m31: x, m32: y }) }
     }
+    /// Menggambar sesuatu yang disusun dari (0, 0), diperkecil `k` kali dan dipindah ke (x, y).
+    pub fn zoomed(&self, k: f32, x: f32, y: f32, draw: impl FnOnce()) {
+        let mut m = Matrix3x2::default();
+        unsafe { self.target.GetTransform(&mut m) };
+        self.place(m.m11 * k, m.m31 + x * m.m11, m.m32 + y * m.m22);
+        draw();
+        unsafe { self.target.SetTransform(&m) };
+    }
     pub fn clip(&self, r: Rect) {
         unsafe { self.target.PushAxisAlignedClip(&area(r), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) }
     }

@@ -31,9 +31,6 @@ use windows::Win32::{
     },
 };
 
-/// Tulisan dari layar untuk halaman Terjemahan; datang ke `heard` fitur pemilik halaman itu.
-pub struct ScreenText(#[allow(dead_code)] pub String);
-
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Goal {
     Picture,
@@ -248,13 +245,6 @@ fn read(size: (u32, u32), px: Vec<u8>) -> Option<String> {
     capture::read_text(to, &px).ok().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty())
 }
 
-fn translate(a: &mut App, text: String, now: f64) {
-    if let Some(name) = a.page_part(Page::Translate).map(|p| p.name()) {
-        a.open_page(Page::Translate, now);
-        a.with_part(name, |p, a| p.heard(a, Box::new(ScreenText(text)), now));
-    }
-}
-
 impl Capture {
     fn start(&mut self, a: &mut App, goal: Goal) {
         if self.busy || self.stage.is_some() || cfg!(test) {
@@ -333,7 +323,7 @@ impl Capture {
     }
     fn tell_text(&mut self, a: &mut App, text: Option<String>, goal: Goal, now: f64) {
         if let (Goal::Translate, Some(text)) = (goal, &text) {
-            return translate(a, text.clone(), now);
+            return a.translate(&text.clone());
         }
         let quiet = |title: &str, text: String| Alert { sound: Some(AlertSound::None), logged: false, ..Alert::new("\u{E8C8}", t(title), text) };
         let Some(text) = text else { return a.announce(quiet("Tidak ada tulisan yang terbaca", t("Coba pilih area yang lebih dekat ke tulisannya.")), now) };
@@ -401,7 +391,7 @@ impl Part for Capture {
     fn name(&self) -> &'static str {
         "tangkap"
     }
-    fn act(&mut self, a: &mut App, what: &str, n: i64, now: f64) {
+    fn act(&mut self, a: &mut App, what: &str, n: i64, _now: f64) {
         let file = self.files.get(n as usize).cloned().unwrap_or_default();
         match what {
             "penuh" => self.start(a, Goal::Whole),
@@ -415,7 +405,7 @@ impl Part for Capture {
             "bahasa" => apps::open("ms-settings:regionlanguage", ""),
             "terjemahkan" => {
                 if let Some((text, _)) = self.text.take() {
-                    translate(a, text, now);
+                    a.translate(&text);
                 }
             }
             "ganti-folder" => {

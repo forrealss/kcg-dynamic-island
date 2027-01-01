@@ -516,11 +516,11 @@ impl Part for Wallpaper {
         let s = &a.set;
         let plan = Plan::of(s);
         r.head("Wallpaper");
-        r.item("", Editor::Drawn { part: self.name(), what: "pratinjau", size: (0.0, 325.0) });
+        r.item("", Editor::Drawn { part: self.name(), what: "pratinjau", wide: 0.0, tall: |_| 325.0 });
         r.choice("Jenis", &[("Gradasi", WallpaperKind::Gradient), ("Abstrak", WallpaperKind::Abstract), ("Foto", WallpaperKind::Photo), ("Pola dari gambar", WallpaperKind::Pattern)], s.wallpaper_kind, |s, v| s.wallpaper_kind = v);
         if plan.kind != WallpaperKind::Photo {
-            let lines = (PALETTES.len() + 1).div_ceil(CHIPS) as f32;
-            r.item(t("Warna"), Editor::Drawn { part: self.name(), what: "palet", size: (CHIPS as f32 * (CHIP.0 + 8.0) - 8.0, lines * (CHIP.1 + 8.0) + 33.0) });
+            let tall = |_: f32| (PALETTES.len() + 1).div_ceil(CHIPS) as f32 * (CHIP.1 + 8.0) + 33.0;
+            r.item(t("Warna"), Editor::Drawn { part: self.name(), what: "palet", wide: CHIPS as f32 * (CHIP.0 + 8.0) - 8.0, tall });
         }
         if !plan.painted() {
             let name = if plan.image.is_empty() { t("Belum dipilih") } else { Path::new(&plan.image).file_name().map_or(plan.image.clone(), |n| n.to_string_lossy().into_owned()) };
