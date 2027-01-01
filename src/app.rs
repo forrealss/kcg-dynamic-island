@@ -111,6 +111,8 @@ pub struct App {
     pub parts: Vec<Option<Box<dyn Part>>>,
     /// Perubahan setelan yang dibuat sebuah fitur, untuk dikabarkan kepadanya setelah perintahnya selesai.
     pub owed: Vec<(usize, Settings)>,
+    /// Perintah untuk fitur yang sedang sibuk.
+    pub later: Vec<Call>,
     /// Semua halaman sedang ditampilkan sebagai ubin.
     pub show_all: bool,
     /// Kolom ketik yang terakhir digambar.
@@ -253,6 +255,7 @@ impl App {
             options: None,
             parts: parts::all(&store),
             owed: vec![],
+            later: vec![],
             show_all: false,
             fields_at: vec![],
             rights: vec![],
@@ -831,6 +834,21 @@ impl App {
     }
     pub fn hwnd(&self) -> HWND {
         self.win.hwnd
+    }
+    /// Menjalankan pilihan daya yang sudah disetujui.
+    pub fn power_now(&mut self, d: Daya) {
+        self.save_note();
+        self.ctl.close();
+        if cfg!(test) {
+            return;
+        }
+        match d {
+            Daya::Lock => shell::lock(),
+            Daya::Sleep => shell::sleep(),
+            Daya::SignOut => shell::sign_out(),
+            Daya::Restart => shell::restart(),
+            Daya::ShutDown => shell::shut_down(),
+        }
     }
     /// Notch tidak terlihat, misalnya karena ada aplikasi satu layar penuh.
     pub fn hidden(&self) -> bool {
@@ -1666,15 +1684,7 @@ impl App {
                     }
                     return;
                 }
-                self.save_note();
-                self.ctl.close();
-                match d {
-                    Daya::Lock => shell::lock(),
-                    Daya::Sleep => shell::sleep(),
-                    Daya::SignOut => shell::sign_out(),
-                    Daya::Restart => shell::restart(),
-                    Daya::ShutDown => shell::shut_down(),
-                }
+                self.power_now(d);
             }
 
             Act::Kind(k) => self.kind = k,

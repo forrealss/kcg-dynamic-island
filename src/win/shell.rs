@@ -184,12 +184,16 @@ pub fn shut_down() {
 
 /// Menekan Windows + satu tombol, misalnya K untuk Cast.
 pub fn win_key(key: u16) {
-    let press = |k: u16, up: bool| INPUT {
+    press(&[VK_LWIN, VIRTUAL_KEY(key)]);
+}
+/// Menekan beberapa tombol bersamaan, lalu melepasnya dari yang terakhir.
+pub fn press(keys: &[VIRTUAL_KEY]) {
+    let send = |k: &VIRTUAL_KEY, up: bool| INPUT {
         r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(k), dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } },
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: *k, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } },
     };
-    let win = VK_LWIN.0;
-    unsafe { SendInput(&[press(win, false), press(key, false), press(key, true), press(win, true)], size_of::<INPUT>() as i32) };
+    let all: Vec<INPUT> = keys.iter().map(|k| send(k, false)).chain(keys.iter().rev().map(|k| send(k, true))).collect();
+    unsafe { SendInput(&all, size_of::<INPUT>() as i32) };
 }
 
 pub fn copy(hwnd: HWND, text: &str) {

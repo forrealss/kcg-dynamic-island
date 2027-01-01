@@ -136,7 +136,15 @@ impl App {
             let (before, now) = (self.owed.remove(at).1, self.now());
             p.settings_changed(self, &before, now);
         }
+        let name = p.name();
         self.parts[i] = Some(p);
+        while let Some(at) = self.later.iter().position(|c| c.0 == name) {
+            let call = self.later.remove(at);
+            self.order(call);
+        }
+    }
+    fn part_named(&self, name: &str) -> bool {
+        self.parts.iter().flatten().any(|p| p.name() == name)
     }
     /// Membaca fitur lain menurut jenisnya, misalnya `a.part::<Water>()`.
     pub fn part<T: Part>(&self) -> Option<&T> {
@@ -152,6 +160,11 @@ impl App {
             "halaman" => {
                 if let Some(p) = Page::NAV.iter().map(|p| p.0).find(|p| *p as i64 == n) {
                     self.open_page(p, now);
+                }
+            }
+            "daya" => {
+                if let Some(d) = [crate::Daya::Lock, crate::Daya::Sleep, crate::Daya::SignOut, crate::Daya::Restart, crate::Daya::ShutDown].get(n as usize) {
+                    self.power_now(*d);
                 }
             }
             "pengaturan" => self.open_options(crate::options::SECTIONS.get(n as usize).filter(|_| n > 0).map(|s| s.title)),
@@ -173,8 +186,49 @@ impl App {
         let now = self.now();
         if name == "app" {
             self.general(what, n, now);
+            return self.refresh();
         }
-        self.with_part(name, |p, a| p.act(a, what, n, now));
+        // Fitur yang sedang menjalankan sesuatu menerima perintahnya setelah selesai.
+        if self.part_named(name) {
+            self.with_part(name, |p, a| p.act(a, what, n, now));
+        } else if self.later.len() < 32 {
+            self.later.push((name, what, n));
+        }
         self.refresh();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fitur karangan yang memerintah dirinya sendiri lewat `order`.
+    #[derive(Default)]
+    struct Echo(Vec<i64>);
+    impl Part for Echo {
+        fn name(&self) -> &'static str {
+            "gema"
+        }
+        fn act(&mut self, a: &mut App, what: &str, n: i64, _now: f64) {
+            self.0.push(n);
+            if what == "ulang" && n > 0 {
+                a.order(("gema", "ulang", n - 1));
+                self.0.push(100 + n);
+            }
+        }
+    }
+
+    #[test]
+    fn perintah_untuk_diri_sendiri_menunggu_giliran() {
+        let folder = std::env::temp_dir().join(format!("hanzdeck-gema-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&folder);
+        let mut a = App::quiet(folder).unwrap();
+        a.parts.push(Some(Box::new(Echo::default())));
+        a.order(("gema", "ulang", 2));
+        assert_eq!(a.part::<Echo>().unwrap().0, [2, 102, 1, 101, 0]);
+        a.order(("tidak ada", "apa saja", 1));
+        a.order(("app", "tidak ada", 0));
+        assert_eq!(a.later.len(), 1);
+        let _ = std::fs::remove_dir_all(a.folder());
     }
 }
