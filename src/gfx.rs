@@ -521,6 +521,11 @@ impl Gfx {
         Ok(made)
     }
 
+    /// Tanda elipsis untuk teks bergaya ini.
+    pub fn ellipsis(&self, t: &Txt) -> Option<IDWriteInlineObject> {
+        self.format(t).ok().map(|f| f.1)
+    }
+
     /// Menata teks dalam kotak. Yang tidak muat diakhiri elipsis, kecuali teks yang boleh turun baris.
     pub fn layout(&self, text: &str, t: &Txt, w: f32, h: f32) -> Result<IDWriteTextLayout> {
         let wide: Vec<u16> = text.encode_utf16().collect();

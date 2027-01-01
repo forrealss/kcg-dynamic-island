@@ -16,7 +16,7 @@ use crate::{
     settings::{AlertDuration, AlertSound, NotchBackdrop, NotchStyle, Place, PrayerSound, Settings, Store, WorshipMode},
     theme::{BLUE, Color, Theme},
     ui::{Hit, Scrolled, Ui},
-    win::{audio, brightness, media as player, radio::{self, Change}, shell, sound::Sound, tone, wallpaper, shell::{Choice, Tray}, system::{Reader, Stats}, window::{self, Input, Monitor, Window}},
+    win::{audio, brightness, media as player, radio::{self, Change}, shell, sound::Sound, speech, tone, wallpaper, shell::{Choice, Tray}, system::{Reader, Stats}, window::{self, Input, Monitor, Window}},
 };
 #[cfg(test)]
 use crate::{core::media, settings::NotchTheme};
@@ -25,8 +25,12 @@ use std::path::Path;
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
-    sync::mpsc::{Receiver, Sender, channel},
-    time::Instant,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering::Relaxed},
+        mpsc::{Receiver, Sender, channel},
+    },
+    time::{Duration, Instant},
 };
 use windows::{
     Win32::{
@@ -170,6 +174,8 @@ pub struct App {
     plugged: Option<bool>,
     warned: u8,
     adzan: Option<Sound>,
+    /// Berganti setiap suara ibadahnya dihentikan, supaya yang masih menunggu giliran tidak menyusul berbunyi.
+    spoken: Arc<AtomicU32>,
     paused_music: bool,
 
     pub kind: Clockwork,
@@ -298,6 +304,7 @@ impl App {
             plugged: None,
             warned: 100,
             adzan: None,
+            spoken: Arc::default(),
             paused_music: false,
             kind: Clockwork::Timer,
             timers: store.load("waktu.json"),
@@ -646,8 +653,9 @@ impl App {
         let at = clock::hm(time.at + offset);
         let quiet = self.set.prayer_sound == PrayerSound::None;
         if soon {
-            let a = Alert::new("\u{E823}", format!("{} menit lagi {}", self.set.prayer_early_minutes, time.name), at);
-            return self.announce(Alert { sound: quiet.then_some(AlertSound::None), ..a }, now);
+            let title = lang::f("{0} menit lagi {1}", &[&self.set.prayer_early_minutes, &time.name]);
+            self.announce(Alert { sound: quiet.then_some(AlertSound::None), ..Alert::new("\u{E823}", title.clone(), at) }, now);
+            return self.speak(&title, !quiet, false);
         }
         if !self.set.prayer_alerts {
             return;
@@ -657,18 +665,41 @@ impl App {
             Some(p) if self.set.worship == WorshipMode::Prayer => format!("{at}  ·  {}", p.name),
             _ => at,
         };
-        self.announce(Alert { sound: (quiet || file).then_some(AlertSound::None), ..Alert::new("\u{E823}", format!("Waktunya {}", time.name), text) }, now);
-        if file && !self.set.quiet_mode {
-            self.stop_adzan();
-            let most = (self.set.prayer_sound == PrayerSound::Takbir).then_some(self.set.prayer_takbir_seconds as f64);
-            self.adzan = Sound::play(&self.set.prayer_sound_file, self.set.prayer_volume as f64 / 100.0, most);
-            if self.adzan.is_some() && self.set.prayer_pause_music && self.track.as_ref().is_some_and(|t| t.playing) {
-                self.paused_music = true;
-                self.play(player::Ask::Toggle);
+        let title = lang::f("Waktunya {0}", &[&time.name]);
+        let actions = if file { vec![(lang::t("Hentikan suara"), ("app", "hentikan-suara", 0))] } else { vec![] };
+        self.announce(Alert { sound: (quiet || file).then_some(AlertSound::None), actions, ..Alert::new("\u{E823}", title.clone(), text) }, now);
+        self.speak(&title, self.set.prayer_sound == PrayerSound::Tone, file);
+    }
+    /// Mengucapkan pengingatnya bila diminta, lalu memutar azannya. `after_tone`: ada nada yang sedang berbunyi.
+    fn speak(&mut self, text: &str, after_tone: bool, azan: bool) {
+        self.stop_adzan();
+        if self.hushed() {
+            return;
+        }
+        if !self.set.prayer_voice {
+            if azan {
+                self.play_adzan();
             }
+            return;
+        }
+        let (n, now, link) = (self.spoken.load(Relaxed), self.spoken.clone(), self.link.clone());
+        let wait = Duration::from_millis(if after_tone { 1100 } else { 0 });
+        speech::say_then(text, lang::code(), self.set.prayer_volume as f64 / 100.0, wait, move || now.load(Relaxed) == n, move || {
+            if azan {
+                link.send(News::Spoken(n));
+            }
+        });
+    }
+    fn play_adzan(&mut self) {
+        let most = (self.set.prayer_sound == PrayerSound::Takbir).then_some(self.set.prayer_takbir_seconds as f64);
+        self.adzan = Sound::play(&self.set.prayer_sound_file, self.set.prayer_volume as f64 / 100.0, most);
+        if self.adzan.is_some() && self.set.prayer_pause_music && self.track.as_ref().is_some_and(|t| t.playing) {
+            self.paused_music = true;
+            self.play(player::Ask::Toggle);
         }
     }
-    fn stop_adzan(&mut self) {
+    pub fn stop_adzan(&mut self) {
+        self.spoken.fetch_add(1, Relaxed);
         if self.adzan.take().is_some() && std::mem::take(&mut self.paused_music) {
             self.play(player::Ask::Toggle);
         }
@@ -714,9 +745,6 @@ impl App {
         }
     }
     fn next_alert(&mut self, now: f64) {
-        if self.alert.is_some() {
-            self.stop_adzan();
-        }
         self.alert = self.alerts.pop_front();
         self.dirty = true;
         if let Some(a) = &self.alert {
@@ -796,6 +824,7 @@ impl App {
     pub fn open_page(&mut self, page: Page, now: f64) {
         self.ctl.peek(now, 20_000.0);
         self.go(page);
+        self.on_page(page, |p, a| p.chosen(a, now));
     }
     /// Membuka sebentar tanpa diminta, misalnya karena ada kabar.
     pub fn peek_page(&mut self, page: Page, length: f64, now: f64) {
@@ -832,6 +861,18 @@ impl App {
     }
     pub fn set_field(&mut self, id: FieldId, text: &str) {
         self.fields.entry(id).or_default().set(text);
+        self.dirty = true;
+    }
+    /// Menggambar ulang notch saja.
+    pub fn redraw(&mut self) {
+        self.dirty = true;
+    }
+    /// Geseran sebuah daftar sekarang, dan menggesernya dari dalam fitur.
+    pub fn scrolled_to(&self, id: ScrollId) -> f32 {
+        self.scrolls.get(&id).copied().unwrap_or(0.0)
+    }
+    pub fn scroll_to(&mut self, id: ScrollId, at: f32) {
+        self.scrolls.insert(id, at);
         self.dirty = true;
     }
     pub fn media(&self, a: player::Ask) {
@@ -1303,6 +1344,12 @@ impl App {
         let (ctrl, shift) = (window::held(VK_CONTROL), window::held(VK_SHIFT));
         let lines = self.lines(id);
         if k == VK_ESCAPE {
+            let (now, mut done) = (self.now(), false);
+            self.on_page(self.page, |p, a| done = p.escape(a, now));
+            if done {
+                self.dirty = true;
+                return;
+            }
             self.blur(true);
             if self.editing.take().is_some() {
                 self.fields.entry(FieldId::Task).or_default().set("");
@@ -1347,7 +1394,7 @@ impl App {
             }
             VK_BACK => f.erase(if ctrl { Go::WordLeft } else { Go::Left }),
             VK_DELETE => f.erase(if ctrl { Go::WordRight } else { Go::Right }),
-            VK_RETURN => f.insert("\n", MOST_TEXT),
+            VK_RETURN => return self.insert(id, "\n"),
             VK_A if ctrl => f.all(),
             VK_C | VK_X if ctrl && !f.chosen().is_empty() => {
                 shell::copy(hwnd, f.chosen());
@@ -1355,13 +1402,10 @@ impl App {
                     f.insert("", MOST_TEXT);
                 }
             }
-            VK_V if ctrl => {
-                let text = shell::paste(hwnd);
-                f.insert(&if lines { text } else { text.replace('\n', " ") }, if lines { MOST_TEXT } else { 300 });
-            }
+            VK_V if ctrl => return self.insert(id, &shell::paste(hwnd)),
             _ => return,
         }
-        let changed = f.text.len() != before || k == VK_V || k == VK_X;
+        let changed = f.text.len() != before || k == VK_X;
         self.edited(id, changed);
     }
 
@@ -1374,8 +1418,25 @@ impl App {
         if c < 32 || c == 127 || (0xD800..0xDC00).contains(&c) || window::held(VK_CONTROL) && !window::held(VK_MENU) {
             return;
         }
-        let most = if self.lines(id) { MOST_TEXT } else { 300 };
-        self.fields.entry(id).or_default().insert(&text, most);
+        self.insert(id, &text);
+    }
+
+    /// Menyisipkan teks sebanyak yang masih muat di kolomnya.
+    fn insert(&mut self, id: FieldId, text: &str) {
+        let (lines, mut most) = (self.lines(id), None);
+        if let FieldId::Part(name) = id {
+            self.with_part(name.split('.').next().unwrap_or(name), |p, _| most = p.most(id));
+        }
+        let text = if lines { text.to_owned() } else { text.replace('\n', " ") };
+        let f = self.fields.entry(id).or_default();
+        match most {
+            // Batas dari fiturnya dihitung dalam huruf, karena banyaknya juga diperlihatkan ke pengguna.
+            Some(most) => {
+                let room = most.saturating_sub(f.text.chars().count() - f.chosen().chars().count());
+                f.insert(&text.chars().take(room).collect::<String>(), usize::MAX);
+            }
+            None => f.insert(&text, if lines { MOST_TEXT } else { 300 }),
+        }
         self.edited(id, true);
     }
 
@@ -1501,7 +1562,13 @@ impl App {
         let (now, unix, local) = (self.now(), unix_ms(), clock::local());
         self.dirty = true;
         match a {
-            Act::Nav(p) => self.go(p),
+            Act::Nav(p) => {
+                let fresh = self.show_all || self.page != p;
+                self.go(p);
+                if fresh {
+                    self.on_page(p, |p, a| p.chosen(a, now));
+                }
+            }
             Act::Settings => self.open_options(None),
             Act::Launch(target) => {
                 shell::open(&target);
@@ -1832,6 +1899,11 @@ impl App {
                     self.ensure_weather(true);
                 }
             }
+            News::Spoken(n) => {
+                if n == self.spoken.load(Relaxed) {
+                    self.play_adzan();
+                }
+            }
             News::Places(name, found) => {
                 self.option_cities(&name, &found);
                 if self.fields.get(&FieldId::City).is_some_and(|f| f.text.trim() == name) {
@@ -1948,6 +2020,11 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     a.show_all = true;
     shot(&mut a, "semua-halaman");
     a.show_all = false;
+    for (name, page, set) in parts::chat::page::SHOTS.iter().chain(&parts::translate::SHOTS).chain(&parts::coding::SHOTS) {
+        set(&mut a);
+        a.page = *page;
+        shot(&mut a, name);
+    }
     a.sample();
     a.page = Page::Music;
     shot(&mut a, "lagu-musik");
@@ -2010,7 +2087,7 @@ fn sample_tools(a: &mut App) {
 fn gaya(a: &mut App, to: &Path) {
     use crate::settings::*;
     let base = Settings { place: a.set.place.clone(), ..Default::default() };
-    let changes: [(&str, bool, Page, fn(&mut App)); 12] = [
+    let changes: [(&str, bool, Page, fn(&mut App)); 14] = [
         ("melayang", false, Page::Home, |a| (a.set.style, a.set.ring, a.set.ring_percent) = (NotchStyle::Floating, StatusRing::Battery, true)),
         ("melayang-buka", true, Page::Home, |a| (a.set.style, a.set.home_wide) = (NotchStyle::Floating, true)),
         ("gradasi", true, Page::Timer, |a| (a.set.theme, a.set.surface_fill, a.set.surface_grain, a.set.pomodoro_style, a.kind) = (NotchTheme::Custom, SurfaceFill::Full, 60, PomodoroStyle::Wheel, Clockwork::Pomodoro)),
@@ -2020,7 +2097,12 @@ fn gaya(a: &mut App, to: &Path) {
             let pixels = (0..160 * 100u32).flat_map(|i| [(i / 160 * 2 + 40) as u8, (i % 160) as u8, (200 - i / 160) as u8, 255]).collect();
             a.glass = Some(Picture { w: 160, h: 100, pixels, id: 77 });
         }),
-        ("mata", false, Page::Home, |a| a.set.idle_eyes = true),
+        ("status-ai", false, Page::Home, |a| parts::coding::sample(a, false)),
+        ("status-ai-izin", false, Page::Home, |a| parts::coding::sample(a, true)),
+        ("mata", false, Page::Home, |a| {
+            parts::coding::sample_off(a, false);
+            a.set.idle_eyes = true;
+        }),
         ("mata-klasik", false, Page::Home, |a| (a.set.idle_eyes, a.set.eye_style) = (true, EyeStyle::Classic)),
         ("minimal", false, Page::Home, |a| (a.set.notch_minimal, a.look) = (true, Look::Minimal)),
         ("tipis", false, Page::Home, |a| a.look = Look::Thin),

@@ -6,6 +6,7 @@ pub mod http;
 pub mod layer;
 pub mod media;
 pub mod radio;
+pub mod secrets;
 pub mod shell;
 pub mod sound;
 pub mod speech;

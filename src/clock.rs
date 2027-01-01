@@ -87,6 +87,8 @@ pub fn set_style(style: ClockStyle) {
     let half = match style {
         ClockStyle::Hours12 => true,
         ClockStyle::Hours24 => false,
+        // Tes berjalan bersamaan dan tidak boleh bergantung pada format jam laptop ini.
+        ClockStyle::Auto if cfg!(test) => false,
         ClockStyle::Auto => {
             let mut text = [0u16; 80];
             let n = unsafe { GetLocaleInfoEx(None, LOCALE_SSHORTTIME, Some(&mut text)) };

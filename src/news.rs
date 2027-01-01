@@ -22,6 +22,8 @@ pub enum News {
     Lyrics(String, Found),
     Weather(Place, Option<Report>),
     Places(String, Option<Vec<Place>>),
+    /// Pengingat ibadah selesai diucapkan, jadi azannya boleh mulai. Isinya nomor pengingatnya.
+    Spoken(u32),
 }
 
 #[derive(Clone)]

@@ -3,9 +3,12 @@
 //! Setiap fitur adalah satu `Part` di berkasnya sendiri. Keadaannya disimpan di dalam dirinya, perintahnya datang
 //! sebagai `Act::Part(nama, perintah, angka)`, dan hasil kerja thread latar sebagai `News::Part(nama, isi)`.
 //! Untuk menambah fitur: buat berkasnya, lalu daftarkan di `all`.
+pub mod chat;
+pub mod coding;
 pub mod color;
 pub mod menu;
 pub mod prompter;
+pub mod translate;
 
 use crate::{
     FieldId, Page,
@@ -13,6 +16,7 @@ use crate::{
     geom::Rect,
     options::Rows,
     settings::Settings,
+    theme::Color,
     ui::Ui,
     win::window::Pane,
 };
@@ -40,12 +44,23 @@ pub trait Part: Any {
     /// Halamannya baru saja tampil, atau ditinggalkan.
     fn opened(&mut self, a: &mut App, now: f64) {}
     fn closed(&mut self, a: &mut App, now: f64) {}
+    /// Halamannya dipilih langsung oleh pengguna, bukan sekadar ikut terbuka; saatnya memindahkan ketikan ke kolomnya.
+    fn chosen(&mut self, a: &mut App, now: f64) {}
+    /// Esc di halamannya; benar bila sudah dipakai, misalnya untuk menutup pilihan.
+    fn escape(&mut self, a: &mut App, now: f64) -> bool {
+        false
+    }
     /// Isi kolom ketik berubah, dan Enter di kolom satu baris.
     fn edited(&mut self, a: &mut App, field: FieldId, now: f64) {}
     fn submit(&mut self, a: &mut App, field: FieldId, now: f64) {}
     /// Tombol lain selama mengetik, misalnya panah; benar bila sudah ditangani.
     fn key(&mut self, a: &mut App, field: FieldId, key: u16, now: f64) -> bool {
         false
+    }
+
+    /// Banyaknya huruf yang muat di kolom ketiknya; None memakai batas umum.
+    fn most(&self, field: FieldId) -> Option<usize> {
+        None
     }
 
     /// Roda mouse di halamannya; benar bila sudah ditangani.
@@ -80,6 +95,15 @@ pub trait Part: Any {
         None
     }
 
+    /// Titik status di notch tertutup, di sebelah kegiatan lain: warnanya, teks singkatnya, dan apakah perlu segera dilihat.
+    fn light(&self, a: &App) -> Option<(Color, String, bool)> {
+        None
+    }
+    /// Teks terakhir yang disalin pengguna, bila fitur ini mencatat riwayat salinan.
+    fn copied(&self, a: &App) -> Option<String> {
+        None
+    }
+
     /// Bagian Pengaturan yang diisi fitur ini, dan barisnya.
     fn sections(&self) -> &'static [&'static str] {
         &[]
@@ -93,6 +117,9 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(menu::Menu::default())),
         Some(Box::new(prompter::Prompter::new(store.0.clone()))),
         Some(Box::new(color::ColorCamera::default())),
+        Some(Box::new(chat::Chat::new(&store.0))),
+        Some(Box::new(translate::Translate::default())),
+        Some(Box::new(coding::Coding::new(&store.0))),
     ]
 }
 
@@ -138,6 +165,7 @@ impl App {
                     self.open_page(p, now);
                 }
             }
+            "hentikan-suara" => self.stop_adzan(),
             "pengaturan" => self.open_options(crate::options::SECTIONS.get(n as usize).filter(|_| n > 0).map(|s| s.title)),
             _ => {}
         }
