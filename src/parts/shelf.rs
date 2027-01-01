@@ -94,7 +94,7 @@ impl Shelf {
             a.blur(true);
         }
     }
-    fn copied(&mut self, a: &mut App, key: String, now: f64) {
+    fn was_copied(&mut self, a: &mut App, key: String, now: f64) {
         self.just = Some((key, now + SAID));
         if a.set.clipboard_paste_on_click {
             // Aplikasi yang dipakai sebelumnya harus aktif lagi dulu.
@@ -106,12 +106,12 @@ impl Shelf {
         let Some(c) = self.history.find(id) else { return };
         let key = c.key().to_owned();
         if cfg!(test) {
-            self.copied(a, key, now);
+            self.was_copied(a, key, now);
         } else if let Some(image) = &c.image {
             let link = a.link();
             clip::write_png(a.hwnd(), image.png.clone(), move |ok| link.send(crate::news::News::Part("rak", Box::new(Written(key, ok)))));
         } else if clip::write_text(a.hwnd(), &c.text) {
-            self.copied(a, key, now);
+            self.was_copied(a, key, now);
         }
     }
     fn listen(&mut self, a: &App) {
@@ -271,6 +271,9 @@ impl Part for Shelf {
     fn name(&self) -> &'static str {
         "rak"
     }
+    fn copied(&self, _a: &App) -> Option<String> {
+        self.history.items.iter().find(|c| c.image.is_none()).map(|c| c.text.clone())
+    }
     fn page(&self) -> Option<Page> {
         Some(Page::Shelf)
     }
@@ -396,7 +399,7 @@ impl Part for Shelf {
         if news.is::<clip::Changed>() {
             self.read_at = Some(now + SETTLE);
         } else if let Some(Written(key, true)) = news.downcast_ref() {
-            self.copied(a, key.clone(), now);
+            self.was_copied(a, key.clone(), now);
         } else if let Ok(copied) = news.downcast::<Copied>()
             && a.set.clipboard_enabled
         {
@@ -474,6 +477,18 @@ mod tests {
     fn hear(a: &mut App, news: impl Any + Send, now: f64) {
         a.with::<Shelf>(|s, a| s.heard(a, Box::new(news), now));
     }
+    #[test]
+    fn salinan_terakhir_untuk_tanya_ai() {
+        trial("salinan-terakhir", |a| {
+            assert_eq!(crate::parts::chat::page::last_copied(a), None);
+            a.part_mut::<Shelf>().unwrap().history.add("satu".into(), 1, 10);
+            a.part_mut::<Shelf>().unwrap().history.add("dua".into(), 2, 10);
+            assert_eq!(crate::parts::chat::page::last_copied(a).as_deref(), Some("dua"));
+            a.set.clipboard_enabled = false;
+            assert_eq!(crate::parts::chat::page::last_copied(a), None, "riwayatnya dimatikan");
+        });
+    }
+
     fn texts(a: &App) -> Vec<String> {
         a.part::<Shelf>().unwrap().history.items.iter().map(|c| c.text.clone()).collect()
     }

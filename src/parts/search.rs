@@ -1,10 +1,11 @@
 //! Cari: aplikasi, berkas, hitungan, mata uang, halaman, dan pengaturan dari satu kolom.
-use super::Part;
+use super::{Part, chat::Chat};
 use crate::{
     Act, FieldId, Page,
     app::App,
     clock,
     core::{
+        chat::{model, provider},
         search::{
             calculator,
             currency::{self, Rates},
@@ -43,6 +44,7 @@ enum Run {
     Open(String),
     Page(Page),
     Section(&'static str),
+    Ask(String),
     ReadText,
     Nothing,
 }
@@ -72,6 +74,8 @@ struct NewRates(Option<Rates>);
 pub struct Search {
     /// Yang sedang dicari, tanpa spasi di ujungnya.
     query: String,
+    /// Nama penyedia dan model Tanya AI, bila kuncinya sudah diisi.
+    asks: Option<(String, String)>,
     quick: Vec<Found>,
     files: Vec<Found>,
     shown: Vec<Found>,
@@ -109,7 +113,12 @@ impl Search {
         let quick = &self.quick;
         let mut all: Vec<Found> = quick.iter().chain(self.files.iter().filter(|f| quick.iter().all(|q| q.icon != f.icon))).cloned().collect();
         all.sort_by_key(|f| -f.score);
-        all.truncate(MOST - 1);
+        let ask = self.asks.as_ref().filter(|_| self.query.contains(' ')).map(|(name, model)| {
+            Found { title: f("Tanya {0}: \"{1}\"", &[name, &self.query]), detail: model.clone(), glyph: "\u{E8F2}", icon: None, score: 0, run: Run::Ask(self.query.clone()) }
+        });
+        // Baris tetap di akhir hasil: tanya AI bila kuncinya ada, lalu cari di web.
+        all.truncate(MOST - 1 - usize::from(ask.is_some()));
+        all.extend(ask);
         all.push(self.on_web());
         self.at = keep.and_then(|k| all.iter().position(|f| *f == k)).unwrap_or(self.at).min(all.len() - 1);
         self.shown = all;
@@ -117,6 +126,7 @@ impl Search {
 
     /// Yang bisa dijawab saat itu juga, yang paling cocok lebih dulu.
     fn look(&mut self, a: &App) -> Vec<Found> {
+        self.asks = a.part::<Chat>().filter(|c| c.ready(&a.set)).map(|_| (provider(a.set.chat_provider).name.to_string(), model(&a.set).name));
         let query = self.query.clone();
         let style = region::numbers();
         let found = |title: String, detail: String, glyph, score, run| Found { title, detail, glyph, icon: None, score, run };
@@ -199,7 +209,7 @@ impl Search {
 
     fn run(&mut self, a: &mut App, i: usize, now: f64) {
         let Some(found) = self.shown.get(i).cloned() else { return };
-        if !matches!(found.run, Run::Page(_) | Run::Nothing) {
+        if !matches!(found.run, Run::Page(_) | Run::Ask(_) | Run::Nothing) {
             a.leave_notch();
         }
         match found.run {
@@ -211,6 +221,10 @@ impl Search {
             }
             Run::Section(title) => a.open_options(Some(title)),
             Run::ReadText => a.order(("tangkap", "teks", 0)),
+            Run::Ask(question) => {
+                self.closed(a, now);
+                a.ask(&question);
+            }
             Run::Nothing => {}
         }
     }
@@ -411,6 +425,16 @@ mod tests {
         s.files = (0..20).map(|i| found(&format!("berkas {i}"), 500)).collect();
         s.arrange(None);
         assert_eq!((s.shown.len(), s.shown[6].glyph), (MOST, "\u{E774}"), "baris web selalu ada di akhir");
+    }
+
+    #[test]
+    fn baris_tanya_muncul_bila_kuncinya_ada() {
+        let mut s = Search { query: "ibu kota peru".into(), asks: Some(("Gemini".into(), "Gemini Flash".into())), quick: (0..9).map(|i| found(&format!("hasil {i}"), 500 - i)).collect(), ..Default::default() };
+        s.arrange(None);
+        assert_eq!((s.shown.len(), s.shown[5].title.as_str(), &s.shown[5].run), (MOST, "Tanya Gemini: \"ibu kota peru\"", &Run::Ask("ibu kota peru".into())));
+        s.query = "peru".into();
+        s.arrange(None);
+        assert!(s.shown.len() == MOST && s.shown.iter().all(|f| !matches!(f.run, Run::Ask(_))), "satu kata bukan pertanyaan");
     }
 
     fn typed(a: &mut App, text: &str, now: f64) -> Vec<String> {

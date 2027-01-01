@@ -22,7 +22,7 @@ use crate::{
     settings::Settings,
     theme::WHITE,
     ui::Ui,
-    win::{shell, window},
+    win::window,
 };
 use std::{any::Any, cell::RefCell, collections::HashMap};
 use windows::{
@@ -240,8 +240,9 @@ impl Part for Translate {
                 }
             }
             "salin" if !self.shown.text.is_empty() => {
-                shell::copy(a.hwnd(), &self.shown.text);
-                self.copied = now + 1600.0;
+                if a.copy(&self.shown.text) {
+                    self.copied = now + 1600.0;
+                }
             }
             "layar" => a.order(SCAN),
             "pengaturan" => a.open_options(Some("Tanya AI")),
@@ -312,7 +313,6 @@ impl Part for Translate {
 
 impl App {
     /// Membuka halaman terjemahan dengan teks ini, misalnya hasil membaca layar.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn translate(&mut self, text: &str) {
         let now = self.now();
         self.open_page(Page::Translate, now);
