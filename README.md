@@ -18,15 +18,17 @@ Versi Linux dan macOS belum ada.
 
 1. Taruh file `.exe`-nya di folder tetap, misalnya `Dokumen\HanzDeck`, lalu klik dua kali. Tidak ada yang perlu dipasang.
 2. Programnya belum bertanda tangan digital, jadi SmartScreen bisa menampilkan *"Windows protected your PC"*: klik **More info → Run anyway**.
-3. Notch muncul di **tengah atas layar utama**. Arahkan mouse ke sana untuk membukanya.
+3. Saat pertama dibuka, ada perkenalan empat langkah untuk memilih bahasa, susunan, dan tampilannya, lalu tur singkat.
+4. Notch muncul di **tengah atas layar utama**. Arahkan mouse ke sana untuk membukanya.
 
 | Ingin | Caranya |
 |---|---|
 | Notch tetap terbuka | Klik ikon pin di kanan atas |
 | Pindah halaman | Klik ikon di baris atas |
 | Membuka Pengaturan | Klik ikon roda gigi, atau klik kanan ikon HanzDeck di dekat jam |
-| Jalan sendiri saat laptop menyala | Roda gigi → **Mulai saat masuk Windows** |
-| Menutup aplikasi | Klik kanan ikon HanzDeck di dekat jam → **Keluar** |
+| Jalan sendiri saat laptop menyala | **Pengaturan → Umum → Mulai saat masuk Windows** |
+| Mengulang perkenalan atau turnya | **Pengaturan → Umum → Pengenalan** |
+| Menutup aplikasi | Klik kanan ikon HanzDeck di dekat jam → **Tutup HanzDeck** |
 
 Kalau file `.exe`-nya dipindah, matikan lalu nyalakan lagi **Mulai saat masuk Windows**.
 
@@ -67,7 +69,9 @@ Lainnya: tangkapan layar (daerah, layar penuh, atau menyalin teksnya), pratinjau
 
 ### Pengaturan
 
-Susunan, nama, dan perilakunya mengikuti HanzDeck versi C#. Tampilannya tersedia dalam bahasa Indonesia, Inggris, Melayu, Rusia, dan Spanyol, mengikuti bahasa Windows atau dipilih sendiri.
+Susunan, nama, dan perilakunya mengikuti HanzDeck versi C#. Tampilannya tersedia dalam bahasa Indonesia, Inggris, Melayu, Rusia, dan Spanyol, mengikuti bahasa Windows atau dipilih sendiri. Semuanya juga bisa dijalankan dengan keyboard: Tab, spasi, dan tombol panah.
+
+Susunannya bisa dibagikan lewat berkas, atau lewat kode yang ditempel di obrolan. Kodenya bisa dipakai bolak-balik dengan versi C#, dan tidak memuat data pribadi.
 
 <p align="center"><img src="docs/gambar/pengaturan.png" width="720" alt="Jendela Pengaturan, bagian Tampilan, dengan pratinjau notch"></p>
 
@@ -75,7 +79,6 @@ Semua gambar memakai data dan ikon contoh.
 
 ### Yang belum sama dengan versi C#
 
-- Layar perkenalan dan tur belum ada.
 - Nama tombol belum dikabarkan ke pembaca layar.
 - Kunci API, kalender langganan, dan sambungan Claude Code dari versi C# perlu dimasukkan lagi, karena kedua versi menyimpan datanya terpisah.
 
