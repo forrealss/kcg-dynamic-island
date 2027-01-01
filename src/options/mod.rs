@@ -15,7 +15,7 @@ use crate::{
     theme::{Color, WHITE, hex, rgb, rgba},
     win::{shell, window::{self as keys, Pane}},
 };
-pub use sections::{Rows, SECTIONS};
+pub use sections::{Rows, SECTIONS, filled};
 use std::rc::Rc;
 use window::Frame;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;

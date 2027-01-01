@@ -7,9 +7,13 @@ pub mod color;
 pub mod glass;
 pub mod links;
 pub mod menu;
+pub mod notices;
 pub mod prompter;
 pub mod running;
 pub mod watch;
+pub mod search;
+pub mod shelf;
+pub mod tasks;
 
 use crate::{
     FieldId, Page,
@@ -44,14 +48,22 @@ pub trait Part: Any {
     /// Halamannya baru saja tampil, atau ditinggalkan.
     fn opened(&mut self, a: &mut App, now: f64) {}
     fn closed(&mut self, a: &mut App, now: f64) {}
+    /// Halamannya dipilih langsung oleh pengguna, bukan sekadar ikut terbuka; saatnya menaruh kursor di kolom ketiknya.
+    fn selected(&mut self, a: &mut App, now: f64) {}
     /// Isi kolom ketik berubah, dan Enter di kolom satu baris.
     fn edited(&mut self, a: &mut App, field: FieldId, now: f64) {}
     fn submit(&mut self, a: &mut App, field: FieldId, now: f64) {}
-    /// Tombol lain selama mengetik, misalnya panah; benar bila sudah ditangani.
+    /// Tombol lain selama mengetik, misalnya panah atau Esc; benar bila sudah ditangani.
     fn key(&mut self, a: &mut App, field: FieldId, key: u16, now: f64) -> bool {
         false
     }
 
+    /// Tempat yang mencatat `Act::Part(nama, what, n)` ditekan lalu ditarik; benar bila menjadi seretan, jadi bukan klik lagi.
+    fn dragged(&mut self, a: &mut App, what: &str, n: i64, now: f64) -> bool {
+        false
+    }
+    /// Tombol yang ditekan atau dilepas di aplikasi mana pun, selama ada setelan yang memerlukannya. Jangan disimpan atau dicatat.
+    fn raw_key(&mut self, a: &mut App, key: u16, down: bool, now: f64) {}
     /// Roda mouse di halamannya; benar bila sudah ditangani.
     fn wheel(&mut self, a: &mut App, at: (f32, f32), by: f32, now: f64) -> bool {
         false
@@ -107,8 +119,12 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(glass::Glass::default())),
         Some(Box::new(links::Links::default())),
         Some(Box::new(watch::Watch::default())),
+        Some(Box::new(notices::Notices::default())),
+        Some(Box::new(shelf::Shelf::default())),
+        Some(Box::new(search::Search::default())),
         Some(Box::new(prompter::Prompter::new(store.0.clone()))),
         Some(Box::new(color::ColorCamera::default())),
+        Some(Box::new(tasks::TaskAlerts::default())),
     ]
 }
 
@@ -127,6 +143,18 @@ impl App {
             && let Some(mut p) = self.parts[i].take()
         {
             f(&mut *p, self);
+            self.settle(i, p);
+        }
+    }
+    /// Seperti `with_part`, menurut jenisnya; tidak melakukan apa-apa bila fitur itu sendiri yang sedang bekerja.
+    pub fn with<T: Part>(&mut self, f: impl FnOnce(&mut T, &mut App)) {
+        let is = |p: &Box<dyn Part>| (&**p as &dyn Any).is::<T>();
+        if let Some(i) = self.parts.iter().position(|p| p.as_ref().is_some_and(is))
+            && let Some(mut p) = self.parts[i].take()
+        {
+            if let Some(t) = (&mut *p as &mut dyn Any).downcast_mut::<T>() {
+                f(t, self);
+            }
             self.settle(i, p);
         }
     }
@@ -231,4 +259,53 @@ mod tests {
         assert_eq!(a.later.len(), 1);
         let _ = std::fs::remove_dir_all(a.folder());
     }
+}
+
+/// Isi karangan untuk foto halaman.
+#[cfg(test)]
+pub fn samples(a: &mut App) {
+    use crate::app::Alert;
+    a.today.clear();
+    for (alert, hushed) in [(Alert::new("\u{EB42}", "Waktunya minum", "1.250 / 2.000 ml"), false), (Alert { persistent: true, ..Alert::new("\u{E916}", "Timer selesai", "10 menit sudah berlalu.") }, true)] {
+        a.record(&alert, hushed);
+    }
+    a.with::<notices::Notices>(|n, _| n.sample());
+    a.with::<shelf::Shelf>(|s, _| s.sample());
+}
+
+/// Foto halaman dalam keadaan yang tidak langsung terlihat.
+#[cfg(test)]
+pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str)) {
+    use crate::{app::{Alert, Badge}, settings::ShelfStyle};
+    a.sample();
+    for (text, name) in [("kal", "hasil"), ("15% dari 80rb", "hitung"), ("100 usd", "kurs"), ("50rb ke ringgit", "kurs-tujuan"), ("rak", "pengaturan")] {
+        a.page = Page::Search;
+        a.with::<search::Search>(|s, a| s.sample(a, text));
+        shot(a, &format!("cari-{name}"));
+    }
+    a.page = Page::Notifications;
+    a.set.windows_notifications = true;
+    shot(a, "notifikasi-menyala");
+    a.set.notification_preview = false;
+    shot(a, "notifikasi-tanpa-isi");
+    (a.set.windows_notifications, a.set.notification_preview) = (false, true);
+    a.today.clear();
+    shot(a, "notifikasi-kosong");
+    a.page = Page::Shelf;
+    a.set.shelf_style = ShelfStyle::Classic;
+    shot(a, "rak-klasik");
+    a.with::<shelf::Shelf>(|s, _| s.sample_adding(true));
+    shot(a, "rak-alamat");
+    a.set.shelf_style = ShelfStyle::Bento;
+    a.with::<shelf::Shelf>(|s, _| *s = Default::default());
+    shot(a, "rak-kosong");
+    for (name, badge, actions) in [("kabar", Badge::App(format!("{}contoh.surat", crate::win::apps::FOLDER)), vec![]), ("tangkapan", Badge::Shot(std::sync::Arc::new(crate::win::icons::picture(64, 40, (0..64 * 40).flat_map(|i| [(i / 16) as u8, 120, 200, 255]).collect()))), vec!["Buka", "Lihat di folder", "Taruh di rak"])] {
+        let text = if actions.is_empty() { "Hari ini pukul 13.30 di ruang Melati" } else { "640 × 400" };
+        let title = if actions.is_empty() { "Undangan: Tinjauan desain" } else { "Tangkapan layar disalin dan disimpan" };
+        let actions = actions.into_iter().map(|l| (l.to_owned(), ("", "", 0))).collect();
+        a.announce(Alert { image: Some(badge), actions, logged: false, sound: Some(crate::settings::AlertSound::None), ..Alert::new("\u{E91C}", title, text) }, f64::from(1u32 << 20));
+        shot(a, &format!("peringatan-{name}"));
+        a.alert = None;
+    }
+    a.sample();
 }

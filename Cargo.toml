@@ -20,7 +20,6 @@ features = [
     "Devices_Geolocation",
     "Devices_Radios",
     "Foundation_Collections",
-    "Foundation_Metadata",
     "Globalization",
     "Graphics_Imaging",
     "Media_Capture_Frames",

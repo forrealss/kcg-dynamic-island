@@ -3,7 +3,8 @@ use crate::{
     Act, Field, FieldId, ScrollId,
     app::App,
     clock::{day_of, hm, local, near_date},
-    core::{quick, tasks::{Group, schedule}},
+    core::{quick, tasks::{Group, SHOWN_DONE, Task, schedule}},
+    lang::{f, t as tr},
     geom::{Rect, rect},
     gfx::Txt,
     pages::{NOTE, TASK},
@@ -16,8 +17,12 @@ const HEADING: f32 = 24.0;
 
 fn list_height(a: &App) -> f32 {
     let now = local();
-    let groups = Group::ALL.iter().filter(|g| a.tasks.items.iter().any(|t| t.group(now) == g.0)).count();
-    a.tasks.items.len() as f32 * ROW + groups as f32 * HEADING
+    let groups = Group::ALL.iter().filter(|g| shown(a).any(|t| t.group(now) == g.0)).count();
+    shown(a).count() as f32 * ROW + groups as f32 * HEADING
+}
+/// Semua yang belum selesai dan beberapa yang terakhir selesai.
+fn shown(a: &App) -> impl Iterator<Item = &Task> {
+    a.tasks.open().chain(a.tasks.items.iter().filter(|t| t.done.is_some()).take(SHOWN_DONE))
 }
 pub fn tasks_height(a: &App) -> f32 {
     if a.tasks.items.is_empty() { 236.0 } else { (50.0 + 6.0 + 42.0 + 26.0 + list_height(a) + 14.0).clamp(200.0, 340.0) }
@@ -25,15 +30,15 @@ pub fn tasks_height(a: &App) -> f32 {
 
 pub fn tasks(a: &App, ui: &mut Ui, r: Rect) {
     let (now, empty) = (local(), Field::default());
-    let f = a.fields.get(&FieldId::Task).unwrap_or(&empty);
-    ui.field(TASK, FieldId::Task, f, "Tambah tugas, misalnya: rapat besok jam 10", a.focus == Some(FieldId::Task), a.caret_on(), false);
-    if !f.text.trim().is_empty() {
-        let q = quick::read(&f.text, now);
-        let mut text = schedule(q.when, q.all_day, now);
+    let typed = a.fields.get(&FieldId::Task).unwrap_or(&empty);
+    ui.field(TASK, FieldId::Task, typed, "Tambah tugas, misalnya: rapat besok jam 10", a.focus == Some(FieldId::Task), a.caret_on(), false);
+    if !typed.text.trim().is_empty() {
+        let q = quick::task(&typed.text, now);
+        let mut text = schedule(q.start, q.due, q.all_day, now);
         if let Some(r) = q.repeat {
             text = format!("{text} ({})", r.text());
         }
-        let (text, t) = if text.is_empty() { (if a.editing.is_some() { "Jadwal lama dipertahankan. Enter untuk menyimpan.".into() } else { "Tanpa jadwal. Enter untuk menambah.".into() }, ui.dim(13.0)) } else { (format!("Jadwal: {text}"), ui.plain(13.0)) };
+        let (text, t) = if text.is_empty() { (tr(if a.editing.is_some() { "Tanpa jadwal. Enter untuk menyimpan." } else { "Tanpa jadwal. Enter untuk menambah." }), ui.dim(13.0)) } else { (f("Jadwal: {0}", &[&text]), ui.plain(13.0)) };
         ui.text(&text, rect(TASK.x + 13.0, TASK.bottom() + 4.0, TASK.w - 26.0, 20.0), t);
     }
     let list = rect(TASK.x, TASK.bottom() + 26.0, TASK.w, r.bottom() - TASK.bottom() - 26.0 - 8.0);
@@ -45,7 +50,7 @@ pub fn tasks(a: &App, ui: &mut Ui, r: Rect) {
         let mut y = r.y;
         for (group, name) in Group::ALL {
             let mut first = true;
-            for t in a.tasks.items.iter().filter(|t| t.group(now) == group) {
+            for t in shown(a).filter(|t| t.group(now) == group) {
                 if std::mem::take(&mut first) {
                     ui.text(name, rect(r.x + 13.0, y, r.w, 20.0), ui.dim(12.5));
                     y += HEADING;
@@ -69,8 +74,8 @@ pub fn tasks(a: &App, ui: &mut Ui, r: Rect) {
                     text.cut_right(12.0);
                 }
                 if t.repeat.is_some() {
-                    let b = text.cut_right(18.0);
-                    ui.glyph("\u{E8EE}", b, 11.0, ui.th.faint);
+                    let b = text.cut_right(28.0).center(26.0, 26.0);
+                    ui.icon_button(b, "\u{E8EE}", 11.0, ui.th.fg, Act::Part("tugas", "berhenti", t.id as i64), true);
                 }
                 let style = if done { ui.faint(14.0) } else { ui.plain(14.0) };
                 ui.text(&t.title, text, style);

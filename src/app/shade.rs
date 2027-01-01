@@ -25,7 +25,7 @@ pub struct Board {
     hits: Vec<Hit>,
     scrolled: Vec<Scrolled>,
     rights: Vec<Hit>,
-    fields_at: Vec<(FieldId, Rect, bool)>,
+    fields_at: Vec<crate::ui::Drawn>,
     scrolls: HashMap<ScrollId, f32>,
     mouse: Option<(f32, f32)>,
     pressed: Option<Act>,
