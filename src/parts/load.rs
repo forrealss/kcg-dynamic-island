@@ -21,7 +21,7 @@ use crate::{
     settings::{BarItem, DockMaterial, PartTheme},
     theme::{ORANGE, RED, Theme, hex},
     ui::{Hit, Ui},
-    win::{appwindows::{self, AppWindows, Place}, icons, keys::VK_ESCAPE, layer::{Layer, Level}, sensors::{self, ProcessLoad}, system::Stats, window::{self, Handle, Monitor, Pane}},
+    win::{appwindows::{self, AppWindows, Place}, icons, keys::VK_ESCAPE, layer::{Layer, Level}, sensors::{self, ProcessLoad}, system::Stats, window::{self, Monitor, Pane}},
 };
 use std::{
     any::Any,
@@ -956,7 +956,7 @@ mod tests {
     #[ignore = "membaca beban proses dan daftar jendela di laptop ini"]
     fn sensor_laptop_panel_berhenti_saat_ditutup() {
         let ((close, open), (send, news)) = (channel::<()>(), channel());
-        let link = Link::new(send, Handle::default());
+        let link = Link::new(send, window::Handle::default());
         let thread = std::thread::spawn(move || watch(link, open, 7, AppRank::Heat, 3));
         let start = std::time::Instant::now();
         for i in 0..3 {

@@ -363,13 +363,14 @@ mod tests {
         w.finish().unwrap()
     }
 
+    const KERJA: &str = if cfg!(target_os = "linux") { "pintasan/Kerja é.desktop" } else { "pintasan/Kerja é.lnk" };
     #[test]
     fn semua_data_pengguna_ikut_dan_yang_rahasia_tidak() {
         let d = Dir::new("isi");
         d.note("Belanja susu");
         for (name, text) in [
             ("tugas.json", "{}"), ("uang.json", "{}"), ("air.json", "{}"), ("baterai.json", "[]"), ("pengingat.json", "{}"), ("rak.json", "{}"), ("waktu.json", "{}"),
-            ("naskah.txt", "Selamat pagi semua"), ("kalender/a1b2.ics", "BEGIN:VCALENDAR"), ("pintasan/Kerja é.lnk", "L"),
+            ("naskah.txt", "Selamat pagi semua"), ("kalender/a1b2.ics", "BEGIN:VCALENDAR"), (KERJA, "L"),
             // Yang tidak boleh atau tidak perlu ikut.
             ("hook-token.txt", "Authorization: Bearer RAHASIA-NGODING"), ("cuaca.json", "null"), ("kurs.json", "{}"), ("lirik/x.json", "{}"), ("wallpaper/asli.json", "{}"), ("kalender/a1b2.tmp", "x"), ("catatan.rusak", "x"), ("taskbar-asli.txt", "1"), ("menu-mulai.json", "{}"), ("pembaruan.json", "{}"),
         ] {
@@ -381,7 +382,7 @@ mod tests {
         assert_eq!((b.path.file_name().unwrap().to_str().unwrap(), b.at, list(&d.safe())), ("HanzDeck Rust 2026-12-24 140500.zip", NOW, vec![b.clone()]));
         let all = contents(&b);
         let names: Vec<&str> = all.iter().map(|x| x.0.as_str()).collect();
-        assert_eq!(names, ["pengaturan.json", "tugas.json", "catatan.json", "uang.json", "air.json", "baterai.json", "pengingat.json", "rak.json", "waktu.json", "naskah.txt", "kalender/a1b2.ics", "pintasan/Kerja é.lnk"]);
+        assert_eq!(names, ["pengaturan.json", "tugas.json", "catatan.json", "uang.json", "air.json", "baterai.json", "pengingat.json", "rak.json", "waktu.json", "naskah.txt", "kalender/a1b2.ics", KERJA]);
         assert!(all.iter().all(|x| !String::from_utf8_lossy(&x.1).contains("RAHASIA")));
         assert_eq!(fs::read_dir(d.safe()).unwrap().count(), 1, "tidak ada sisa berkas sementara");
     }

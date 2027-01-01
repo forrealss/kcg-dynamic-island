@@ -84,3 +84,10 @@ jobs:
       - name: Foto layar
         if: ${{ !cancelled() }}
         run: uji/foto.sh foto layar - 2 820 01 4
+
+  # Arsip untuk diunduh pengguna, dicoba tanpa diterbitkan. Lama, jadi hanya bila diminta.
+  kemas:
+    if: contains(github.event.head_commit.message, '[kemas]')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kemas.yml

@@ -4,7 +4,7 @@ use crate::{
     core::chat::{Failure, Fault, Model, Turn, wire},
     news::{Link, News},
     settings::ChatProvider,
-    win::{http::{self, Halt, Open, Server}, window::Handle},
+    win::http::{self, Halt, Open, Server},
 };
 use std::{
     sync::{Arc, Mutex},
@@ -175,7 +175,7 @@ mod tests {
     use super::*;
     use crate::win::http::fake::{answer as reply, chunk, flow, serve};
     use std::{sync::mpsc::channel, thread::sleep};
-    use Handle;
+    use crate::win::window::Handle;
 
     fn request(provider: ChatProvider) -> Request {
         Request { provider, key: "kunci-uji-123".into(), model: "model-uji".into(), system: "s".into(), turns: vec![Turn { by_user: true, text: "Halo".into() }] }

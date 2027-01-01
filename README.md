@@ -45,7 +45,7 @@ Kalau file `.exe`-nya dipindah, matikan lalu nyalakan lagi **Mulai saat masuk Wi
 
 ## Linux dan macOS (beta)
 
-Kodenya sama dengan versi Windows, dengan lapisan sistem sendiri. Setiap perubahan diuji di mesin Linux dan macOS milik GitHub, tetapi **belum banyak dicoba di komputer sungguhan**. Kalau ada yang aneh, tulis di [Issues](../../issues).
+Kodenya sama dengan versi Windows, dengan lapisan sistem sendiri. Setiap perubahan dijalankan dan diuji di mesin Linux dan macOS milik GitHub, tetapi **belum pernah dicoba di komputer sungguhan**, misalnya dengan GNOME, KDE, atau MacBook. Kalau ada yang aneh, tulis di [Issues](../../issues).
 
 ### Linux
 
@@ -69,6 +69,7 @@ Sebagian fitur memakai program yang biasanya sudah terpasang. Yang tidak ada han
 | Menyalin teks dari layar | `tesseract-ocr` |
 | Ucapan | `speech-dispatcher` atau `espeak-ng` |
 | Pratinjau PDF dan video | `poppler-utils`, `mpv` |
+| Dialog memilih berkas | `zenity` atau `kdialog`, atau portal desktopnya |
 
 ### macOS
 
@@ -76,7 +77,7 @@ Sebagian fitur memakai program yang biasanya sudah terpasang. Yang tidak ada han
 2. Programnya belum ditandatangani Apple, jadi saat pertama dibuka macOS menolaknya. Buka **Pengaturan Sistem → Privasi & Keamanan**, lalu klik **Buka Juga**.
 3. Ikonnya ada di bar menu. Klik kanan untuk membuka Pengaturan atau menutupnya.
 
-Izin diminta hanya saat fiturnya dipakai: Perekaman Layar untuk tangkapan layar, Aksesibilitas untuk tempel langsung dan tombol volume, Lokasi untuk nama jaringan Wi-Fi, serta Kamera dan Bluetooth.
+Izin diminta hanya saat fiturnya dipakai: Perekaman Layar untuk tangkapan layar, Aksesibilitas untuk tempel langsung, Lokasi untuk nama jaringan Wi-Fi, serta Kamera dan Bluetooth.
 
 ### Yang berbeda dari versi Windows
 
@@ -85,7 +86,8 @@ Izin diminta hanya saat fiturnya dipakai: Perekaman Layar untuk tangkapan layar,
 | Dock, bar atas, Stage Manager | ada; panel bawaan desktopnya tetap tampil | tidak ada, karena milik macOS tidak bisa diganti |
 | Notifikasi aplikasi lain | yang datang sejak HanzDeck berjalan | tidak dibuka macOS untuk aplikasi lain |
 | Pratinjau berkas dengan tombol spasi | hanya dari notch dan rak | hanya dari notch dan rak |
-| Menu aplikasi di bar atas, ikon tersembunyi, Cast | tidak ada | tidak ada |
+| Cast, ikon tersembunyi, dan menu aplikasi lain di bar atas | tidak ada | tidak ada |
+| Mengganti indikator volume bawaan | hanya bila desktopnya belum punya | tidak bisa |
 
 ## Isinya
 

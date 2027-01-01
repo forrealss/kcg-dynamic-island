@@ -8,16 +8,9 @@ on:
 permissions: {}
 
 jobs:
-  bangun:
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - { mesin: ubuntu-22.04, nama: linux-x64 }
-          - { mesin: ubuntu-22.04-arm, nama: linux-arm64 }
-          - { mesin: macos-15, nama: macos }
-    runs-on: ${{ matrix.mesin }}
-    timeout-minutes: 45
+  cocokkan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
@@ -28,22 +21,13 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          VERSION="${TAG#hanzdeck-rust-beta-v}"
-          grep -qx "version = \"$VERSION\"" Cargo.toml || { echo "::error::Tag $TAG tidak cocok dengan versi di Cargo.toml"; exit 1; }
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-      - name: Pasang Rust
-        run: |
-          rustup toolchain install
-          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -qq && sudo apt-get install -yqq --no-install-recommends poppler-utils > /dev/null; fi
-      - name: Tes
-        run: uji/tes.sh
-      - name: Bangun dan kemas
-        run: kemas/kemas.sh "${{ matrix.nama }}" "$VERSION" rilis
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ matrix.nama }}
-          path: rilis/
-          if-no-files-found: error
+          grep -qx "version = \"${TAG#hanzdeck-rust-beta-v}\"" Cargo.toml || { echo "::error::Tag $TAG tidak cocok dengan versi di Cargo.toml"; exit 1; }
+
+  bangun:
+    needs: cocokkan
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kemas.yml
 
   terbitkan:
     needs: bangun

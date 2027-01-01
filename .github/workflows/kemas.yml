@@ -1,0 +1,41 @@
+name: Kemas HanzDeck untuk Linux dan macOS
+
+# Dipakai alur rilis beta, dan alur uji bila pesan commit-nya memuat [kemas]. Hasilnya belum diterbitkan di sini.
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  bangun:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mesin: ubuntu-22.04, nama: linux-x64 }
+          - { mesin: ubuntu-22.04-arm, nama: linux-arm64 }
+          - { mesin: macos-15, nama: macos }
+    runs-on: ${{ matrix.mesin }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pasang Rust dan yang dibutuhkan
+        run: |
+          rustup toolchain install
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -qq && sudo apt-get install -yqq --no-install-recommends poppler-utils xvfb xauth > /dev/null; fi
+      - name: Tes
+        run: uji/tes.sh
+      - name: Bangun dan kemas
+        run: uji/lapor.sh "Membangun ${{ matrix.nama }}" kemas/kemas.sh "${{ matrix.nama }}" "$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)" rilis
+      - name: Coba hasilnya
+        run: uji/lapor.sh "Kemasan ${{ matrix.nama }}" uji/kemasan.sh "${{ matrix.nama }}" rilis
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.nama }}
+          path: rilis/
+          if-no-files-found: error
+          retention-days: 3

@@ -201,7 +201,7 @@ pub fn program_of(a: &App, target: &str) -> String {
     if target.to_lowercase().ends_with(".exe") { target.into() } else { a.part::<Running>().map_or(String::new(), |r| r.known.path_of(target)) }
 }
 
-const LINK: &str = if cfg!(target_os = "linux") { ".desktop" } else { ".lnk" };
+pub const LINK: &str = if cfg!(target_os = "linux") { ".desktop" } else { ".lnk" };
 fn is_link(path: &str) -> bool {
     path.to_lowercase().ends_with(LINK)
 }

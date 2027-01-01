@@ -13,7 +13,7 @@ use crate::{
     lang::t,
     news::{Link, News},
     options::{Editor, Rows},
-    win::{fans::{self, Service, Setup}, sensors::{self, HardwareSensors, NetworkSpeed}, system::Stats, window::Handle},
+    win::{fans::{self, Service, Setup}, sensors::{self, HardwareSensors, NetworkSpeed}, system::Stats},
 };
 use std::{
     any::Any,
@@ -388,7 +388,7 @@ mod tests {
     #[ignore = "membaca sensor laptop ini lewat thread latarnya"]
     fn sensor_laptop_lewat_thread_latar() {
         let ((to, asks), (send, news)) = (channel(), channel());
-        let link = Link::new(send, Handle::default());
+        let link = Link::new(send, crate::win::window::Handle::default());
         let thread = std::thread::spawn(move || work(asks, link));
         let ask = |keep, sensors, network, disk| {
             to.send(Ask { keep, sensors, network, disk, battery: false }).unwrap();

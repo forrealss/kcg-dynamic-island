@@ -7,7 +7,7 @@ use std::{
     os::{
         fd::AsRawFd,
         unix::{
-            fs::PermissionsExt,
+            fs::{MetadataExt, PermissionsExt},
             net::{UnixListener, UnixStream},
         },
     },
@@ -47,7 +47,9 @@ fn short_lived() -> PathBuf {
         let folder = std::env::temp_dir().join(format!("hanzdeck-{}", unsafe { libc::getuid() }));
         let _ = fs::create_dir(&folder);
         let _ = fs::set_permissions(&folder, fs::Permissions::from_mode(0o700));
-        folder
+        // Folder sementara dipakai bersama; yang dibuat pengguna lain tidak boleh dipercaya.
+        let mine = fs::symlink_metadata(&folder).is_ok_and(|m| m.is_dir() && m.uid() == unsafe { libc::getuid() });
+        if mine { folder } else { default_folder() }
     })
 }
 fn mark(folder: &Path) -> u64 {

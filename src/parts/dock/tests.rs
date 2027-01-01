@@ -255,7 +255,7 @@ fn pintasan_disalin_ke_folder_sendiri() {
         std::fs::write(&link, text).unwrap();
         crate::core::shelf::name_of(&actions::keep(&data, &s, &known).target).to_owned()
     };
-    assert_eq!([keep("satu"), keep("satu"), keep("dua"), keep("satu")], ["Kerja.lnk", "Kerja.lnk", "Kerja 2.lnk", "Kerja.lnk"]);
+    assert_eq!([keep("satu"), keep("satu"), keep("dua"), keep("satu")], ["Kerja", "Kerja", "Kerja 2", "Kerja"].map(|n| format!("{n}{}", actions::LINK)));
     std::fs::remove_dir_all(folder).unwrap();
 }
 

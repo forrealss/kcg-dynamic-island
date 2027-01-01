@@ -282,10 +282,10 @@ mod tests {
         m.own.insert("chrome.profile2".into());
         let second = m.find("Chrome.Profile2", r"C:\Program Files\Google\Chrome\chrome.exe");
         let pin = DockItem { id: "Chrome.Profile2".into(), arguments: "--profile".into(), ..DockItem::app("Kerja", r"C:\pintasan.lnk") };
-        assert!(m.is(&pin, &second) && !m.is(&DockItem::app("Chrome", r"shell:AppsFolder\Chrome"), &second));
+        assert!(m.is(&pin, &second) && !m.is(&DockItem::app("Chrome", &format!("{FOLDER}Chrome")), &second));
         assert_eq!(m.pin("Apa saja", "x.lnk", "", r"C:\Program Files\Google\Chrome\chrome.exe", "").target, format!("{FOLDER}Chrome"));
         assert_eq!(m.pin("Skrip", r"C:\a.lnk", "", r"C:\Windows\System32\cmd.exe", "").program, "", "program penjalan tidak diingat");
-        assert_eq!(m.path_of(r"shell:AppsFolder\telegram.desktop"), r"D:\Telegram\Telegram.exe");
+        assert_eq!(m.path_of(&format!("{FOLDER}telegram.desktop")), r"D:\Telegram\Telegram.exe");
     }
 
     #[test]
