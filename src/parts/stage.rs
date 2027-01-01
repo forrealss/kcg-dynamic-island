@@ -1,5 +1,5 @@
 //! Stage Manager: jajaran jendela di tepi kiri atau kanan tiap layar.
-use super::{Part, pictures::Pictures, running::Running};
+use super::{Part, dock_icons::dock_icon, pictures::Pictures, running::Running};
 use crate::{
     Act,
     app::{App, Board, View},
@@ -231,7 +231,7 @@ impl Lane {
         let edge = if on { 2.0 } else { 1.0 };
         g.frame(r.inset(edge / 2.0, edge / 2.0), 9.0 * k, if on { ui.th.accent } else { ui.th.track }, edge);
         let icon = rect(r.x - 6.0 * k, r.bottom() + 12.0 * k - 34.0 * k, 34.0 * k, 34.0 * k);
-        if let Some(p) = icons::plain(&a.link(), "jajar", &c.app.target, 68).or_else(|| if c.app.path.is_empty() { None } else { icons::plain(&a.link(), "jajar", &c.app.path, 68) }) {
+        if let Some(p) = dock_icon(a, &c.app.target, &c.app.name, "", 68).or_else(|| if c.app.path.is_empty() { None } else { icons::plain(&a.link(), "jajar", &c.app.path, 68) }) {
             g.picture(&p, icons::inside(&p, icon), 0.0);
         }
         if c.leaving || self.hide.to() > 0.0 {

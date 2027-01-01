@@ -2226,6 +2226,16 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     shot(&mut a, "semua-halaman");
     a.show_all = false;
     parts::photos(&mut a, &shot);
+    for (light, color, name) in [(false, "", "gelap"), (true, "", "terang"), (false, "aksen", "aksen")] {
+        a.set.theme = if light { NotchTheme::Light } else { NotchTheme::Dark };
+        (a.th, a.set.bar_color) = (Theme::of(&a.set, light), color.into());
+        a.set.bar_right = vec![crate::settings::BarItem::Weather, crate::settings::BarItem::Cpu, crate::settings::BarItem::Ram, crate::settings::BarItem::Network, crate::settings::BarItem::Tray, crate::settings::BarItem::Language, crate::settings::BarItem::Bluetooth, crate::settings::BarItem::Wifi, crate::settings::BarItem::Volume, crate::settings::BarItem::Battery, crate::settings::BarItem::Search, crate::settings::BarItem::Control, crate::settings::BarItem::Clock];
+        if let Some(s) = parts::bar::Bar::photo(&mut a) {
+            let _ = std::fs::write(to.join(format!("bar-{name}.bmp")), bmp(&s));
+        }
+    }
+    (a.set.theme, a.set.bar_color) = (NotchTheme::Dark, String::new());
+    a.th = Theme::of(&a.set, false);
     for (right, name) in [(false, "kiri"), (true, "kanan")] {
         if let Some(s) = parts::stage::Stage::photo(&mut a, right) {
             let _ = std::fs::write(to.join(format!("jajar-{name}.bmp")), bmp(&s));

@@ -3,6 +3,7 @@
 //! Setiap fitur adalah satu `Part` di berkasnya sendiri. Keadaannya disimpan di dalam dirinya, perintahnya datang
 //! sebagai `Act::Part(nama, perintah, angka)`, dan hasil kerja thread latar sebagai `News::Part(nama, isi)`.
 //! Untuk menambah fitur: buat berkasnya, lalu daftarkan di `all`.
+pub mod bar;
 pub mod color;
 pub mod dock_icons;
 pub mod flyout;
@@ -133,6 +134,7 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(shelf::Shelf::default())),
         Some(Box::new(search::Search::default())),
         Some(Box::new(start::Start::default())),
+        Some(Box::new(bar::Bar::default())),
         Some(Box::new(pictures::Pictures::default())),
         Some(Box::new(stage::Stage::default())),
         Some(Box::new(prompter::Prompter::new(store.0.clone()))),

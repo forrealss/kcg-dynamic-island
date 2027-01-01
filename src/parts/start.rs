@@ -1,5 +1,5 @@
 //! Menu Mulai: sematan, semua aplikasi, dan pencarian. Bergaya klasik sebagai panel, atau laci selebar layar.
-use super::{Part, glass, menu::Item, search::{self, Search}};
+use super::{Part, dock_icons::dock_icon, glass, menu::Item, search::{self, Search}};
 use crate::{
     Act, ScrollId,
     app::{App, Board, View},
@@ -385,7 +385,7 @@ impl Start {
     fn icon(&self, a: &App, g: &Gfx, i: usize, r: Rect) {
         let e = &self.entries[i];
         let pixels = (r.w * self.monitor.dpi.max(1.25)).ceil() as u32;
-        if let Some(p) = app_icon(a, &e.app.target, &e.app.name, &e.icon, pixels) {
+        if let Some(p) = dock_icon(a, &e.app.target, &e.app.name, &e.icon, pixels) {
             g.picture(&p, icons::inside(&p, r), 0.0);
         }
     }
@@ -475,11 +475,6 @@ impl Start {
         self.dismiss(a, false, now);
         apps::open(target, arguments);
     }
-}
-
-/// Ikon aplikasi untuk Menu Mulai: pilihan pengguna, lalu ikon asli dari Windows.
-fn app_icon(a: &App, target: &str, _name: &str, custom: &str, pixels: u32) -> Option<Arc<Picture>> {
-    icons::plain(&a.link(), "mulai", if custom.is_empty() { target } else { custom }, pixels)
 }
 
 /// Aplikasi untuk sebuah sematan Windows; None bila sudah tidak terpasang.

@@ -78,7 +78,7 @@ impl View {
             left: Strip::new("bar", false),
             right: Strip::new("bar", false),
             theme: Theme::of(&Settings::default(), false),
-            tint: Color::default(),
+            tint: glass::base(false),
             glass: None,
             full: false,
             shown: false,
