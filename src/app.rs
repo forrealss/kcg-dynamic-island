@@ -2514,6 +2514,57 @@ impl App {
     }
 }
 
+#[test]
+fn pengingat_ibadah_diucapkan_dulu_baru_azannya() {
+    let mut a = App::trial("ibadah");
+    let file = a.store.0.join("azan.mp3");
+    std::fs::create_dir_all(&a.store.0).unwrap();
+    std::fs::write(&file, "bukan rekaman sungguhan").unwrap();
+    (a.set.prayer_sound, a.set.prayer_voice, a.set.prayer_early_minutes) = (PrayerSound::File, true, 10);
+    a.set.prayer_sound_file = file.to_string_lossy().into();
+    let time = || prayer::Time { name: "Magrib".into(), at: 64_800, alerts: true };
+    // Kabarnya sengaja tidak diteruskan, supaya tidak ada yang berbunyi saat menguji.
+    let spoken = |a: &App| a.news.try_iter().filter_map(|n| if let News::Spoken(n) = n { Some(n) } else { None }).collect::<Vec<_>>();
+
+    a.call(time(), true, 0, 0.0);
+    assert_eq!(a.alert.take().unwrap().title, "10 menit lagi Magrib");
+    assert!(spoken(&a).is_empty(), "pengingat awal tidak disusul azan");
+
+    a.call(time(), false, 0, 0.0);
+    let alert = a.alert.take().unwrap();
+    assert_eq!((alert.title.as_str(), alert.sound), ("Waktunya Magrib", Some(AlertSound::None)));
+    let turn = spoken(&a);
+    assert_eq!(turn, [a.spoken.load(Relaxed)]);
+    a.order(alert.actions[0].1);
+    assert_ne!(turn, [a.spoken.load(Relaxed)], "yang dihentikan selagi diucapkan tidak menyusul berbunyi");
+    a.heard(News::Spoken(turn[0]), 0.0);
+    assert!(a.adzan.is_none());
+
+    a.set.quiet_mode = true;
+    a.call(time(), false, 0, 0.0);
+    assert!(a.alert.is_none() && spoken(&a).is_empty(), "mode tenang");
+    let _ = std::fs::remove_dir_all(a.folder());
+}
+
+#[test]
+fn ketikan_berhenti_di_batasnya_dan_esc_menutup_notch() {
+    let mut a = App::trial("batas");
+    let id = FieldId::Part("terjemah.kotak");
+    a.open_page(Page::Translate, 0.0);
+    a.focus_on(id);
+    a.insert(id, &"x".repeat(3999));
+    a.insert(id, "éé");
+    assert_eq!(a.field(id).chars().count(), 4000);
+    a.insert(id, "lagi");
+    assert!(a.field(id).ends_with("xé"));
+    a.fields.get_mut(&id).unwrap().all();
+    a.insert(id, "baru");
+    assert_eq!(a.field(id), "baru", "yang dipilih digantikan");
+    a.key(VK_ESCAPE);
+    assert!(a.focus.is_none() && !a.ctl.open);
+    let _ = std::fs::remove_dir_all(a.folder());
+}
+
 #[cfg(test)]
 fn bmp(s: &Surface) -> Vec<u8> {
     let px = on_wallpaper(s);

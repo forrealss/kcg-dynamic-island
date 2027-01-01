@@ -120,17 +120,19 @@ impl Chat {
         r.note("Disimpan terenkripsi di Windows Credential Manager, bukan di berkas pengaturan. Pemakaian ditagih penyedia ke akun Anda.");
         for (i, p) in PROVIDERS.iter().enumerate() {
             let button = |label: &'static str, what: &'static str| (label, Action::Part(("tanya", what, i as i64)));
+            // Selalu diikuti satu keterangan walau kosong, supaya baris di bawahnya tidak bergeser selagi diketik.
             if self.has_key(p.id) {
                 r.item(p.name, Editor::Said(t("Tersimpan"), vec![button("Hapus", "hapus-kunci")]));
+                r.tell(String::new());
                 continue;
             }
             let (id, busy) = (DRAFTS[i], matches!(self.checks[i], Check::Busy));
             r.item(p.name, Editor::Secret { id, long: a.field(id).encode_utf16().count(), enabled: !busy, buttons: vec![button("Simpan", "simpan-kunci"), button("Buat", "situs-kunci")] });
-            match &self.checks[i] {
-                Check::Busy => r.tell(f("Memeriksa kunci ke {0}.", &[&p.name])),
-                Check::Said(text) => r.tell(text.clone()),
-                Check::Idle => {}
-            }
+            r.tell(match &self.checks[i] {
+                Check::Busy => f("Memeriksa kunci ke {0}.", &[&p.name]),
+                Check::Said(text) => text.clone(),
+                Check::Idle => String::new(),
+            });
         }
 
         r.head("Jawaban");
@@ -138,10 +140,9 @@ impl Chat {
         r.note("Contoh: jawab dengan santai, atau selalu beri contoh kode C#.");
 
         r.head("Terjemahan");
-        let mut languages = vec![("Bahasa tampilan", "")];
-        languages.extend(translation::codes().map(|c| (translation::name(c, lang::code()).unwrap_or(c), c)));
-        let now = translation::codes().find(|c| *c == s.translate_to).unwrap_or("");
-        r.choice("Terjemahkan ke", &languages, now, |s, v| s.translate_to = v.into());
+        let mut languages = vec![("Bahasa tampilan", String::new())];
+        languages.extend(translation::codes().map(|c| (translation::name(c, lang::code()).unwrap_or(c), c.to_owned())));
+        r.choice("Terjemahkan ke", &languages, s.translate_to.clone(), |s, v| s.translate_to = v);
         r.toggle("Terjemahkan sendiri saat berhenti mengetik", s.translate_live, |s, on| s.translate_live = on);
         r.note("Memakai penyedia dan model yang sama dengan Tanya AI. Bila dimatikan, tekan Enter untuk menerjemahkan.");
 

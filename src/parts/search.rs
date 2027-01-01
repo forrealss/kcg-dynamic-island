@@ -423,10 +423,11 @@ mod tests {
     fn mengetik_lalu_memilih_dengan_papan_ketik() {
         super::super::trial("cari", |a| {
             a.with::<Search>(|s, a| s.sample(a, ""));
-            assert_eq!(typed(a, " kal ", 1000.0), ["Kalender", "Kalkulator", "Toko Kalung", "Cari \"kal\" di web"]);
+            // Aplikasi, lalu halaman dan bagian Pengaturan yang namanya sama.
+            assert_eq!(typed(a, " kal ", 1000.0), ["Kalender", "Kalkulator", "Kalender", "Kalender", "Toko Kalung", "Cari \"kal\" di web"]);
             a.with::<Search>(|s, a| {
                 assert_eq!(s.wake(a, 0.0), Some(1000.0 + PAUSE), "berkas menunggu ketikannya berhenti");
-                assert!(s.key(a, FIELD, VK_UP.0, 0.0) && s.at == 3 && s.key(a, FIELD, VK_DOWN.0, 0.0) && s.at == 0, "berputar di kedua ujung");
+                assert!(s.key(a, FIELD, VK_UP.0, 0.0) && s.at == 5 && s.key(a, FIELD, VK_DOWN.0, 0.0) && s.at == 0, "berputar di kedua ujung");
                 assert!(s.key(a, FIELD, VK_ESCAPE.0, 0.0) && s.shown.is_empty() && a.field(FIELD).is_empty());
                 assert!(!s.key(a, FIELD, VK_ESCAPE.0, 0.0), "Esc berikutnya menutup notch");
             });

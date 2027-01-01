@@ -150,7 +150,7 @@ pub struct Options {
     found: Option<Vec<(usize, Option<String>)>>,
     find: Field,
     field: Field,
-    /// Yang sedang diketik rahasia, jadi hanya tampak sebagai titik-titik.
+    /// Baris yang terakhir diketik rahasia, jadi hanya tampak sebagai titik-titik.
     hidden: bool,
     /// Enter di kolom ini sama dengan menekan tombolnya.
     sends: bool,
@@ -461,7 +461,7 @@ impl App {
     fn point_option(&mut self, m: (f32, f32), extend: bool) {
         let Some(mut o) = self.options.take() else { return };
         if let Some((r, lines)) = o.typing_box() {
-            let hidden = o.hidden;
+            let hidden = o.covered();
             let text = o.active().map(|f| shown(&f.text, hidden).into_owned()).unwrap_or_default();
             if let Ok(l) = self.gfx().layout(&text, &entry_text(WHITE, lines), if lines { r.w - 20.0 } else { 100_000.0 }, 100_000.0)
                 && let Some(f) = o.active()
@@ -475,7 +475,7 @@ impl App {
 
     fn edit_option(&mut self, f: impl FnOnce(&mut Field), now: f64) {
         let Some(mut o) = self.options.take() else { return };
-        let (place, hidden) = (o.typing_box(), o.hidden);
+        let (place, hidden) = (o.typing_box(), o.covered());
         if let Some(field) = o.active() {
             f(field);
             if let Some((r, lines)) = place
@@ -537,6 +537,10 @@ impl App {
         let Typing::Row(row) = typing else { return };
         let text = o.field.text.trim().to_owned();
         let Some(Row::Item(item)) = rows.into_iter().nth(row) else { return };
+        // Ketikan rahasia tidak pernah disimpan ke baris lain, yang isinya masuk berkas setelan.
+        if o.hidden != matches!(item.editor, Editor::Secret { .. }) {
+            return;
+        }
         match item.editor {
             Editor::Entry { now, set, valid, .. } if text != now && valid(&text) => self.change(|s| set(s, text)),
             Editor::Lines { now, set } | Editor::Text { now, set } if text != now => self.change(|s| set(s, text)),
@@ -588,7 +592,7 @@ impl App {
             }
             VK_RETURN if o.typing == Some(Typing::City) => o.city_ask = Some(now),
             VK_RETURN if !lines => {
-                let pressed = o.typing.filter(|_| o.sends);
+                let pressed = o.typing.filter(|_| o.covered() || o.sends);
                 self.commit();
                 if let Some(Typing::Row(row)) = pressed {
                     self.run_option(Hit::Button(row, 0), now);
@@ -596,7 +600,7 @@ impl App {
             }
             VK_RETURN => self.edit_option(|f| f.insert("\n", 2000), now),
             VK_A if ctrl => self.edit_option(Field::all, now),
-            VK_C | VK_X if ctrl && o.hidden => {}
+            VK_C | VK_X if ctrl && o.covered() => {}
             VK_C | VK_X if ctrl => {
                 if let Some(f) = o.active().filter(|f| !f.chosen().is_empty()) {
                     shell::copy(hwnd, f.chosen());
@@ -758,6 +762,10 @@ impl Options {
     }
     fn active(&mut self) -> Option<&mut Field> {
         Some(if self.typing? == Typing::Find { &mut self.find } else { &mut self.field })
+    }
+    /// Yang sedang diketik rahasia.
+    fn covered(&self) -> bool {
+        self.hidden && matches!(self.typing, Some(Typing::Row(_)))
     }
     fn typing_box(&self) -> Option<(Rect, bool)> {
         let want = match self.typing? {
@@ -1343,6 +1351,7 @@ fn row_height(g: &Gfx, r: &Row, w: f32, live: Option<&str>) -> f32 {
     match r {
         Row::Preview => 106.0,
         Row::Header(_) => 0.0,
+        Row::Note(text) if text.is_empty() => 0.0,
         Row::Note(text) => g.measure(text, Txt::new(12.5, WHITE).wrap(), (w - 34.0).min(620.0)).1 + 15.0,
         Row::Item(Item { editor: Editor::Lines { .. }, .. }) => 150.0,
         Row::Item(Item { editor: Editor::Ask { .. }, .. }) => 50.0,
@@ -1381,5 +1390,98 @@ impl App {
         }
         self.options = Some(o);
         Some(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        parts::chat::tests::{KEY, app},
+        win::http::fake::{answer, serve},
+    };
+
+    fn rows(a: &App) -> Vec<Row> {
+        a.option_rows()
+    }
+    fn is(r: &Row, label: &str) -> bool {
+        matches!(r, Row::Item(i) if i.label == label)
+    }
+    /// Menggambar ulang, lalu menekan tempat ini seperti dengan mouse.
+    fn press(a: &mut App, want: Hit) {
+        let o = a.options.as_ref().unwrap();
+        let (section, k) = (o.section, o.frame.scale());
+        a.option_photo(section).unwrap();
+        let r = a.options.as_ref().unwrap().hits.iter().find(|h| h.1 == want).expect("tempatnya tidak bisa ditekan").0;
+        let (x, y) = ((r.cx() * k) as i32, (r.cy() * k) as i32);
+        a.options_input(Pane::Down(x, y));
+        a.options_input(Pane::Up(x, y));
+    }
+    fn write(a: &mut App, text: &str) {
+        for c in text.encode_utf16() {
+            a.options_input(Pane::Char(c));
+        }
+    }
+
+    #[test]
+    fn kolom_rahasia() {
+        let (server, seen) = serve(|n, _, s| if n == 0 { answer(s, 401, "", "{}") } else { answer(s, 200, "", r#"{"data":[{"id":"gpt-6","created":1}]}"#) });
+        let mut a = app("rahasia", server);
+        a.open_options(Some("Tanya AI"));
+        let count = rows(&a).len();
+        let row = rows(&a).iter().position(|r| is(r, "OpenAI")).unwrap();
+        press(&mut a, Hit::Type(row));
+        let o = a.options.as_ref().unwrap();
+        assert!(o.covered() && o.typing == Some(Typing::Row(row)));
+        assert!(!o.hits.iter().any(|h| h.1 == Hit::Button(row, 0)), "belum ada yang bisa disimpan");
+        write(&mut a, KEY);
+        assert_eq!(a.options.as_ref().unwrap().field.text, KEY);
+        assert_eq!(shown(KEY, true).chars().count(), KEY.len());
+
+        // Enter sama dengan Simpan. Kuncinya ditolak, tetapi tetap ada di kolomnya untuk diperbaiki.
+        a.options_input(Pane::Key(VK_RETURN.0));
+        assert!(a.options.as_ref().unwrap().field.text.is_empty() && matches!(&rows(&a)[row + 1], Row::Note(t) if t.contains("OpenAI")));
+        assert_eq!(rows(&a).len(), count, "baris lain tidak bergeser selagi diketik");
+        a.until("ditolak", |a| matches!(&rows(a)[row + 1], Row::Note(t) if t.contains("ditolak")));
+        assert_eq!(rows(&a).len(), count);
+
+        // Lalu dengan tombolnya, dan kali ini diterima.
+        press(&mut a, Hit::Type(row));
+        a.options_input(Pane::Key(VK_END.0));
+        write(&mut a, "-lagi");
+        press(&mut a, Hit::Button(row, 0));
+        a.until("tersimpan", |a| matches!(&rows(a)[row], Row::Item(Item { editor: Editor::Said(..), .. })));
+        assert_eq!(rows(&a).len(), count);
+        let sent = seen.lock().unwrap().last().unwrap().0.clone();
+        assert!(sent.contains(&format!("Bearer {KEY}-lagi")), "ketikan kedua melanjutkan yang pertama");
+        assert!(!serde_json::to_string(&a.set).unwrap().contains(KEY));
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn ketikan_rahasia_tidak_mendarat_di_setelan() {
+        let mut a = App::trial("rahasia-nyasar");
+        a.open_options(Some("Tanya AI"));
+        let text = rows(&a).iter().position(|r| is(r, "Petunjuk tambahan untuk AI")).unwrap();
+        let o = a.options.as_mut().unwrap();
+        (o.hidden, o.typing) = (true, Some(Typing::Row(text)));
+        o.field.set(KEY);
+        a.commit();
+        assert!(a.set.chat_instructions.is_empty());
+
+        // Kolom biasa di bagian yang sama: tingginya mengikuti isinya, dan disimpan saat ditinggalkan.
+        press(&mut a, Hit::Type(text));
+        write(&mut a, "Jawab singkat");
+        for _ in 0..7 {
+            a.options_input(Pane::Key(VK_RETURN.0));
+        }
+        write(&mut a, "ya");
+        let before = a.options.as_ref().unwrap().typing_box().unwrap().0.h;
+        a.option_photo(a.options.as_ref().unwrap().section).unwrap();
+        let after = a.options.as_ref().unwrap().typing_box().unwrap();
+        assert!(after.1 && after.0.h > before + 40.0 && after.0.h <= 160.0, "{before} {after:?}");
+        a.options_input(Pane::Blur);
+        assert_eq!(a.set.chat_instructions, "Jawab singkat\n\n\n\n\n\n\nya");
+        let _ = std::fs::remove_dir_all(a.folder());
     }
 }
