@@ -14,22 +14,11 @@ use crate::{
     news::News,
     options::{Action, Editor, Rows, Value},
     settings::Settings,
-    win::shell,
+    win::{ask, shell, window::{Handle, handle}},
 };
 use std::{
     any::Any,
     path::{Path, PathBuf},
-};
-use windows::{
-    Win32::{
-        Foundation::HWND,
-        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree},
-        UI::{
-            Shell::{Common::COMDLG_FILTERSPEC, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH},
-            WindowsAndMessaging::{IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_YESNO, MessageBoxW},
-        },
-    },
-    core::{HSTRING, w},
 };
 
 const NAME: &str = "cadangan";
@@ -219,7 +208,7 @@ impl Part for Backup {
             "pilih" => {
                 let folder = self.folder(&a.set);
                 a.on_shell(
-                    move || choose(HWND(owner as *mut _), &folder),
+                    move || choose(handle(owner), &folder),
                     |a, file| {
                         if let Some(file) = file {
                             a.with::<Backup>(|b, a| b.restore(a, file));
@@ -228,7 +217,7 @@ impl Part for Backup {
                 );
             }
             "ganti-folder" => a.on_shell(
-                move || shell::pick_folder(HWND(owner as *mut _), &t("Pilih folder cadangan")),
+                move || shell::pick_folder(handle(owner), &t("Pilih folder cadangan")),
                 |a, folder| {
                     if let Some(folder) = folder {
                         a.change(|s| s.backup_folder = folder);
@@ -314,24 +303,10 @@ pub fn rows(r: &mut Rows, a: &App) {
 }
 
 /// Memilih cadangan lalu memastikannya ke pengguna.
-fn choose(owner: HWND, folder: &Path) -> Option<PathBuf> {
-    let file = unsafe {
-        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-        d.SetTitle(&HSTRING::from(t("Pilih cadangan"))).ok()?;
-        d.SetOptions(d.GetOptions().ok()? | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM).ok()?;
-        d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("ZIP"), pszSpec: w!("*.zip") }]).ok()?;
-        if let Ok(at) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(folder.as_os_str()), None) {
-            let _ = d.SetFolder(&at);
-        }
-        d.Show(Some(owner)).ok()?;
-        let path = d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-        let text = path.to_string().ok();
-        CoTaskMemFree(Some(path.0.cast()));
-        text?
-    };
+fn choose(owner: Handle, folder: &Path) -> Option<PathBuf> {
+    let file = shell::pick_file_from(owner, &t("Pilih cadangan"), ("ZIP", "*.zip"), &folder.to_string_lossy())?;
     let question = t("Semua catatan, tugas, keuangan, dan pengaturan diganti dengan isi cadangan ini, lalu HanzDeck dimulai ulang. Data sekarang dicadangkan dulu. Lanjutkan?");
-    let answer = unsafe { MessageBoxW(Some(owner), &HSTRING::from(question), w!("HanzDeck"), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) };
-    (answer == IDYES).then(|| file.into())
+    ask::agree(owner.0 as isize, &question).then(|| file.into())
 }
 
 /// Foto baris cadangan dan pembaruan di Pengaturan, kartu peringatannya, dan notch tertutup selama mengunduh.

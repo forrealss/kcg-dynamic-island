@@ -18,7 +18,6 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 
 /// Jenis berkas yang bisa menjadi ikon.
 pub const TYPES: [&str; 5] = ["svg", "png", "ico", "webp", "jpg"];
@@ -121,7 +120,7 @@ fn want(link: &Link, key: Key) -> Icon {
 
 /// Threadnya selesai begitu antreannya habis, jadi tidak ada yang menganggur menahan memori.
 fn work(link: Link) {
-    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    crate::win::com_alone();
     while let Some(key) = kept(|k| {
         let next = k.waiting.pop_front();
         k.workers -= usize::from(next.is_none());
@@ -144,7 +143,7 @@ fn work(link: Link) {
             });
         }
     }
-    unsafe { CoUninitialize() };
+    crate::win::com_end();
 }
 
 fn make(key: &Key) -> Option<Picture> {
@@ -275,7 +274,7 @@ fn tested(link: &Link, key: Key) -> Icon {
         return made.0.map_or(Icon::None, Icon::Ready);
     }
     if !key.custom.is_empty() || !key.pack.is_empty() {
-        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        crate::win::com_alone();
         let own = if key.custom.is_empty() { in_pack(&key.pack, &key.name, &key.target) } else { Some(PathBuf::from(&key.custom)) };
         if let Some(p) = own.and_then(|f| from_file(&f, key.px)) {
             return Icon::Ready(Arc::new(p));
@@ -313,7 +312,7 @@ mod tests {
     #[test]
     #[ignore = "membaca ikon bawaan Windows di laptop ini"]
     fn ikon_bawaan_windows_terbaca() {
-        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        crate::win::com_alone();
         for target in [r"shell:AppsFolder\Microsoft.Windows.Explorer", "shell:RecycleBinFolder", r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", r"C:\Windows\System32\charmap.exe"] {
             let p = make(&Key { target: target.into(), name: String::new(), custom: String::new(), pack: String::new(), px: 77 }).unwrap();
             let solid = p.pixels.chunks_exact(4).filter(|c| c[3] > 24).count() as f32 / (p.w * p.h) as f32;
@@ -331,7 +330,7 @@ mod tests {
             .map(|n| {
                 let targets = targets.clone();
                 std::thread::spawn(move || {
-                    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+                    crate::win::com_alone();
                     let mut bad = vec![];
                     for px in (32..200).skip(n).step_by(7) {
                         for (i, target) in targets.iter().enumerate() {

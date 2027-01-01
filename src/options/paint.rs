@@ -234,7 +234,7 @@ impl Options {
     // ---------------------------------------------------------------- jendela
 
     /// `k` skala layarnya.
-    pub(super) fn draw(&mut self, app: &App, s: &Surface, k: f32, now: f64) -> windows::core::Result<()> {
+    pub(super) fn draw(&mut self, app: &App, s: &Surface, k: f32, now: f64) -> crate::gfx::Result<()> {
         let g = app.gfx();
         let look = Look::of(&app.th, hex(&app.set.accent));
         g.begin(s)?;
@@ -415,7 +415,7 @@ impl Options {
         }
         let text = rect(x, y, end - x - 3.0, tall);
         self.entries.push(Entry { row: None, at: text, lines: false });
-        draw_field(p, &self.find, text, word(13.0, look.ink), false, false, typing.then_some(now - self.typed));
+        draw_field(p, &self.find, text, word(13.0, look.ink), false, typing.then_some(now - self.typed));
     }
 
     /// Kaki jendela; tingginya mengikuti kabarnya, dan diambil dari bawah `main`.
@@ -743,19 +743,20 @@ impl Options {
         if !typing {
             shown.set(text);
         }
-        let (f, hidden) = if typing { (&self.field, self.hidden) } else { (&shown, false) };
+        let masked = (typing && self.hidden).then(|| self.field.masked());
+        let f = if typing { masked.as_ref().unwrap_or(&self.field) } else { &shown };
         let ink = entry_text(p.look.ink, lines);
         let mut inner = r.inset(INSET.0, INSET.1);
         // Isi kolom jadwal berada di tengah kolomnya, seperti isi satu baris.
         if lines && matches!(self.rows_at.get(i), Some(at) if at.h == r.h) {
-            let tall = p.g.measure(&super::shown(&f.text, hidden), ink, inner.w).1;
+            let tall = p.g.measure(&f.text, ink, inner.w).1;
             inner.y += p.px.at((inner.h - tall).max(0.0) / 2.0);
         }
         if f.text.is_empty() {
             let ghost = word(14.0, p.look.ink.fade(0.55));
             p.write(hint, r.x + 12.0, r.y + p.px.mid(r.h, p.size("", ghost, 0.0).1), r.w - 24.0, ghost);
         }
-        draw_field(p, f, inner, ink, lines, hidden, typing.then_some(now - self.typed));
+        draw_field(p, f, inner, ink, lines, typing.then_some(now - self.typed));
         self.entries.push(Entry { row: Some(i), at: inner, lines });
     }
 
@@ -900,9 +901,9 @@ fn choice_text(c: Color, chosen: bool) -> Txt {
     if chosen { t.bold() } else { t }
 }
 
-fn draw_field(p: &Paper, f: &Field, r: Rect, ink: Txt, lines: bool, hidden: bool, caret: Option<f64>) {
-    let (g, text) = (p.g, shown(&f.text, hidden));
-    let Ok(l) = g.layout(&text, &Txt { wrap: true, top: true, ..ink }, if lines { r.w } else { 100_000.0 }, 100_000.0) else { return };
+fn draw_field(p: &Paper, f: &Field, r: Rect, ink: Txt, lines: bool, caret: Option<f64>) {
+    let g = p.g;
+    let Ok(l) = g.layout(&f.text, &Txt { wrap: true, top: true, ..ink }, if lines { r.w } else { 100_000.0 }, 100_000.0) else { return };
     let (x, y) = if lines { (r.x, r.y - f.shift) } else { (r.x - f.shift, r.y) };
     g.clip(r.inset(-2.0, -1.0));
     if caret.is_some() {

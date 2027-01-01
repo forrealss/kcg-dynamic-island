@@ -1,5 +1,6 @@
 //! Awal dan akhir: pengenalan sebelum notch muncul, dan yang baru boleh berjalan sesudahnya.
 //! Juga yang dibutuhkan pengenalan, tur, dan menu di dekat jam dari notch-nya.
+use crate::win::window::Handle;
 use super::*;
 use crate::parts::{intro::Intro, tour::Tour};
 
@@ -69,13 +70,13 @@ impl App {
         }
     }
     /// Jendela yang memiliki dialog yang dibuka di dalam `f`.
-    pub fn owned_by<T>(&mut self, hwnd: HWND, f: impl FnOnce(&mut App) -> T) -> T {
+    pub fn owned_by<T>(&mut self, hwnd: Handle, f: impl FnOnce(&mut App) -> T) -> T {
         let before = std::mem::replace(&mut self.owner, hwnd);
         let out = f(self);
         self.owner = before;
         out
     }
-    pub fn owner(&self) -> HWND {
+    pub fn owner(&self) -> Handle {
         self.owner
     }
 
@@ -95,7 +96,7 @@ impl App {
     /// Titik tengah bawah notch di layar, dalam piksel.
     pub fn below(&self) -> (i32, i32) {
         let tall = if self.ctl.open { self.open_h.to() * self.compact() } else { self.closed_h.to() };
-        (self.middle(), self.mon.top + ((self.top() + tall) * self.k()).round() as i32)
+        (self.middle(), self.mon.roof + ((self.top() + tall) * self.k()).round() as i32)
     }
     /// Letak mendatar titik panel ini di layar, dalam piksel.
     pub fn across(&self, x: f32) -> f32 {

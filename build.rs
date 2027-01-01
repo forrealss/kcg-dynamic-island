@@ -2,6 +2,10 @@
 fn main() {
     println!("cargo:rerun-if-changed=aset/hanzdeck.ico");
     println!("cargo:rerun-if-changed=build.rs");
+    // Hanya untuk Windows; di Linux dan macOS ikon dan keterangannya ada di kemasannya.
+    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os != "windows") {
+        return;
+    }
     // Baru dimuat saat pratinjau PDF, video, atau suara dibuka: memorinya hemat, dan programnya tetap jalan di Windows N yang tidak punya Media Foundation.
     for dll in ["d3d11.dll", "mfplat.dll", "windows.data.pdf.dll"] {
         println!("cargo:rustc-link-arg=/DELAYLOAD:{dll}");

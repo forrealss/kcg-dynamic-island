@@ -13,23 +13,9 @@ use crate::{
     options::Rows,
     settings::{AlertSound, Settings},
     theme::{Color, WHITE, rgba},
-    win::{
-        apps,
-        capture::{self, Area, Shot},
-        clip, icons, images,
-        sheet::Sheet,
-        shell, window::{self, Pane},
-    },
+    win::{apps, capture::{self, Area, Shot}, clip, icons, images, keys::{VK_ESCAPE, VK_RETURN}, places, sheet::Sheet, shell, window::{self, Handle, Pane, handle}},
 };
 use std::{any::Any, path::Path, sync::Arc, time::Duration};
-use windows::Win32::{
-    Foundation::HWND,
-    System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree},
-    UI::{
-        Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN},
-        Shell::{FOLDERID_Pictures, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath},
-    },
-};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Goal {
@@ -76,7 +62,7 @@ struct Stage {
     overlays: Vec<Overlay>,
     goal: Goal,
     /// Jendela yang dipakai sebelum layar pilihannya muncul.
-    previous: HWND,
+    previous: Handle,
 }
 
 #[derive(Default)]
@@ -201,18 +187,11 @@ fn folder(s: &Settings) -> String {
     if !s.capture_folder.is_empty() {
         return s.capture_folder.clone();
     }
-    unsafe {
-        let pictures = SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_DONT_VERIFY, None).ok().and_then(|p| {
-            let text = p.to_string().ok();
-            CoTaskMemFree(Some(p.0.cast()));
-            text
-        });
-        format!("{}\\Screenshots", pictures.unwrap_or_else(|| r"C:".into()))
-    }
+    places::screenshots()
 }
 
 /// Menyalin dan menyimpan satu tangkapan, di thread latar.
-fn keep(owner: HWND, size: (u32, u32), px: &[u8], copy: bool, save: bool, folder: &str, name: &str) -> Done {
+fn keep(owner: Handle, size: (u32, u32), px: &[u8], copy: bool, save: bool, folder: &str, name: &str) -> Done {
     let copied = copy
         && (0..5).any(|i| {
             if i > 0 {
@@ -293,11 +272,11 @@ impl Capture {
         let (link, owner, s) = (a.link(), a.hwnd().0 as isize, &a.set);
         let (copy, save, folder) = (s.capture_copy, s.capture_save, folder(s));
         std::thread::spawn(move || {
-            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            crate::win::com_shared();
             let Some((w, h, px)) = shot.crop(area) else { return };
             drop(shot);
             let news = match goal {
-                Goal::Picture | Goal::Whole => News::Done(keep(HWND(owner as *mut _), (w, h), &px, copy, save, &folder, &file_name(clock::local()))),
+                Goal::Picture | Goal::Whole => News::Done(keep(handle(owner), (w, h), &px, copy, save, &folder, &file_name(clock::local()))),
                 _ if capture::no_reader() => News::NoReader,
                 _ => News::Read(read((w, h), px), goal),
             };
@@ -515,7 +494,7 @@ pub fn photos_on(a: &App, (w, h): (i32, i32), pixels: Vec<u8>, window: Area, dra
     let shot = Shot { area, pixels };
     let hint = t("Seret untuk memilih area, klik untuk satu jendela, Enter untuk seluruh layar, Esc untuk batal.");
     let o = overlay(a.gfx(), &shot, area, 1.0, &hint, a.th.accent).unwrap();
-    let mut stage = Stage { shot, windows: vec![window], overlays: vec![o], goal: Goal::Picture, previous: HWND::default() };
+    let mut stage = Stage { shot, windows: vec![window], overlays: vec![o], goal: Goal::Picture, previous: Handle::default() };
     stage.moved(a.gfx(), 0, window.left + 50, window.top + 50);
     save(&stage.overlays[0].back, "tangkap-jendela");
     stage.overlays[0].start = Some(drag[0]);
@@ -537,7 +516,7 @@ pub fn photos(a: &App, save: &dyn Fn(&Surface, &str)) {
     let shot = Shot { area, pixels };
     let hint = t("Seret untuk memilih area, klik untuk satu jendela, Enter untuk seluruh layar, Esc untuk batal.");
     let Some(o) = overlay(a.gfx(), &shot, area, 1.5, &hint, a.th.accent) else { return };
-    let mut stage = Stage { shot, windows: vec![Area { left: 150, top: 150, w: 600, h: 450 }], overlays: vec![o], goal: Goal::Picture, previous: HWND::default() };
+    let mut stage = Stage { shot, windows: vec![Area { left: 150, top: 150, w: 600, h: 450 }], overlays: vec![o], goal: Goal::Picture, previous: Handle::default() };
     save(&stage.overlays[0].back, "tangkap-mulai");
     stage.moved(a.gfx(), 0, 225, 225);
     save(&stage.overlays[0].back, "tangkap-jendela");
@@ -597,15 +576,15 @@ mod tests {
 
     #[test]
     fn hasil_tangkapan_disimpan_ke_folder_pilihan() {
-        let _ = unsafe { CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED) };
+        crate::win::com_alone();
         let dir = std::env::temp_dir().join(format!("hanzdeck-tangkap-{}", std::process::id()));
         let px = vec![120u8; 600 * 300 * 4];
-        let d = keep(HWND::default(), (600, 300), &px, false, false, &dir.display().to_string(), "a.png");
+        let d = keep(Handle::default(), (600, 300), &px, false, false, &dir.display().to_string(), "a.png");
         assert!(!d.copied && d.error.is_none(), "yang tidak disalin selalu disimpan");
         assert!(std::fs::read(d.file.unwrap()).unwrap().starts_with(&[0x89, b'P', b'N', b'G']));
         assert_eq!((d.small.w, d.small.h), (240, 120));
         std::fs::write(dir.join("berkas"), "").unwrap();
-        let bad = keep(HWND::default(), (600, 300), &px, false, true, &dir.join("berkas").display().to_string(), "a.png");
+        let bad = keep(Handle::default(), (600, 300), &px, false, true, &dir.join("berkas").display().to_string(), "a.png");
         assert!(bad.file.is_none() && bad.error.is_some_and(|e| !e.is_empty()));
         std::fs::remove_dir_all(dir).unwrap();
     }

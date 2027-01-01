@@ -5,7 +5,8 @@
 //! Jendela seperti Dock dan bar tidak mengambil fokus; panel ini mengambilnya sebentar, lalu mengembalikannya.
 use super::Part;
 use crate::{
-    Field, FieldId,
+    Field,
+    FieldId,
     app::App,
     field::Go,
     geom::{Rect, rect},
@@ -18,11 +19,11 @@ use crate::{
         appwindows,
         layer::{Layer, Level},
         shell,
-        window::{self, Monitor, Pane},
+        window::{self, Handle, Monitor, Pane},
     },
 };
 use std::{collections::HashMap, rc::Rc};
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use crate::win::keys::*;
 
 /// Yang terjadi saat sebuah bagian diklik.
 pub type Run = Rc<dyn Fn(&mut App)>;
@@ -443,7 +444,7 @@ impl Flyout {
         (self.stale, self.drawn) = (false, now);
     }
 
-    fn paint(&mut self, a: &App, s: &Surface, rows: &[Row], height: f32) -> windows::core::Result<()> {
+    fn paint(&mut self, a: &App, s: &Surface, rows: &[Row], height: f32) -> crate::gfx::Result<()> {
         let (g, k, th) = (a.gfx(), self.k(), self.place.theme);
         g.begin(s)?;
         g.place(k, 0.0, 0.0);
@@ -494,7 +495,7 @@ impl Flyout {
         let s = self.spots.get(i)?;
         Some((s.slide.clone()?, Ui::slide_at(s.area, x)))
     }
-    fn layout(&self, a: &App) -> Option<windows::Win32::Graphics::DirectWrite::IDWriteTextLayout> {
+    fn layout(&self, a: &App) -> Option<crate::gfx::Layout> {
         a.gfx().layout(&self.typed.as_ref()?.0.text, &Txt::new(14.0, self.place.theme.fg).wrap().top(), 100_000.0, 100_000.0).ok()
     }
     /// Menaruh kursor di titik yang ditekan pada kolom ketiknya.
@@ -935,9 +936,10 @@ impl App {
     pub fn open_edit_menu(&mut self, theme: Theme, copies: bool, run: impl Fn(&mut App, VIRTUAL_KEY) + 'static) {
         let run = Rc::new(run);
         self.open_flyout(Beside::mouse(EDIT, theme), 190.0, move |_, s| {
-            for (label, hint, key) in [("Potong", "Ctrl+X", VK_X), ("Salin", "Ctrl+C", VK_C), ("Tempel", "Ctrl+V", VK_V)] {
+            let held = if cfg!(target_os = "macos") { "\u{2318}" } else { "Ctrl+" };
+            for (label, letter, key) in [("Potong", 'X', VK_X), ("Salin", 'C', VK_C), ("Tempel", 'V', VK_V)] {
                 let run = run.clone();
-                s.item("", t(label), move |a| run(a, key)).hint(hint).enabled(copies || key == VK_V);
+                s.item("", t(label), move |a| run(a, key)).hint(format!("{held}{letter}")).enabled(copies || key == VK_V);
             }
         });
     }
@@ -975,7 +977,7 @@ impl App {
         f.and_then(|f| f.typed.as_ref()).map_or(String::new(), |t| t.0.text.trim().to_owned())
     }
     /// Jendela panel yang terbuka, misalnya sebagai asal berkas yang diseret.
-    pub fn flyout_hwnd(&self) -> Option<windows::Win32::Foundation::HWND> {
+    pub fn flyout_hwnd(&self) -> Option<Handle> {
         self.part::<Flyouts>().and_then(|p| p.open.as_ref()).map(|f| f.layer.hwnd)
     }
 

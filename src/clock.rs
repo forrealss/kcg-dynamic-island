@@ -1,19 +1,8 @@
 //! Waktu dan tanggal. Waktu dinding disimpan sebagai detik sejak 1970 menurut jam setempat.
-use crate::{core::culture, settings::ClockStyle};
+use crate::{core::culture, settings::ClockStyle, win::time};
 use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{SystemTime, UNIX_EPOCH},
-};
-use windows::{
-    Win32::{
-        Foundation::SYSTEMTIME,
-        Globalization::{ENUM_DATE_FORMATS_FLAGS, GetDateFormatEx, GetLocaleInfoEx, LOCALE_SSHORTTIME},
-        System::{
-            SystemInformation::GetLocalTime,
-            Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION},
-        },
-    },
-    core::w,
 };
 
 pub const DAY: i64 = 86_400;
@@ -43,15 +32,12 @@ pub fn pretend(local: i64) {
 
 /// Jam dinding komputer ini.
 pub fn local() -> i64 {
-    let t = unsafe { GetLocalTime() };
-    days(t.wYear as i64, t.wMonth as i64, t.wDay as i64) * DAY + t.wHour as i64 * 3600 + t.wMinute as i64 * 60 + t.wSecond as i64 + shift() / 1000
+    time::local() + shift() / 1000
 }
 
 /// Selisih jam setempat dari UTC, dalam detik.
 pub fn offset() -> i64 {
-    let mut z = TIME_ZONE_INFORMATION::default();
-    let kind = unsafe { GetTimeZoneInformation(&mut z) };
-    -60 * (z.Bias + if kind == 2 { z.DaylightBias } else if kind == 1 { z.StandardBias } else { 0 }) as i64
+    time::offset()
 }
 
 /// Hari sejak 1970 untuk tanggal Masehi.
@@ -75,19 +61,6 @@ pub fn date(days: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + i64::from(m <= 2), m, doy - (153 * mp + 2) / 5 + 1)
 }
 
-/// Tahun, bulan, tanggal Hijriah menurut kalender Umm al-Qura bawaan Windows, yang dipakai Arab Saudi.
-pub fn umm_al_qura(days: i64) -> Option<(i64, i64, i64)> {
-    let (y, m, d) = date(days);
-    let t = SYSTEMTIME { wYear: y as u16, wMonth: m as u16, wDay: d as u16, ..Default::default() };
-    let mut text = [0u16; 32];
-    let n = unsafe { GetDateFormatEx(w!("ar-SA"), ENUM_DATE_FORMATS_FLAGS(0), Some(&t), w!("yyyy-MM-dd"), Some(&mut text), None) };
-    let text = String::from_utf16_lossy(&text[..(n as usize).saturating_sub(1)]);
-    let mut parts = text.split('-').map(|p| p.trim_matches(|c: char| !c.is_ascii_digit()).parse::<i64>().ok());
-    let found = (parts.next()??, parts.next()??, parts.next()??);
-    // Windows yang kalender Arabnya diubah ke Masehi tidak memberi tahun Hijriah.
-    (1300..1700).contains(&found.0).then_some(found)
-}
-
 /// 0 = Minggu.
 pub fn weekday(days: i64) -> usize {
     (days + 4).rem_euclid(7) as usize
@@ -105,11 +78,7 @@ pub fn set_style(style: ClockStyle) {
         ClockStyle::Hours24 => false,
         // Tes berjalan bersamaan dan hasilnya tidak boleh bergantung pada laptopnya.
         ClockStyle::Auto if cfg!(test) => false,
-        ClockStyle::Auto => {
-            let mut text = [0u16; 80];
-            let n = unsafe { GetLocaleInfoEx(None, LOCALE_SSHORTTIME, Some(&mut text)) };
-            String::from_utf16_lossy(&text[..n.max(0) as usize]).contains('h')
-        }
+        ClockStyle::Auto => time::half_day(),
     };
     HALF.store(half, Ordering::Relaxed);
 }

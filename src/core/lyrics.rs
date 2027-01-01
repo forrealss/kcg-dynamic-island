@@ -114,7 +114,7 @@ fn without_word_stamps(s: &str) -> String {
 /// Judul video biasa tidak perlu dikirim ke layanan lirik. Windows tidak membedakannya dari lagu, jadi dinilai dari bentuknya.
 pub fn looks_like_song(t: &Track) -> bool {
     let app = t.app.to_lowercase();
-    let browser = ["chrome", "msedge", "brave", "firefox", "opera", "vivaldi", "arc"].iter().any(|b| app.contains(b));
+    let browser = ["chrome", "msedge", "brave", "firefox", "opera", "vivaldi", "arc", "safari"].iter().any(|b| app.contains(b));
     (1..=120).contains(&t.title.chars().count()) && !t.title.contains("://") && (t.length == 0 || (40_000..=1_200_000).contains(&t.length)) && (!browser || !t.artist.is_empty())
 }
 

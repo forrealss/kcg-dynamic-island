@@ -30,7 +30,7 @@ pub use options::EXTRA;
 use peek::Peek;
 use std::{any::Any, collections::HashSet, path::PathBuf};
 use window::Window;
-use windows::Win32::{Foundation::RECT, UI::Input::KeyboardAndMouse::VK_LBUTTON};
+use crate::win::keys::VK_LBUTTON;
 
 /// Yang dipakai bersama oleh Dock di semua layar.
 #[derive(Default)]
@@ -242,7 +242,7 @@ impl Dock {
             for w in r.apps.iter().flat_map(|x| &x.windows) {
                 let dock = self.windows.iter().find(|d| d.device() == w.monitor).or(self.windows.first());
                 let place = dock.and_then(|d| d.tiles.iter().find(|t| t.windows().iter().any(|x| x.hwnd == w.hwnd)).and_then(|t| d.place_of(t)));
-                all.extend(place.map(|(x, y, wide, tall)| (w.hwnd, RECT { left: x, top: y, right: x + wide, bottom: y + tall })));
+                all.extend(place.map(|(x, y, wide, tall)| (w.hwnd, [x, y, x + wide, y + tall])));
             }
         }
         if let Ok(mut icons) = screen::ICONS.lock() {

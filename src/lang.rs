@@ -43,10 +43,7 @@ pub fn resolve(wanted: AppLanguage) -> &'static str {
     if let Some(l) = AVAILABLE.iter().find(|l| l.0 == wanted) {
         return l.1;
     }
-    use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
-    let mut name = [0u16; 85];
-    let n = unsafe { LCIDToLocaleName(GetUserDefaultUILanguage() as u32, Some(&mut name), 0) };
-    let name = String::from_utf16_lossy(&name[..n.max(0) as usize]).to_lowercase();
+    let name = crate::win::words::language();
     AVAILABLE.iter().find(|l| name.starts_with(l.1)).map_or("en", |l| l.1)
 }
 
@@ -85,7 +82,8 @@ impl Drop for Only {
 
 /// Menerjemahkan teks tetap. Teks buatan pengguna tidak boleh lewat sini.
 pub fn t(text: &str) -> String {
-    with(|s| s.1.as_ref().and_then(|m| m.get(text).cloned())).unwrap_or_else(|| text.to_owned())
+    let (code, found) = with(|s| (s.0, s.1.as_ref().and_then(|m| m.get(text).cloned())));
+    crate::win::wording::adapt(text, code, found.unwrap_or_else(|| text.to_owned()))
 }
 
 /// Bentuk jamak untuk jumlah ini menurut aturan CLDR.

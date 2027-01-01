@@ -1,7 +1,13 @@
-//! Hubungan ke Windows.
+//! Hubungan ke Windows. Kembarannya untuk Linux dan macOS ada di `src/unix`, dengan nama dan tanda tangan yang sama.
+use windows::Win32::{
+    System::Com::{COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize},
+    UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+};
+
 pub mod appbar;
 pub mod appmenus;
 pub mod apps;
+pub mod ask;
 pub mod appwindows;
 pub mod audio;
 pub mod bluetooth;
@@ -20,6 +26,7 @@ pub mod http;
 pub mod icons;
 pub mod keyboards;
 pub mod keyhook;
+pub mod keys;
 pub mod layer;
 pub mod media;
 pub mod net;
@@ -28,6 +35,7 @@ pub mod places;
 pub mod program;
 pub mod project;
 pub mod notices;
+pub mod pane;
 pub mod pdf;
 pub mod plain;
 pub mod radio;
@@ -45,12 +53,16 @@ pub mod speech;
 pub mod svg;
 pub mod system;
 pub mod taskbar;
+pub mod time;
 pub mod tone;
 pub mod tray;
 pub mod user;
+pub mod vault;
 pub mod wallpaper;
 pub mod wifi;
 pub mod window;
+pub mod wording;
+pub mod words;
 
 /// Mengubah volume dan kecerahan laptop ini sekejap, lalu mengembalikannya: `cargo test laptop -- --ignored`.
 #[cfg(test)]
@@ -111,6 +123,23 @@ mod laptop {
         let after = next();
         assert!(now.abs_diff(wanted) <= 2 && after.abs_diff(before) <= 2, "{before} -> {now} -> {after}");
     }
+}
+
+/// Menyiapkan thread ini untuk layanan Windows yang dipakai bersama thread lain; salah bila sudah disiapkan dengan cara lain.
+pub fn com_shared() -> bool {
+    unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok()
+}
+/// Menyiapkan thread ini untuk pekerjaan shell dan jendela, yang harus selalu dari thread yang sama.
+pub fn com_alone() -> bool {
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok()
+}
+/// Menutup yang disiapkan `com_shared` atau `com_alone`.
+pub fn com_end() {
+    unsafe { CoUninitialize() };
+}
+/// Ukuran jendela dihitung dengan piksel layar yang sebenarnya.
+pub fn sharp() {
+    let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 }
 
 /// Menjaga COM tetap hidup sampai programnya selesai.

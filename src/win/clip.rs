@@ -1,17 +1,8 @@
 //! Papan klip: mendengar perubahannya, membaca, dan menulis. Isinya tidak pernah ditulis ke disk atau log.
-use super::{icons, images, media};
-use crate::{
-    core::{
-        pixels,
-        shelf::ClipImage,
-    },
-    news::{Link, News},
-};
-use std::{
-    hash::{DefaultHasher, Hash, Hasher},
-    sync::Arc,
-    time::Duration,
-};
+pub use crate::shared::clip::*;
+use super::{icons, media};
+use crate::news::{Link, News};
+use std::{sync::Arc, time::Duration};
 use windows::{
     Win32::{
         Foundation::*,
@@ -26,19 +17,8 @@ use windows::{
     core::*,
 };
 
-/// Kabar: isinya berubah, belum dibaca.
-pub struct Changed;
-
-/// Isi yang baru disalin pengguna.
-pub enum Copied {
-    Text(String),
-    Image(ClipImage),
-}
-
 /// Lebih besar dari ini tidak dicatat, misalnya foto panorama puluhan megapiksel.
 const MOST_PIXELS: u64 = 40_000_000;
-/// Lebar gambar kecil untuk daftar.
-const SMALL: u32 = 160;
 
 /// Penanda resmi yang dipasang pengelola kata sandi agar isinya tidak dicatat.
 const SECRET: [PCWSTR; 2] = [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("Clipboard Viewer Ignore")];
@@ -178,26 +158,6 @@ pub fn read(link: Link, owner: &'static str, images: bool) {
         };
         link.send(News::Part(owner, Box::new(copied)));
     });
-}
-
-/// Memadatkan gambar untuk riwayat.
-pub fn pack((w, h): (u32, u32), mut px: Vec<u8>) -> Option<ClipImage> {
-    // Banyak aplikasi mengisi saluran transparannya dengan nol, sehingga gambarnya tampak kosong; di sini selalu dianggap penuh.
-    px.chunks_exact_mut(4).for_each(|p| p[3] = 255);
-    let print = |salt: u8| {
-        let mut all = DefaultHasher::new();
-        (salt, &px).hash(&mut all);
-        all.finish()
-    };
-    let hash = format!("{w}x{h}:{:016x}{:016x}", print(0), print(1));
-    let png = images::png((w, h), &px).ok()?;
-    // Gambar yang sangat tinggi cukup bagian tengahnya.
-    let tall = h.min(w * 3);
-    let from = ((h - tall) / 2 * w * 4) as usize;
-    let wide = w.min(SMALL);
-    let to = (wide, ((tall as u64 * wide as u64 / w as u64) as u32).max(1));
-    let small = pixels::shrink(&px[from..from + (tall * w * 4) as usize], (w, tall), to);
-    Some(ClipImage { png: Arc::new(png), small: Arc::new(icons::picture(to.0, to.1, small)), w, h, hash })
 }
 
 /// Salah bila aplikasi lain sedang memakai papan klipnya.

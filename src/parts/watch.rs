@@ -65,7 +65,7 @@ impl Watch {
         }
         let link = a.link();
         std::thread::spawn(move || {
-            let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+            crate::win::com_shared();
             link.send(News::Part("pengawas", Box::new(Seen::Here(senses::location()))));
         });
     }
@@ -81,7 +81,7 @@ fn peek(a: &App) -> Arc<AtomicBool> {
     let (on, link) = (Arc::new(AtomicBool::new(true)), a.link());
     let keep = on.clone();
     std::thread::spawn(move || {
-        let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+        crate::win::com_shared();
         let Ok(passwords) = senses::Passwords::new() else { return };
         let mut last = false;
         while keep.load(Ordering::Relaxed) {

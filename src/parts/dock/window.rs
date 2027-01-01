@@ -33,7 +33,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{VK_CONTROL, VK_LBUTTON, VK_SHIFT};
+use crate::win::keys::{VK_CONTROL, VK_LBUTTON, VK_SHIFT};
 
 const BOUNCE_HEIGHT: f64 = 16.0;
 const BOUNCE_TIME: f64 = 460.0;

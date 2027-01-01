@@ -39,7 +39,6 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 
 /// Yang tampil utuh di halaman Hari ini tanpa perlu diatur dulu.
 pub const FOR_NOTCH: [WidgetKind; 11] = {
@@ -882,7 +881,7 @@ pub fn next_photo(link: &Link, w: &Widget, pixels: u32) -> bool {
     let Some((files, mut index)) = job else { return true };
     let link = link.clone();
     std::thread::spawn(move || {
-        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        crate::win::com_shared();
         let files = files.unwrap_or_else(|| photos(Path::new(&folder)));
         let mut picture = None;
         // Berkas rusak dilewati.
@@ -903,7 +902,7 @@ pub fn next_photo(link: &Link, w: &Widget, pixels: u32) -> bool {
             }
         });
         link.send(News::Part("widget", Box::new(icons::Ready)));
-        unsafe { CoUninitialize() };
+        crate::win::com_end();
     });
     true
 }

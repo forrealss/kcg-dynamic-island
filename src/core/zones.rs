@@ -1,8 +1,7 @@
 //! Zona waktu. Aturan jam musim panasnya disusun dari data IANA, dikelompokkan menurut aturannya, dan juga mengenal nama zona Windows.
-use crate::clock::{DAY, date, day_of, days, weekday};
-use windows::Win32::{
-    Foundation::SYSTEMTIME,
-    System::Time::{SystemTimeToTzSpecificLocalTime, TzSpecificLocalTimeToSystemTime},
+use crate::{
+    clock::{DAY, date, day_of, days, weekday},
+    win::time,
 };
 
 /// Tiap baris: selisih menit dari UTC, lalu bila ada jam musim panas: selisihnya, mulai, dan akhirnya
@@ -81,28 +80,13 @@ pub fn find(name: &str) -> Option<Zone> {
     TABLE.lines().filter_map(|l| l.split_once('|')).find(|l| l.1.split(',').any(|n| n.eq_ignore_ascii_case(name))).and_then(|l| parse(l.0))
 }
 
-fn system(t: i64) -> SYSTEMTIME {
-    let ((y, m, d), s) = (date(day_of(t)), t.rem_euclid(DAY));
-    SYSTEMTIME { wYear: y as u16, wMonth: m as u16, wDay: d as u16, wHour: (s / 3600) as u16, wMinute: (s / 60 % 60) as u16, wSecond: (s % 60) as u16, ..Default::default() }
-}
-fn seconds(s: SYSTEMTIME) -> i64 {
-    days(s.wYear as i64, s.wMonth as i64, s.wDay as i64) * DAY + s.wHour as i64 * 3600 + s.wMinute as i64 * 60 + s.wSecond as i64
-}
 /// Saat ini (detik UTC) sebagai jam dinding komputer ini.
 pub fn local(utc: i64) -> i64 {
-    let mut out = SYSTEMTIME::default();
-    match unsafe { SystemTimeToTzSpecificLocalTime(None, &system(utc), &mut out) } {
-        Ok(()) => seconds(out),
-        Err(_) => utc + crate::clock::offset(),
-    }
+    time::to_local(utc).unwrap_or_else(|| utc + time::offset())
 }
 /// Selisih UTC komputer ini pada jam dinding tersebut.
 pub fn here(at: i64) -> i64 {
-    let mut out = SYSTEMTIME::default();
-    match unsafe { TzSpecificLocalTimeToSystemTime(None, &system(at), &mut out) } {
-        Ok(()) => at - seconds(out),
-        Err(_) => crate::clock::offset(),
-    }
+    time::to_utc(at).map_or_else(time::offset, |utc| at - utc)
 }
 
 #[cfg(test)]

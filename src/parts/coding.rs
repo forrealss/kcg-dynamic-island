@@ -2,7 +2,9 @@
 //! diubah setelah pengguna menekan tombolnya dan menyetujuinya, dan selalu dicadangkan dulu.
 use super::Part;
 use crate::{
-    Act, Page, ScrollId,
+    Act,
+    Page,
+    ScrollId,
     app::App,
     clock::{self, unix_ms},
     core::{
@@ -16,6 +18,7 @@ use crate::{
     settings::Settings,
     theme::{BLUE, Color, ORANGE, RED, rgb},
     ui::Ui,
+    win::{ask::{self, Mark}, program, window::Handle},
 };
 use std::{
     any::Any,
@@ -23,16 +26,6 @@ use std::{
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
     time::Duration,
-};
-use windows::{
-    Win32::{
-        Foundation::HWND,
-        Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom},
-        Storage::FileSystem::{REPLACE_FILE_FLAGS, ReplaceFileW},
-        System::SystemInformation::GetSystemDirectoryW,
-        UI::WindowsAndMessaging::*,
-    },
-    core::{HSTRING, w},
 };
 
 const LIST: ScrollId = ScrollId::Part("aicoding.sesi");
@@ -117,24 +110,24 @@ impl Coding {
     }
 
     /// Menanyai pengguna, lalu memasang atau melepas hook-nya. Jendela tanyanya di thread sendiri supaya notch tetap hidup.
-    fn toggle(&mut self, a: &App, owner: HWND) {
+    fn toggle(&mut self, a: &App, owner: Handle) {
         if self.asking || cfg!(test) {
             return;
         }
         self.asking = true;
         let (connect, file, header, link, owner) = (self.connection() == Connection::Off, self.file.clone(), self.header.clone(), a.link(), owner.0 as isize);
         std::thread::spawn(move || {
-            if say(owner, &question(connect, &file), MB_YESNO | MB_ICONQUESTION) == IDYES {
-                let done = if connect { token(&header).map_err(|e| e.to_string()).and_then(|_| rewrite(&file, |json| hooks::install(json, &curl(), &header.to_string_lossy()))) } else { rewrite(&file, hooks::remove) };
+            if ask::agree(owner, &question(connect, &file)) {
+                let done = if connect { token(&header).map_err(|e| e.to_string()).and_then(|_| rewrite(&file, |json| hooks::install(json, &program::curl(), &header.to_string_lossy()))) } else { rewrite(&file, hooks::remove) };
                 link.send(News::Part("aicoding", Box::new(Asked::Changed)));
                 match done {
                     Ok(backup) => {
                         let text = t(if connect { "Claude Code terhubung. Bila sesi yang sudah terbuka belum muncul, mulai ulang sesi itu." } else { "Hook HanzDeck sudah dilepas." });
                         let more = backup.map_or(String::new(), |b| format!("\n\n{}\n{}", t("Cadangan:"), b.display()));
-                        say(owner, &(text + &more), MB_OK | MB_ICONINFORMATION);
+                        ask::tell(owner, &(text + &more), Mark::Info);
                     }
                     Err(why) => {
-                        say(owner, &format!("{}\n{why}", t("Tidak ada yang diubah.")), MB_OK | MB_ICONWARNING);
+                        ask::tell(owner, &format!("{}\n{why}", t("Tidak ada yang diubah.")), Mark::Warning);
                     }
                 }
             }
@@ -206,7 +199,7 @@ impl Part for Coding {
     fn act(&mut self, a: &mut App, what: &str, n: i64, _now: f64) {
         if what == "hubungkan" {
             // Dari Pengaturan, jendela tanyanya milik jendela itu.
-            let owner = if n == 1 { a.options_hwnd() } else { HWND::default() };
+            let owner = if n == 1 { a.options_hwnd() } else { Handle::default() };
             self.toggle(a, owner);
         }
     }
@@ -259,9 +252,6 @@ pub fn clean(folder: &Path) -> bool {
     !c.installed || rewrite(&c.file, hooks::remove).is_ok()
 }
 
-fn say(owner: isize, text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
-    unsafe { MessageBoxW((owner != 0).then_some(HWND(owner as *mut _)), &HSTRING::from(text), w!("HanzDeck"), style | MB_SETFOREGROUND) }
-}
 fn question(connect: bool, file: &Path) -> String {
     let file = file.display();
     if connect {
@@ -274,12 +264,6 @@ fn question(connect: bool, file: &Path) -> String {
     } else {
         format!("{}\n{file}\n\n{}", t("Lepas hook HanzDeck dari:"), t("Pengaturan lain tidak diubah."))
     }
-}
-/// Program curl bawaan Windows.
-fn curl() -> String {
-    let mut path = [0u16; 260];
-    let n = unsafe { GetSystemDirectoryW(Some(&mut path)) } as usize;
-    format!(r"{}\curl.exe", String::from_utf16_lossy(&path[..n.min(path.len())]))
 }
 
 /// Mengganti isi berkasnya sekaligus, sesudah yang lama dicadangkan. Mengembalikan letak cadangannya bila berkasnya sudah ada.
@@ -310,12 +294,11 @@ fn rewrite(file: &Path, change: impl FnOnce(Option<&str>) -> Result<String, Stri
     let local = clock::local();
     let ((y, m, d), s) = (clock::date(clock::day_of(local)), local.rem_euclid(clock::DAY));
     let backup = beside(&format!(".hanzdeck-{y:04}{m:02}{d:02}-{:02}{:02}{:02}.bak", s / 3600, s / 60 % 60, s % 60));
-    let text = |p: &Path| HSTRING::from(p.as_os_str());
-    match unsafe { ReplaceFileW(&text(&file), &text(&draft), &text(&backup), REPLACE_FILE_FLAGS(0), None, None) } {
+    match program::exchange(&file, &draft, &backup) {
         Ok(()) => Ok(Some(backup)),
         Err(e) => {
             let _ = std::fs::remove_file(&draft);
-            Err(e.message())
+            Err(e)
         }
     }
 }
@@ -332,7 +315,7 @@ fn token(header: &Path) -> io::Result<String> {
         return Ok(token.into());
     }
     let mut bytes = [0u8; 32];
-    unsafe { BCryptGenRandom(None, &mut bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok().map_err(|e| io::Error::other(e.message()))?;
+    program::random(&mut bytes)?;
     let token: String = bytes.iter().map(|b| format!("{b:02X}")).collect();
     if let Some(folder) = header.parent() {
         std::fs::create_dir_all(folder)?;
@@ -539,7 +522,7 @@ mod tests {
         let (to, seen) = channel();
         serve(listener, token(&header).unwrap(), move |e| to.send(e).unwrap());
 
-        let json: serde_json::Value = serde_json::from_str(&hooks::install(None, &curl(), &header.to_string_lossy()).unwrap()).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&hooks::install(None, &program::curl(), &header.to_string_lossy()).unwrap()).unwrap();
         let hook = &json["hooks"]["PreToolUse"][0]["hooks"][0];
         let args = hook["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().replace(&hooks::PORT.to_string(), &port.to_string()));
         let mut run = std::process::Command::new(hook["command"].as_str().unwrap()).args(args).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();

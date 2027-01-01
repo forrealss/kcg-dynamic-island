@@ -1,8 +1,7 @@
 //! Isi kolom ketik: kursor, pilihan, dan penyuntingan. Posisi disimpan sebagai indeks byte.
-use crate::geom::{Rect, rect};
-use windows::{
-    Win32::Graphics::DirectWrite::{DWRITE_HIT_TEST_METRICS, IDWriteTextLayout},
-    core::BOOL,
+use crate::{
+    geom::{Rect, rect},
+    gfx::Layout,
 };
 
 const DOT: &str = "\u{25CF}";
@@ -39,6 +38,16 @@ impl Field {
     pub fn masked(&self) -> Field {
         let at = |i: usize| self.text[..i].chars().count() * DOT.len();
         Field { text: DOT.repeat(self.text.chars().count()), caret: at(self.caret), anchor: at(self.anchor), shift: self.shift }
+    }
+    /// Mengerjakan sesuatu pada isinya seperti yang terlihat: bila tersembunyi, setiap hurufnya menjadi bulatan.
+    pub fn seen<T>(&mut self, hidden: bool, f: impl FnOnce(&mut Field) -> T) -> T {
+        if !hidden {
+            return f(self);
+        }
+        let mut m = self.masked();
+        let out = f(&mut m);
+        self.follow_mask(&m);
+        out
     }
     /// Memakai letak kursor dari salinannya.
     pub fn follow_mask(&mut self, m: &Field) {
@@ -118,52 +127,24 @@ impl Field {
         }
     }
 
-    fn wide(&self, byte: usize) -> u32 {
-        self.text[..byte].encode_utf16().count() as u32
-    }
-    fn byte(&self, wide: u32) -> usize {
-        let mut n = 0;
-        for (i, ch) in self.text.char_indices() {
-            if n >= wide {
-                return i;
-            }
-            n += ch.len_utf16() as u32;
-        }
-        self.text.len()
-    }
-
     /// Kotak kursor di dalam tata letak teksnya.
-    pub fn caret_box(&self, l: &IDWriteTextLayout) -> Rect {
-        let (mut x, mut y, mut m) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default());
-        let _ = unsafe { l.HitTestTextPosition(self.wide(self.caret), false, &mut x, &mut y, &mut m) };
-        rect(x, y, 1.5, if m.height > 0.0 { m.height } else { 19.0 })
+    pub fn caret_box(&self, l: &Layout) -> Rect {
+        let r = l.caret(self.caret);
+        rect(r.x, r.y, 1.5, if r.h > 0.0 { r.h } else { 19.0 })
     }
-    pub fn selected(&self, l: &IDWriteTextLayout) -> Vec<Rect> {
+    pub fn selected(&self, l: &Layout) -> Vec<Rect> {
         let (a, b) = self.range();
-        if a == b {
-            return vec![];
-        }
-        let (from, to) = (self.wide(a), self.wide(b));
-        let mut all = vec![DWRITE_HIT_TEST_METRICS::default(); 64];
-        let mut n = 0;
-        match unsafe { l.HitTestTextRange(from, to - from, 0.0, 0.0, Some(&mut all), &mut n) } {
-            Ok(()) => all[..n as usize].iter().map(|m| rect(m.left, m.top, m.width.max(3.0), m.height)).collect(),
-            Err(_) => vec![],
-        }
+        if a == b { vec![] } else { l.boxes(a..b).into_iter().map(|r| Rect { w: r.w.max(3.0), ..r }).collect() }
     }
     /// Menaruh kursor di titik yang ditekan, dihitung dari sudut tata letaknya.
-    pub fn point(&mut self, l: &IDWriteTextLayout, x: f32, y: f32, extend: bool) {
-        let (mut after, mut inside, mut m) = (BOOL(0), BOOL(0), DWRITE_HIT_TEST_METRICS::default());
-        if unsafe { l.HitTestPoint(x, y, &mut after, &mut inside, &mut m) }.is_err() {
-            return;
-        }
-        self.caret = self.byte(m.textPosition + if after.as_bool() { m.length } else { 0 });
+    pub fn point(&mut self, l: &Layout, x: f32, y: f32, extend: bool) {
+        self.caret = l.at(x, y);
         if !extend {
             self.anchor = self.caret;
         }
     }
     /// Kursor naik atau turun satu baris.
-    pub fn vertical(&mut self, l: &IDWriteTextLayout, down: bool, extend: bool) {
+    pub fn vertical(&mut self, l: &Layout, down: bool, extend: bool) {
         let c = self.caret_box(l);
         let y = if down { c.bottom() + c.h / 2.0 } else { c.y - c.h / 2.0 };
         if y < 0.0 {
@@ -173,7 +154,7 @@ impl Field {
         }
     }
     /// Menggeser isinya secukupnya supaya kursornya terlihat.
-    pub fn follow(&mut self, l: &IDWriteTextLayout, w: f32, h: f32, lines: bool) {
+    pub fn follow(&mut self, l: &Layout, w: f32, h: f32, lines: bool) {
         let c = self.caret_box(l);
         let (at, size, room) = if lines { (c.y, c.h, h) } else { (c.x, 2.0, w) };
         if at < self.shift {

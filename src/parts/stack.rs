@@ -5,13 +5,12 @@
 use crate::{
     core::{chat::from_right, lyrics::Lyrics, pixels::gauss},
     geom::{Rect, rect},
-    gfx::{Gfx, Picture, Surface, Txt},
+    gfx::{Gfx, Layout, Picture, Surface, Txt},
     motion::{Anim, Ease},
     theme::{BLACK, Color, WHITE},
     win::icons,
 };
 use std::collections::BTreeMap;
-use windows::Win32::Graphics::DirectWrite::{DWRITE_READING_DIRECTION_RIGHT_TO_LEFT, IDWriteTextLayout};
 
 /// Besar baris yang tidak sedang dinyanyikan, dan lama geserannya.
 const REST: f32 = 0.84;
@@ -72,7 +71,7 @@ impl Look {
 
 /// Satu lipatan baris, letak kirinya, dan lebarnya.
 struct Fold {
-    text: IDWriteTextLayout,
+    text: Layout,
     x: f32,
     wide: f32,
 }
@@ -175,7 +174,7 @@ impl Stack {
             .filter_map(|(l, wide)| {
                 let text = g.layout(l, &style, wide + 0.1, look.size * 2.0).ok()?;
                 if back {
-                    let _ = unsafe { text.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT) };
+                    text.from_right();
                 }
                 Some(Fold { text, x: side + if look.centered { (widest - wide) / 2.0 } else { 0.0 }, wide: *wide })
             })

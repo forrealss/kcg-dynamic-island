@@ -9,7 +9,10 @@ use super::{
     },
 };
 use crate::{
-    Act, FieldId, Page, ScrollId,
+    Act,
+    FieldId,
+    Page,
+    ScrollId,
     app::App,
     core::chat::{
         self, Fault, from_right,
@@ -22,17 +25,9 @@ use crate::{
     settings::Settings,
     theme::WHITE,
     ui::Ui,
-    win::window,
+    win::{keys::{VK_ESCAPE, VK_RETURN, VK_SHIFT}, window, words},
 };
 use std::{any::Any, cell::RefCell, collections::HashMap};
-use windows::{
-    Win32::{
-        Foundation::{FreeLibrary, HMODULE},
-        System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW},
-        UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN, VK_SHIFT},
-    },
-    core::{s, w},
-};
 
 const BOX: FieldId = FieldId::Part("terjemah.kotak");
 const RESULT: ScrollId = ScrollId::Part("terjemah.hasil");
@@ -94,7 +89,7 @@ impl Translate {
         self.names.insert(code.clone(), code.clone());
         let link = a.link();
         std::thread::spawn(move || {
-            if let Some(name) = icu_name(&code, lang::code()) {
+            if let Some(name) = words::language_name(&code, lang::code()) {
                 link.send(News::Part("terjemah", Box::new(Named(code, name))));
             }
         });
@@ -321,27 +316,6 @@ impl App {
     }
 }
 
-/// Nama bahasa menurut ICU bawaan Windows, sama dengan yang dipakai versi C#. Pustakanya besar, jadi dilepas lagi.
-fn icu_name(code: &str, shown_in: &str) -> Option<String> {
-    type Name = unsafe extern "C" fn(*const u8, *const u8, *mut u16, i32, *mut i32) -> i32;
-    let (code, shown_in) = (format!("{code}\0"), format!("{shown_in}\0"));
-    let mut name = [0u16; 128];
-    let n = unsafe {
-        let icu: HMODULE = LoadLibraryExW(w!("icu.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
-        let n = GetProcAddress(icu, s!("uloc_getDisplayName")).map(|p| {
-            let p: Name = std::mem::transmute(p);
-            let mut status = 0;
-            let n = p(code.as_ptr(), shown_in.as_ptr(), name.as_mut_ptr(), name.len() as i32, &mut status);
-            if status > 0 { 0 } else { n }
-        });
-        let _ = FreeLibrary(icu);
-        n?
-    };
-    let name = String::from_utf16_lossy(name.get(..n as usize)?);
-    let first = name.chars().next()?;
-    Some(first.to_uppercase().chain(name.chars().skip(1)).collect())
-}
-
 /// Keadaan karangan untuk memotret halamannya.
 #[cfg(test)]
 pub const SHOTS: [(&str, Page, fn(&mut App)); 5] = {
@@ -461,7 +435,7 @@ mod tests {
 
     #[test]
     fn nama_bahasa_di_luar_daftar() {
-        assert_eq!((icu_name("pl", "id").as_deref(), icu_name("uk", "ru").as_deref()), (Some("Polski"), Some("Украинский")));
+        assert_eq!((words::language_name("pl", "id").as_deref(), words::language_name("uk", "ru").as_deref()), (Some("Polski"), Some("Украинский")));
         assert_eq!((other("en"), other("id"), other("ja")), ("id", "en", "en"));
     }
 }

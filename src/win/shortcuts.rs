@@ -1,4 +1,5 @@
 //! Membaca pintasan .lnk, termasuk yang tersemat di taskbar. Dipanggil dari thread yang COM-nya STA.
+pub use crate::shared::shortcuts::*;
 use std::path::Path;
 use windows::{
     Win32::{
@@ -11,17 +12,6 @@ use windows::{
     },
     core::{GUID, HSTRING, w},
 };
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Shortcut {
-    pub name: String,
-    pub path: String,
-    /// AppUserModelID yang tertulis di pintasannya; kosong bila tidak ada.
-    pub id: String,
-    /// Berkas program tujuannya.
-    pub target: String,
-    pub arguments: String,
-}
 
 pub fn read(path: &str) -> Shortcut {
     let name = Path::new(path).file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

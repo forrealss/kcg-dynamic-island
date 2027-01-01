@@ -1,10 +1,13 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
+// Sebagian kode bersama hanya terpakai di Windows, misalnya pembaca kipas laptop.
+#![cfg_attr(not(windows), allow(dead_code))]
 
 mod app;
 mod cleanup;
 mod clock;
 mod core;
 mod errors;
+mod events;
 mod field;
 mod geom;
 mod lang;
@@ -16,28 +19,20 @@ mod options;
 mod pages;
 mod parts;
 mod settings;
+mod shared;
 mod theme;
 mod ui;
+#[cfg(windows)]
+mod win;
+// Kembarannya untuk Linux dan macOS, dengan nama dan tanda tangan yang sama.
+#[cfg(not(windows))]
+#[path = "unix/mod.rs"]
 mod win;
 
 pub use field::Field;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use win::program;
-use windows::{
-    Win32::{
-        Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, LPARAM, WPARAM},
-        System::{
-            Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
-            Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE},
-        },
-        UI::{
-            HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
-            WindowsAndMessaging::PostMessageW,
-        },
-    },
-    core::w,
-};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Page {
@@ -184,16 +179,9 @@ pub enum Act {
     Refresh,
 }
 
-const SINGLE: windows::core::PCWSTR = w!("HanzDeckRust.Satu");
-
-/// HanzDeck sudah berjalan, dengan folder data yang biasa.
-fn running() -> bool {
-    unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, SINGLE).map(|h| CloseHandle(h)).is_ok() }
-}
-
 /// Folder data yang dipakai bila tidak ada `--data`.
 pub fn default_folder() -> PathBuf {
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("HanzDeck Rust")
+    program::default_folder()
 }
 
 fn main() {
@@ -201,7 +189,7 @@ fn main() {
     // Penjaga taskbar dan pemulihannya: tanpa tampilan, dan selesai sendiri.
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         [win::taskbar::WATCH, process, folder, original] => return win::taskbar::watch(process.parse().unwrap_or(0), folder.as_ref(), original == "1"),
-        [win::taskbar::RECOVER, folder] => return win::taskbar::recover(folder.as_ref(), || PathBuf::from(folder) == default_folder() && running()),
+        [win::taskbar::RECOVER, folder] => return win::taskbar::recover(folder.as_ref(), || PathBuf::from(folder) == default_folder() && program::running()),
         _ => {}
     }
     let after = |name: &str| program::value(&args, name);
@@ -219,17 +207,14 @@ fn main() {
     }
     let launch = app::Launch { by_windows: args.iter().any(|a| a == win::shell::BY_WINDOWS), language: after("--bahasa").map(str::to_owned) };
     win::keep_com();
-    unsafe {
-        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        // Dijalankan dua kali berarti meminta yang sudah berjalan memperlihatkan diri.
-        let lock = CreateMutexW(None, false, SINGLE);
-        if single && lock.is_ok() && GetLastError() == ERROR_ALREADY_EXISTS {
-            if let Some(hwnd) = win::window::of_folder(&folder).filter(|_| !launch.by_windows) {
-                let _ = PostMessageW(Some(hwnd), win::window::WM_SHOW, WPARAM(0), LPARAM(0));
-            }
-            return;
+    win::sharp();
+    win::com_alone();
+    // Dijalankan dua kali berarti meminta yang sudah berjalan memperlihatkan diri.
+    if single && !program::claim() {
+        if let Some(other) = win::window::of_folder(&folder).filter(|_| !launch.by_windows) {
+            win::window::call(other);
         }
+        return;
     }
     errors::watch(folder.clone());
     let run = || {
@@ -241,7 +226,7 @@ fn main() {
             a.open_options(Some(section));
         }
         a.run();
-        windows::core::Result::Ok(())
+        gfx::Result::Ok(())
     };
     if let Err(e) = run() {
         errors::record(&folder, &e.to_string());

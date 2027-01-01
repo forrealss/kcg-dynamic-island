@@ -1,4 +1,5 @@
 //! Wi-Fi dan Bluetooth.
+pub use crate::shared::radio::*;
 use crate::news::{Link, News};
 use windows::{
     Devices::Radios::{Radio, RadioAccessStatus, RadioKind, RadioState},
@@ -9,15 +10,6 @@ use windows::{
     Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx},
     core::Result,
 };
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Change {
-    Wifi(bool),
-    Bluetooth(bool),
-    /// Windows tidak menyediakan sakelar mode pesawat untuk aplikasi, jadi radionya diubah satu per satu; None berarti dibiarkan.
-    Airplane { wifi: Option<bool>, bluetooth: Option<bool> },
-    Hotspot(bool),
-}
 
 /// Membaca keadaannya, setelah mengubah salah satunya bila diminta.
 pub fn run(link: Link, change: Option<Change>) {
@@ -69,12 +61,6 @@ fn set(all: &[Radio], kind: RadioKind, on: bool) -> Result<bool> {
         done = r.SetStateAsync(if on { RadioState::On } else { RadioState::Off })?.join()? == RadioAccessStatus::Allowed;
     }
     Ok(done)
-}
-
-#[derive(Clone, PartialEq, Debug)]
-pub struct Network {
-    pub wifi: bool,
-    pub name: String,
 }
 
 /// Jaringan yang sedang dipakai; galat bila internetnya terputus.

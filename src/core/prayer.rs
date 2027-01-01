@@ -4,6 +4,7 @@ use crate::{
     clock::{DAY, days},
     lang::t,
     settings::{CustomTime, Place, PrayerMethod},
+    win::time,
 };
 
 pub const NAMES: [&str; 7] = ["Imsak", "Subuh", "Terbit", "Zuhur", "Asar", "Magrib", "Isya"];
@@ -196,7 +197,7 @@ pub struct Around {
 /// Tanggal Hijriah; penetapan di Indonesia bisa berbeda satu hari, jadi ada koreksinya.
 pub fn hijri(date: i64, correction: i64) -> String {
     const MONTHS: [&str; 12] = ["Muharam", "Safar", "Rabiulawal", "Rabiulakhir", "Jumadilawal", "Jumadilakhir", "Rajab", "Syakban", "Ramadan", "Syawal", "Zulkaidah", "Zulhijah"];
-    if let Some((y, m, d)) = crate::clock::umm_al_qura(date + correction) {
+    if let Some((y, m, d)) = time::umm_al_qura(date + correction) {
         return format!("{d} {} {y} H", t(MONTHS[(m as usize - 1).min(11)]));
     }
     // Cadangan: perhitungan tabel. 1 Muharam 1 H = 16 Juli 622 (Julian), yaitu hari Julian 1948440.

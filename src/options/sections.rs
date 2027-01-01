@@ -9,7 +9,7 @@ use crate::{
     pages::control::module_name,
     settings::*,
     parts::{Call, widget_art},
-    win::{shell, tone, window},
+    win::{shell, tone, window, wording},
 };
 use std::rc::Rc;
 
@@ -60,7 +60,7 @@ const CORE: [&str; 15] = ["Umum", "Tampilan", "Bilah tertutup", "Halaman", "Bera
 
 /// Bagian ini punya isi, jadi ditampilkan di daftar.
 pub fn filled(a: &App, title: &str) -> bool {
-    CORE.contains(&title) || a.parts.iter().flatten().any(|p| p.sections().contains(&title))
+    !wording::absent(title) && (CORE.contains(&title) || a.parts.iter().flatten().any(|p| p.sections().contains(&title)))
 }
 
 /// Penyusun baris, dipakai juga oleh fitur di `parts`.
@@ -186,6 +186,13 @@ pub fn build(a: &App, section: usize) -> Vec<Row> {
     for p in a.parts.iter().flatten().filter(|p| p.sections().contains(&SECTIONS[section].title)) {
         p.rows(a, SECTIONS[section].title, &mut r);
     }
+    // Yang tidak ada artinya di sistem ini tidak ditampilkan.
+    r.0.retain(|row| match row {
+        Row::Item(i) => !wording::skips(&i.label),
+        Row::Header(h) => !wording::skips(h),
+        Row::Note(n) => !wording::skips(n),
+        _ => true,
+    });
     // Teks tetapnya diterjemahkan di sini. Yang berasal dari pengguna tidak punya terjemahan, jadi tidak berubah.
     for row in &mut r.0 {
         match row {

@@ -125,7 +125,7 @@ impl Places {
         }
         let link = a.link();
         std::thread::spawn(move || {
-            let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+            crate::win::com_shared();
             link.send(News::Part("kota", Box::new(work())));
         });
     }
@@ -254,7 +254,7 @@ impl Places {
 mod tests {
     use super::{super::trial, *};
     use std::{cell::RefCell, rc::Rc};
-    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_RETURN};
+    use crate::win::keys::*;
 
     #[test]
     fn mencari_lalu_memilih_kota() {

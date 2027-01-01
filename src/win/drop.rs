@@ -1,4 +1,5 @@
 //! Menyeret berkas ke notch, dan dari notch ke aplikasi lain.
+pub use crate::shared::drop::*;
 use super::clip;
 use crate::news::{Link, News};
 use std::sync::{
@@ -20,20 +21,6 @@ use windows::{
     },
     core::{HSTRING, Ref, Result, implement},
 };
-
-/// Kabar selama ada berkas yang diseret di atas jendelanya.
-pub enum Dragged {
-    Over,
-    Left,
-    Dropped(Vec<String>),
-}
-
-/// Kabar untuk jendela yang peduli letak mouse-nya, misalnya Dock: nomor jendelanya, lalu titiknya di layar.
-pub enum Placed {
-    At(isize, i32, i32),
-    Left(isize),
-    Files(isize, i32, i32, Vec<String>),
-}
 
 /// Jendelanya menerima berkas selama nilai ini hidup.
 pub struct Target(HWND);

@@ -42,10 +42,8 @@ fn foto_keadaan() {
     if std::env::var_os("HANZDECK_KEADAAN").is_none() {
         return;
     }
-    unsafe {
-        let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
-    }
+    crate::win::sharp();
+    crate::win::com_alone();
     let mut app = App::trial("keadaan");
     let a = &mut app;
     a.sample();
@@ -171,7 +169,7 @@ fn foto_keadaan() {
 #[test]
 #[ignore = "mengukur kecepatan"]
 fn lama_menggambar() {
-    let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED) };
+    crate::win::com_alone();
     let mut app = App::trial("lama-gambar");
     app.sample();
     crate::parts::wallpaper::sample(&mut app);

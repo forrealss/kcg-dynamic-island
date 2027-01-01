@@ -10,17 +10,15 @@ use crate::{
     gfx::{Gfx, Picture},
     lang::{f, t},
     news::{Link, News},
-    win::{icons, images, pdf::Pdf, region},
+    win::{icons, images, pdf::Pdf, program, region},
 };
 use std::{
     fs::File,
     io::{self, ErrorKind, Read},
-    os::windows::fs::MetadataExt,
     path::Path,
     sync::mpsc::{Receiver, Sender, channel},
     time::{Duration, Instant, UNIX_EPOCH},
 };
-use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 
 /// Ruang paling besar untuk isinya, tanpa skala, dan skala layarnya.
 #[derive(Clone, Copy, Debug)]
@@ -58,12 +56,10 @@ type Content = (Body, f32, f32, String);
 const MOST_TEXT: u64 = 200_000;
 /// Isi arsip yang ditampilkan.
 const MOST_FILES: usize = 400;
-/// Berkas OneDrive yang belum diunduh: membacanya akan mengunduh diam-diam.
-const IN_CLOUD: u32 = 0x40_0000;
 
 pub fn start(path: String, room: Room, serial: u64, link: Link) {
     std::thread::spawn(move || {
-        let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+        crate::win::com_shared();
         let send = |news: Box<dyn std::any::Any + Send>| link.send(News::Part("pratinjau", news));
         let (content, pdf) = open(&path, room);
         let (body, w, h, detail) = content;
@@ -108,7 +104,7 @@ fn read(path: &str, room: Room) -> io::Result<(Content, Served)> {
     if info.is_dir() {
         return Ok((folder(path)?, None));
     }
-    if info.file_attributes() & IN_CLOUD != 0 {
+    if program::in_cloud(&info) {
         return Ok((card(path, vec![t("Berkas ini masih di cloud. Buka untuk mengunduhnya.")]), None));
     }
     let long = info.len();
@@ -197,7 +193,7 @@ fn folder(path: &str) -> io::Result<Content> {
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let Ok(m) = e.metadata() else { continue };
             // Tautan ke folder lain tidak diikuti, supaya tidak berputar-putar.
-            if m.file_attributes() & 0x400 != 0 {
+            if e.file_type().is_ok_and(|t| t.is_symlink()) || program::linked(&m) {
                 continue;
             }
             if m.is_dir() { waiting.push(e.path()) } else { total += m.len() }

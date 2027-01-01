@@ -1,7 +1,10 @@
 //! Keuangan: catatan uang masuk dan keluar per bulan.
 use super::{Part, kit};
 use crate::{
-    Act, FieldId, Page, ScrollId,
+    Act,
+    FieldId,
+    Page,
+    ScrollId,
     app::App,
     clock::{DAY, date, day_of, days, local},
     core::{
@@ -15,16 +18,9 @@ use crate::{
     lang::{f, t},
     news::News,
     ui::Ui,
-    win::shell,
+    win::{ask, shell},
 };
 use std::any::Any;
-use windows::{
-    Win32::{
-        Foundation::HWND,
-        UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW},
-    },
-    core::{HSTRING, w},
-};
 
 const NEW: FieldId = FieldId::Part("uang.baru");
 const ROW: f32 = 42.6;
@@ -204,8 +200,8 @@ impl Part for Wallet {
 
     fn heard(&mut self, a: &mut App, news: Box<dyn Any + Send>, _now: f64) {
         if let Ok(problem) = news.downcast::<String>() {
-            let (owner, text) = (a.hwnd().0 as isize, HSTRING::from(format!("{}\n{problem}", t("Berkas tidak bisa disimpan."))));
-            std::thread::spawn(move || unsafe { MessageBoxW(Some(HWND(owner as *mut _)), &text, w!("HanzDeck"), MB_OK | MB_ICONWARNING) });
+            let (owner, text) = (a.hwnd().0 as isize, format!("{}\n{problem}", t("Berkas tidak bisa disimpan.")));
+            std::thread::spawn(move || ask::tell(owner, &text, ask::Mark::Warning));
         }
     }
 }

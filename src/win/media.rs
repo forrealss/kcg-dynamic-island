@@ -1,4 +1,5 @@
 //! Mengikuti pemutar musik apa pun yang terdaftar di kontrol media Windows.
+pub use crate::shared::media::*;
 use crate::{
     core::media::{Track, tone},
     gfx::Picture,
@@ -23,15 +24,6 @@ use windows::{
     },
     core::*,
 };
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Ask {
-    Toggle,
-    Next,
-    Previous,
-    Seek(i64),
-    Changed,
-}
 
 /// Sisi sampul yang disimpan; cukup tajam untuk layar 200 persen.
 const COVER: u32 = 272;

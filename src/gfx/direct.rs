@@ -1,9 +1,12 @@
 //! Menggambar dengan Direct2D perangkat lunak ke bitmap di memori.
 //! Kartu grafis sengaja tidak dipakai: drivernya sendiri memakan puluhan MB di setiap proses yang membukanya.
-use crate::{geom::Rect, theme::Color};
+use super::{dib::Surface, Aids, Align, Change, Face, Line, Picture, RISE, Skin, TALL, Txt};
+use crate::{geom::{Rect, rect}, theme::Color};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
+    ops::Range,
+    sync::OnceLock,
 };
 use windows::{
     Win32::{
@@ -12,187 +15,156 @@ use windows::{
             Direct2D::{Common::*, *},
             DirectWrite::*,
             Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
-            Gdi::*,
         },
     },
     core::*,
 };
 use windows_numerics::{Matrix3x2, Vector2};
 
-pub const fn v(x: f32, y: f32) -> Vector2 {
+pub type Error = windows::core::Error;
+pub type Result<T> = windows::core::Result<T>;
+
+const fn v(x: f32, y: f32) -> Vector2 {
     Vector2 { x, y }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Align {
-    Left,
-    Center,
-    Right,
+/// Teks yang sudah ditata di dalam kotak; gaya sebagian hurufnya masih bisa diubah. Semua letaknya dihitung dalam byte.
+pub struct Layout {
+    inner: IDWriteTextLayout,
+    text: String,
+    sign: IDWriteInlineObject,
 }
-
-/// Tinggi baris: bawaan hurufnya, tetap sekian (hurufnya ikut bergeser), atau paling sedikit sekian (sisanya kosong di bawah).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Line {
-    Natural,
-    Block(f32),
-    Least(f32),
-}
-/// Jenis huruf: untuk layar besar seperti notch, untuk tulisan kecil seperti di jendela pengaturan, Segoe UI biasa, dan tulisan tangan.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Face {
-    Display,
-    Text,
-    Classic,
-    Script,
-}
-/// Letak garis dasar dan tinggi baris Segoe UI, sebagai kelipatan ukuran hurufnya.
-const RISE: f32 = 1.079;
-const TALL: f32 = 1.33;
-
-/// Gaya teks.
-#[derive(Clone, Copy, Debug)]
-pub struct Txt {
-    pub size: f32,
-    pub weight: u16,
-    pub color: Color,
-    pub align: Align,
-    pub wrap: bool,
-    pub icon: bool,
-    /// Ditulis mulai dari atas kotaknya, bukan di tengah.
-    pub top: bool,
-    /// Semua angka sama lebar, supaya jam dan hitungan tidak bergeser-geser.
-    pub digits: bool,
-    /// Diratakan per baris di dalam kotaknya, bukan kotaknya yang digeser; letak mendatarnya tidak dibulatkan ke piksel.
-    pub flush: bool,
-    /// Ditulis dari kanan ke kiri, tetapi tetap menempel di sisi yang sama.
-    pub back: bool,
-    pub face: Face,
-    pub line: Line,
-}
-
-impl Txt {
-    pub const fn new(size: f32, color: Color) -> Txt {
-        Txt { size, weight: 400, color, align: Align::Left, wrap: false, icon: false, top: false, digits: false, flush: false, back: false, face: Face::Display, line: Line::Natural }
+impl Layout {
+    fn wide_at(&self, byte: usize) -> u32 {
+        self.text[..byte.min(self.text.len())].encode_utf16().count() as u32
     }
-    pub fn bold(self) -> Txt {
-        Txt { weight: 600, ..self }
-    }
-    pub fn center(self) -> Txt {
-        Txt { align: Align::Center, ..self }
-    }
-    pub fn right(self) -> Txt {
-        Txt { align: Align::Right, ..self }
-    }
-    pub fn wrap(self) -> Txt {
-        Txt { wrap: true, ..self }
-    }
-    pub fn top(self) -> Txt {
-        Txt { top: true, ..self }
-    }
-    pub fn digits(self) -> Txt {
-        Txt { digits: true, ..self }
-    }
-    pub fn flush(self) -> Txt {
-        Txt { flush: true, ..self }
-    }
-    /// Arah bacanya menurut isinya, untuk tulisan milik pengguna seperti judul lagu dan catatan.
-    pub fn own(self, text: &str) -> Txt {
-        Txt { back: crate::core::chat::from_right(text), ..self }
-    }
-    /// Angka besar seperti jam di Beranda: sama lebar, setengah tebal, dengan tinggi baris sendiri.
-    pub fn clock(size: f32, line: f32, color: Color) -> Txt {
-        Txt { weight: 600, digits: true, line: Line::Block(line), ..Txt::new(size, color) }
-    }
-    pub fn line(self, line: Line) -> Txt {
-        Txt { line, ..self }
-    }
-    /// Memakai Segoe UI Variable Text, huruf isi jendela biasa.
-    pub const fn small(self) -> Txt {
-        Txt { face: Face::Text, ..self }
-    }
-    /// Tinggi satu barisnya.
-    pub fn tall(&self) -> f32 {
-        match self.line {
-            Line::Block(tall) => tall,
-            _ if self.icon => self.size,
-            Line::Least(tall) => tall.max(self.size * TALL),
-            Line::Natural => self.size * TALL,
+    fn byte_at(&self, wide: u32) -> usize {
+        let mut n = 0;
+        for (i, c) in self.text.char_indices() {
+            if n >= wide {
+                return i;
+            }
+            n += c.len_utf16() as u32;
         }
+        self.text.len()
     }
-    pub fn icon(size: f32, color: Color) -> Txt {
-        Txt { icon: true, align: Align::Center, ..Txt::new(size, color) }
+    fn range(&self, part: &Range<usize>) -> DWRITE_TEXT_RANGE {
+        let from = self.wide_at(part.start);
+        DWRITE_TEXT_RANGE { startPosition: from, length: self.wide_at(part.end) - from }
     }
-}
-
-/// Gambar BGRA (alpha dikalikan) yang siap dilukis.
-pub struct Picture {
-    pub w: u32,
-    pub h: u32,
-    pub pixels: Vec<u8>,
-    pub id: u64,
-}
-
-/// Tampilan latar notch.
-pub struct Skin<'a> {
-    pub floating: bool,
-    /// Tinggi saat tertutup, yang menentukan lengkung gaya melayang.
-    pub closed: f32,
-    pub top: Color,
-    pub bottom: Color,
-    pub glow: Option<Color>,
-    pub grain: i32,
-    /// Wallpaper yang diburamkan dan letaknya terhadap notch.
-    pub glass: Option<(&'a Picture, Rect)>,
-}
-
-/// Bitmap di memori yang dikirim ke layar.
-pub struct Surface {
-    pub dc: HDC,
-    bitmap: HBITMAP,
-    old: HGDIOBJ,
-    pub w: i32,
-    pub h: i32,
-    bits: *mut u8,
-}
-
-impl Surface {
-    pub fn new(w: i32, h: i32) -> Result<Surface> {
+    fn metrics(&self) -> DWRITE_TEXT_METRICS {
+        let mut m = DWRITE_TEXT_METRICS::default();
+        let _ = unsafe { self.inner.GetMetrics(&mut m) };
+        m
+    }
+    /// Lebar termasuk spasi di ujungnya, dan tinggi semua barisnya.
+    pub fn size(&self) -> (f32, f32) {
+        let m = self.metrics();
+        (m.widthIncludingTrailingWhitespace, m.height)
+    }
+    /// Lebar tanpa spasi di ujungnya.
+    pub fn wide(&self) -> f32 {
+        self.metrics().width
+    }
+    pub fn lines(&self) -> usize {
+        self.metrics().lineCount as usize
+    }
+    /// Tinggi baris pertama dan letak garis dasarnya.
+    pub fn first(&self) -> (f32, f32) {
+        let (mut all, mut n) = (vec![DWRITE_LINE_METRICS::default(); self.lines().max(1)], 0);
+        let _ = unsafe { self.inner.GetLineMetrics(Some(&mut all), &mut n) };
+        (all[0].height, all[0].baseline)
+    }
+    /// Tiap barisnya: byte akhirnya, dan tingginya.
+    pub(super) fn rows(&self) -> Vec<(usize, f32)> {
+        let (mut all, mut n, mut wide) = (vec![DWRITE_LINE_METRICS::default(); self.lines()], 0, 0);
+        let _ = unsafe { self.inner.GetLineMetrics(Some(&mut all), &mut n) };
+        all.iter()
+            .map(|m| {
+                wide += m.length;
+                (self.byte_at(wide), m.height)
+            })
+            .collect()
+    }
+    /// Kotak tulisannya di dalam tempatnya: kiri, atas, lebar tanpa spasi di ujungnya, dan tinggi.
+    pub(super) fn frame(&self) -> [f32; 4] {
+        frame(&self.inner)
+    }
+    /// Jarak baris tetap, dan letak garis dasar di dalamnya.
+    pub fn space(&self, line: f32, rise: f32) {
+        let _ = unsafe { self.inner.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, line, rise) };
+    }
+    pub fn change(&self, part: Range<usize>, to: Change) {
+        let (l, r) = (&self.inner, self.range(&part));
+        let _ = unsafe {
+            match to {
+                Change::Weight(w) => l.SetFontWeight(DWRITE_FONT_WEIGHT(w as i32), r),
+                Change::Italic => l.SetFontStyle(DWRITE_FONT_STYLE_ITALIC, r),
+                Change::Underline => l.SetUnderline(true, r),
+                Change::Size(s) => l.SetFontSize(s, r),
+                Change::Face(Face::Mono) => l.SetFontFamilyName(mono(), r),
+                Change::Face(_) => Ok(()),
+            }
+        };
+    }
+    /// Dibaca dari kanan ke kiri, jadi menempel di tepi kanan.
+    pub fn from_right(&self) {
+        let _ = unsafe { self.inner.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT) };
+    }
+    /// Baris yang melewati tinggi ini dibuang, dan yang terakhir diakhiri elipsis.
+    pub fn trim_at(&self, tall: f32) {
         unsafe {
-            let dc = CreateCompatibleDC(None);
-            let info = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
-                ..Default::default()
-            };
-            let mut bits = std::ptr::null_mut();
-            let bitmap = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0)?;
-            let old = SelectObject(dc, bitmap.into());
-            Ok(Surface { dc, bitmap, old, w, h, bits: bits.cast() })
+            let _ = self.inner.SetMaxHeight(tall);
+            let _ = self.inner.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() }, &self.sign);
         }
     }
-
-    /// Isi pikselnya (BGRA), baris atas lebih dulu.
-    pub fn pixels(&self) -> &[u8] {
-        unsafe {
-            let _ = GdiFlush();
-            std::slice::from_raw_parts(self.bits, self.w as usize * self.h as usize * 4)
-        }
+    /// Kotak kursor di depan byte ini.
+    pub fn caret(&self, byte: usize) -> Rect {
+        let (mut x, mut y, mut m) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default());
+        let _ = unsafe { self.inner.HitTestTextPosition(self.wide_at(byte), false, &mut x, &mut y, &mut m) };
+        rect(x, y, 0.0, m.height)
     }
-    pub fn pixels_mut(&mut self) -> &mut [u8] {
-        unsafe {
-            let _ = GdiFlush();
-            std::slice::from_raw_parts_mut(self.bits, self.w as usize * self.h as usize * 4)
+    /// Kotak-kotak di belakang bagian teks ini.
+    pub fn boxes(&self, part: Range<usize>) -> Vec<Rect> {
+        let (r, mut all, mut n) = (self.range(&part), vec![DWRITE_HIT_TEST_METRICS::default(); 32], 0);
+        for _ in 0..2 {
+            if unsafe { self.inner.HitTestTextRange(r.startPosition, r.length, 0.0, 0.0, Some(&mut all), &mut n) }.is_ok() {
+                break;
+            }
+            all.resize((n as usize).max(32), Default::default());
         }
+        all[..(n as usize).min(all.len())].iter().map(|m| rect(m.left, m.top, m.width, m.height)).collect()
+    }
+    /// Byte yang paling dekat dengan titik ini, sebagai letak kursor.
+    pub fn at(&self, x: f32, y: f32) -> usize {
+        let (mut after, mut inside, mut m) = (BOOL(0), BOOL(0), DWRITE_HIT_TEST_METRICS::default());
+        if unsafe { self.inner.HitTestPoint(x, y, &mut after, &mut inside, &mut m) }.is_err() {
+            return 0;
+        }
+        self.byte_at(m.textPosition + if after.as_bool() { m.length } else { 0 })
     }
 }
 
-impl Drop for Surface {
-    fn drop(&mut self) {
-        unsafe {
-            SelectObject(self.dc, self.old);
-            let _ = DeleteObject(self.bitmap.into());
-            let _ = DeleteDC(self.dc);
-        }
-    }
+fn frame(l: &IDWriteTextLayout) -> [f32; 4] {
+    let mut m = DWRITE_TEXT_METRICS::default();
+    let _ = unsafe { l.GetMetrics(&mut m) };
+    [m.left, m.top, m.width, m.height]
+}
+
+/// Huruf berjarak tetap yang terpasang.
+fn mono() -> &'static HSTRING {
+    static NAME: OnceLock<HSTRING> = OnceLock::new();
+    NAME.get_or_init(|| {
+        let has = |name: &HSTRING| unsafe {
+            let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
+            let (mut fonts, mut at, mut found) = (None, 0, BOOL(0));
+            write.GetSystemFontCollection(&mut fonts, false).ok()?;
+            fonts?.FindFamilyName(name, &mut at, &mut found).ok()?;
+            Some(found.as_bool())
+        };
+        let wanted = HSTRING::from("Cascadia Mono");
+        if has(&wanted) == Some(true) { wanted } else { HSTRING::from("Consolas") }
+    })
 }
 
 type Format = (IDWriteTextFormat, IDWriteInlineObject);
@@ -208,14 +180,11 @@ pub struct Gfx {
     brush: ID2D1SolidColorBrush,
     round: ID2D1StrokeStyle,
     tabular: IDWriteTypography,
-    fonts: [HSTRING; 4],
+    fonts: [HSTRING; 5],
     icon_font: HSTRING,
     formats: RefCell<HashMap<(bool, Face, u16, u32), Format>>,
     pictures: RefCell<Vec<Kept>>,
-    /// Bayangan yang sudah dibuat, menurut ukuran kotak, lengkung, dan pudarnya.
-    shadows: RefCell<HashMap<[u32; 4], Picture>>,
-    /// Gambar yang sudah dikecilkan, beserta nomor gambar aslinya.
-    shrunk: RefCell<Vec<(u64, std::sync::Arc<Picture>)>>,
+    pub(super) aids: Aids,
     /// Kepekatan untuk semua yang dilukis berikutnya.
     pub alpha: Cell<f32>,
     /// Piksel tiap satuan untuk membulatkan letak tulisan dan ikon, seperti di jendela versi C# yang memakai `UseLayoutRounding`: semua
@@ -224,23 +193,6 @@ pub struct Gfx {
     /// Daftar yang isinya lebih tinggi dari tempatnya pada gambar terakhir, dan apakah ada yang baru berubah.
     pub long: RefCell<Vec<crate::ScrollId>>,
     pub resized: Cell<bool>,
-}
-
-fn lines_of(l: &IDWriteTextLayout) -> Vec<DWRITE_LINE_METRICS> {
-    let mut n = 0;
-    let _ = unsafe { l.GetLineMetrics(None, &mut n) };
-    let mut all = vec![DWRITE_LINE_METRICS::default(); n as usize];
-    let _ = unsafe { l.GetLineMetrics(Some(&mut all), &mut n) };
-    all
-}
-/// Jumlah baris yang utuh di tempat setinggi `most`, paling sedikit satu.
-fn rows_in(lines: &[DWRITE_LINE_METRICS], most: f32) -> usize {
-    let mut room = most + 0.1;
-    let fit = lines.iter().take_while(|m| {
-        room -= m.height;
-        room >= 0.0
-    });
-    fit.count().clamp(lines.len().min(1), lines.len())
 }
 
 impl Gfx {
@@ -273,7 +225,7 @@ impl Gfx {
                 if found.as_bool() { first } else { HSTRING::from(names[1]) }
             };
             Ok(Gfx {
-                fonts: [pick(["Segoe UI Variable Display", "Segoe UI"]), pick(["Segoe UI Variable Text", "Segoe UI"]), HSTRING::from("Segoe UI"), pick(["Segoe Script", "Segoe UI"])],
+                fonts: [pick(["Segoe UI Variable Display", "Segoe UI"]), pick(["Segoe UI Variable Text", "Segoe UI"]), HSTRING::from("Segoe UI"), pick(["Segoe Script", "Segoe UI"]), mono().clone()],
                 icon_font: pick(["Segoe Fluent Icons", "Segoe MDL2 Assets"]),
                 factory,
                 write,
@@ -283,8 +235,7 @@ impl Gfx {
                 tabular,
                 formats: Default::default(),
                 pictures: Default::default(),
-                shadows: Default::default(),
-                shrunk: Default::default(),
+                aids: Aids::default(),
                 alpha: Cell::new(1.0),
                 grid: Cell::new(0.0),
                 long: Default::default(),
@@ -332,28 +283,17 @@ impl Gfx {
         unsafe { self.target.GetTransform(&mut m) };
         (m.m11, m.m31, m.m32)
     }
-    /// Dibulatkan ke piksel terdekat bila jendelanya memakai pembulatan.
-    pub fn snap(&self, v: f32) -> f32 {
-        match self.grid.get() {
-            0.0 => v,
-            k => (v * k).round_ties_even() / k,
-        }
-    }
-    /// Kotak sebesar ini di tengah `r`, dengan letak yang dibulatkan bila perlu.
-    pub fn middle(&self, r: Rect, w: f32, h: f32) -> Rect {
-        crate::geom::rect(r.x + self.snap((r.w - self.snap(w)) / 2.0), r.y + self.snap((r.h - self.snap(h)) / 2.0), w, h)
-    }
     /// Teks yang menyala bertahap dari kiri: penuh sampai `edge`, lalu meredup ke `rest` sejauh `soft`.
-    pub fn sung(&self, l: &IDWriteTextLayout, x: f32, y: f32, c: Color, edge: f32, soft: f32, rest: f32) {
+    pub fn sung(&self, l: &Layout, x: f32, y: f32, c: Color, edge: f32, soft: f32, rest: f32) {
         if let Some(b) = self.gradient(c, c.fade(rest), (x + edge, 0.0), (x + edge + soft, 0.0)) {
-            unsafe { self.target.DrawTextLayout(v(x, y), l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) }
+            unsafe { self.target.DrawTextLayout(v(x, y), &l.inner, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) }
         }
     }
 
     /// Sama, untuk tulisan dari kanan ke kiri: menyala dari kanan sampai `edge`.
-    pub fn sung_back(&self, l: &IDWriteTextLayout, x: f32, y: f32, c: Color, edge: f32, soft: f32, rest: f32) {
+    pub fn sung_back(&self, l: &Layout, x: f32, y: f32, c: Color, edge: f32, soft: f32, rest: f32) {
         if let Some(b) = self.gradient(c.fade(rest), c, (x + edge, 0.0), (x + edge + soft, 0.0)) {
-            unsafe { self.target.DrawTextLayout(v(x, y), l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) }
+            unsafe { self.target.DrawTextLayout(v(x, y), &l.inner, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) }
         }
     }
 
@@ -390,12 +330,6 @@ impl Gfx {
     }
     pub fn frame(&self, r: Rect, radius: f32, c: Color, width: f32) {
         unsafe { self.target.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: area(r), radiusX: radius, radiusY: radius }, self.ink(c), width, None) }
-    }
-    /// Kotak berbingkai tipis seperti `Border` di versi C#: latarnya hanya di dalam bingkainya, jadi bingkai yang tembus pandang
-    /// memperlihatkan yang ada di belakang kotaknya.
-    pub fn framed(&self, r: Rect, radius: f32, back: Color, edge: Color) {
-        self.frame(r.inset(0.5, 0.5), radius, edge, 1.0);
-        self.fill(r.inset(1.0, 1.0), radius - 0.5, back);
     }
     pub fn dot(&self, x: f32, y: f32, radius: f32, c: Color) {
         unsafe { self.target.FillEllipse(&D2D1_ELLIPSE { point: v(x, y), radiusX: radius, radiusY: radius }, self.ink(c)) }
@@ -900,37 +834,6 @@ impl Gfx {
             unsafe { self.target.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: area(r), radiusX: radius, radiusY: radius }, &brush) };
         }
     }
-    /// Gambar ini, atau salinannya yang sudah dikecilkan dengan merata-ratakan pikselnya bila `r`, tempat seluruh gambarnya, jauh lebih kecil.
-    /// Tanpa itu garis-garis kecil di gambarnya bergerigi.
-    pub fn shrunk(&self, pic: &std::sync::Arc<Picture>, r: Rect) -> std::sync::Arc<Picture> {
-        // Ukurannya bertingkat, supaya tidak dibuat ulang terus selama kotaknya membesar atau mengecil.
-        let w = ((r.w * self.base().0 / 16.0).ceil() as u32 * 16).max(16);
-        if w * 5 >= pic.w * 4 {
-            return pic.clone();
-        }
-        let mut all = self.shrunk.borrow_mut();
-        if let Some(p) = all.iter().find(|p| p.0 == pic.id && p.1.w == w) {
-            return p.1.clone();
-        }
-        let h = (w * pic.h / pic.w).max(1);
-        let pixels = crate::core::pixels::shrink(&pic.pixels, (pic.w, pic.h), (w, h));
-        let made = std::sync::Arc::new(Picture { w, h, pixels, id: pic.id ^ (w as u64) << 40 ^ 0x51 });
-        all.truncate(23);
-        all.insert(0, (pic.id, made.clone()));
-        made
-    }
-    /// Bayangan hitam di bawah kotak bersudut bulat ini, seperti `DropShadowEffect` versi C# dengan `BlurRadius` sebesar `blur`.
-    pub fn shadow(&self, r: Rect, radius: f32, blur: f32, share: f32) {
-        let key = [r.w, r.h, radius, blur].map(|v| (v * 10.0).round() as u32);
-        let mut all = self.shadows.borrow_mut();
-        let pic = all.entry(key).or_insert_with(|| {
-            let (w, h, pixels) = crate::core::pixels::soft_box((r.w, r.h), radius, blur);
-            Picture { w, h, pixels, id: key.iter().fold(0x5AD0, |id, v| id << 12 ^ id >> 50 ^ *v as u64) }
-        });
-        let before = self.alpha.replace(self.alpha.get() * share);
-        self.picture(pic, crate::geom::rect(r.x - blur, r.y - blur, pic.w as f32, pic.h as f32), 0.0);
-        self.alpha.set(before);
-    }
     /// Alas Dock, bar, dan widget: kaca dari wallpaper yang diburamkan, atau warna polos, dengan dua garis tipis di tepinya.
     /// `screen` letak layarnya menurut jendela ini, supaya kacanya tepat di atas wallpaper aslinya.
     pub fn plate(&self, r: Rect, radius: f32, glass: Option<(&Picture, Rect)>, tint: Color, light: bool, border: bool) {
@@ -966,13 +869,11 @@ impl Gfx {
         Ok(made)
     }
 
-    /// Tanda elipsis untuk teks bergaya ini.
-    pub fn ellipsis(&self, t: &Txt) -> Option<IDWriteInlineObject> {
-        self.format(t).ok().map(|f| f.1)
-    }
-
     /// Menata teks dalam kotak. Yang tidak muat diakhiri elipsis, kecuali teks yang boleh turun baris.
-    pub fn layout(&self, text: &str, t: &Txt, w: f32, h: f32) -> Result<IDWriteTextLayout> {
+    pub fn layout(&self, text: &str, t: &Txt, w: f32, h: f32) -> Result<Layout> {
+        Ok(Layout { inner: self.arrange(text, t, w, h)?, text: text.to_owned(), sign: self.format(t)?.1 })
+    }
+    fn arrange(&self, text: &str, t: &Txt, w: f32, h: f32) -> Result<IDWriteTextLayout> {
         let wide: Vec<u16> = text.encode_utf16().collect();
         let all = DWRITE_TEXT_RANGE { startPosition: 0, length: wide.len() as u32 };
         unsafe {
@@ -1010,66 +911,22 @@ impl Gfx {
         if text.is_empty() || r.w <= 0.0 {
             return;
         }
-        // Kotak yang lebarnya dibulatkan bisa sedikit lebih sempit dari tulisannya; itu belum alasan untuk memotongnya.
-        let spare = if self.grid.get() > 0.0 && !t.wrap && !t.flush { 0.5 / self.grid.get() } else { 0.0 };
-        if let Ok(l) = self.layout(text, &t, r.w + spare, r.h) {
-            let (x, y) = self.nudge(&l, r, &t);
-            self.draw(&l, x, y, t.color);
+        if let Ok(l) = self.arrange(text, &t, r.w + self.spare(&t), r.h) {
+            let (x, y) = if self.grid.get() == 0.0 { (r.x, r.y) } else { self.nudge(frame(&l), r, &t) };
+            self.write(&l, x, y, t.color);
         }
     }
-    /// Tempat melukis tulisannya. Di jendela yang membulatkan tata letak, ukuran tulisannya dibulatkan dulu, lalu letaknya, seperti di WPF.
-    fn nudge(&self, l: &IDWriteTextLayout, r: Rect, t: &Txt) -> (f32, f32) {
-        let mut m = DWRITE_TEXT_METRICS::default();
-        if self.grid.get() == 0.0 || unsafe { l.GetMetrics(&mut m) }.is_err() {
-            return (r.x, r.y);
-        }
-        let y = self.snap(r.y) + if t.top { 0.0 } else { self.snap((r.h - self.snap(m.height)) / 2.0) };
-        let x = match t.align {
-            Align::Center if !t.wrap && !t.flush => self.snap(r.x) + self.snap((r.w - self.snap(m.width)) / 2.0) - m.left,
-            Align::Right if !t.wrap && !t.flush => self.snap(r.right()) - self.snap(m.width) - m.left,
-            _ => self.snap(r.x),
-        };
-        (x, y - m.top)
+    pub fn draw(&self, l: &Layout, x: f32, y: f32, c: Color) {
+        self.write(&l.inner, x, y, c);
     }
-    /// Teks beberapa baris. Bila masih ada lanjutannya, baris terakhir yang muat diisi sampai ke tepinya lalu diakhiri elipsis, tidak berhenti
-    /// di batas kata.
-    pub fn paragraph(&self, text: &str, r: Rect, t: Txt) {
-        let t = Txt { wrap: true, ..t };
-        let Ok(l) = self.layout(text, &t, r.w, r.h) else { return };
-        let lines = lines_of(&l);
-        let shown = rows_in(&lines, r.h);
-        if shown == lines.len() {
-            let (x, y) = self.nudge(&l, r, &t);
-            return self.draw(&l, x, y, t.color);
-        }
-        let (high, last) = (lines[..shown - 1].iter().map(|m| m.height).sum::<f32>(), lines[shown - 1].height);
-        let wide: Vec<u16> = text.encode_utf16().collect();
-        let (head, rest) = wide.split_at(lines[..shown - 1].iter().map(|m| m.length as usize).sum::<usize>().min(wide.len()));
-        let rest = String::from_utf16_lossy(rest);
-        let y = self.snap(r.y) + if t.top { 0.0 } else { self.snap((r.h - self.snap(high + last)) / 2.0) };
-        let (t, x) = (Txt { top: true, ..t }, self.snap(r.x));
-        if let Ok(l) = self.layout(String::from_utf16_lossy(head).trim_end(), &t, r.w, high) {
-            self.draw(&l, x, y, t.color);
-        }
-        if let Ok(l) = self.layout(rest.lines().next().unwrap_or_default(), &Txt { wrap: false, ..t }, r.w, last) {
-            self.draw(&l, x, y + high, t.color);
-        }
-    }
-    /// Tinggi baris-baris yang utuh di kotak setinggi `most`.
-    pub fn rows_tall(&self, text: &str, t: Txt, w: f32, most: f32) -> f32 {
-        self.layout(text, &Txt { wrap: true, ..t }, w, most).map_or(0.0, |l| {
-            let lines = lines_of(&l);
-            lines[..rows_in(&lines, most)].iter().map(|m| m.height).sum()
-        })
-    }
-    pub fn draw(&self, l: &IDWriteTextLayout, x: f32, y: f32, c: Color) {
+    fn write(&self, l: &IDWriteTextLayout, x: f32, y: f32, c: Color) {
         unsafe { self.target.DrawTextLayout(v(x, y), l, self.ink(c), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) }
     }
 
     /// Lebar dan tinggi yang dibutuhkan teks.
     pub fn measure(&self, text: &str, t: Txt, w: f32) -> (f32, f32) {
         let mut m = DWRITE_TEXT_METRICS::default();
-        match self.layout(text, &Txt { align: Align::Left, top: true, ..t }, w, 10_000.0) {
+        match self.arrange(text, &Txt { align: Align::Left, top: true, ..t }, w, 10_000.0) {
             Ok(l) if unsafe { l.GetMetrics(&mut m) }.is_ok() => (m.widthIncludingTrailingWhitespace, m.height),
             _ => (0.0, 0.0),
         }
@@ -1077,7 +934,7 @@ impl Gfx {
     /// Lebar teks satu baris setelah dipotong dengan elipsis supaya muat di `most`.
     pub fn fitted(&self, text: &str, t: Txt, most: f32) -> f32 {
         let mut m = DWRITE_TEXT_METRICS::default();
-        match self.layout(text, &Txt { align: Align::Left, wrap: false, ..t }, most, 100.0) {
+        match self.arrange(text, &Txt { align: Align::Left, wrap: false, ..t }, most, 100.0) {
             Ok(l) if unsafe { l.GetMetrics(&mut m) }.is_ok() => (m.width + 0.1).min(most),
             _ => most,
         }
@@ -1085,10 +942,6 @@ impl Gfx {
     /// Lebar teks satu baris, dengan sedikit kelonggaran supaya tidak terpotong di kotak selebar ini.
     pub fn width(&self, text: &str, t: Txt) -> f32 {
         self.measure(text, Txt { wrap: false, ..t }, 10_000.0).0 + 0.1
-    }
-    /// Lebar batang gulir daftar ini sekarang; 0 bila isinya muat.
-    pub fn bar(&self, id: crate::ScrollId) -> f32 {
-        if self.long.borrow().contains(&id) { crate::ui::BAR } else { 0.0 }
     }
 }
 

@@ -21,7 +21,7 @@ use crate::{
         running::{Running, RunningApp},
     },
     settings::{DockItem, DockKind},
-    win::{appwindows, apps, drop, icons, media, places, shell, window},
+    win::{apps, appwindows, drop, icons, media, places, program, shell, window::{self, handle}},
 };
 use std::{
     cell::RefCell,
@@ -30,10 +30,7 @@ use std::{
     rc::Rc,
     time::SystemTime,
 };
-use windows::Win32::{
-    Foundation::HWND,
-    UI::Input::KeyboardAndMouse::{VK_CONTROL, VK_SHIFT},
-};
+use crate::win::keys::{VK_CONTROL, VK_SHIFT};
 
 const MOST_WINDOWS: usize = 8;
 const MOST_FILES: usize = 9;
@@ -98,7 +95,7 @@ fn fill(a: &App, s: &mut Sheet, tile: Option<&Tile>, x: &Rc<Facts>) {
             s.item("\u{E8E5}", t("Buka"), |_| apps::open(places::RECYCLE_BIN, ""));
             s.item("\u{E74D}", t("Kosongkan Tempat Sampah"), |a| {
                 let hwnd = a.hwnd().0 as isize;
-                a.on_shell(move || places::empty_recycle_bin(HWND(hwnd as *mut _)), |a, ()| a.with::<Dock>(|d, a| d.check_trash(a)));
+                a.on_shell(move || places::empty_recycle_bin(handle(hwnd)), |a, ()| a.with::<Dock>(|d, a| d.check_trash(a)));
             })
             .enabled(!x.empty);
         }
@@ -162,7 +159,7 @@ fn app(s: &mut Sheet, tile: &Tile, x: &Rc<Facts>) {
             let (own, owner) = (own.clone(), a.hwnd().0 as isize);
             let pick = move || {
                 let kinds = dock_icons::TYPES.map(|k| format!("*.{k}")).join(";");
-                shell::pick_file(HWND(owner as *mut _), &t("Pilih ikon"), (&t("Ikon dan gambar"), &kinds))
+                shell::pick_file(handle(owner), &t("Pilih ikon"), (&t("Ikon dan gambar"), &kinds))
             };
             // Di thread lain, supaya Dock dan notch tetap bergerak selama dialognya terbuka.
             a.on_shell(pick, move |a, file| {
@@ -315,7 +312,6 @@ fn inside(s: &mut Sheet, group: &DockItem, near: usize, item: &DockItem) {
 type Found = (PathBuf, SystemTime);
 
 fn recent(folder: &str) -> Vec<Found> {
-    let hidden = |m: &std::fs::Metadata| std::os::windows::fs::MetadataExt::file_attributes(m) & 6 != 0;
     let Ok(all) = std::fs::read_dir(folder) else { return vec![] };
     let mut all: Vec<Found> = all
         .flatten()
@@ -323,7 +319,7 @@ fn recent(folder: &str) -> Vec<Found> {
             let (path, m) = (f.path(), f.metadata().ok()?);
             let busy = path.extension().is_some_and(|e| ["crdownload", "part", "tmp"].iter().any(|b| e.eq_ignore_ascii_case(b)));
             let at = m.modified().ok().into_iter().chain(m.created().ok()).max()?;
-            (!busy && !hidden(&m)).then_some((path, at))
+            (!busy && !program::hidden(&m, &path)).then_some((path, at))
         })
         .collect();
     all.sort_by_key(|f| std::cmp::Reverse(f.1));

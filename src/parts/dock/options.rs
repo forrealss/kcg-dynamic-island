@@ -10,9 +10,8 @@ use crate::{
     lang::{f, t},
     options::{Action, Editor, List, Rows, Value},
     settings::*,
-    win::shell,
+    win::{shell, window::handle},
 };
-use windows::Win32::Foundation::HWND;
 
 fn px(v: i32) -> String {
     format!("{v} px")
@@ -121,7 +120,7 @@ pub fn act(a: &mut App, what: &str, n: i64) {
         "paket" => {
             let owner = a.options_hwnd().0 as isize;
             a.on_shell(
-                move || shell::pick_folder(HWND(owner as *mut _), &t("Folder paket ikon")),
+                move || shell::pick_folder(handle(owner), &t("Folder paket ikon")),
                 |a, folder| {
                     if let Some(folder) = folder {
                         a.change(|s| s.dock_icon_folder = folder);

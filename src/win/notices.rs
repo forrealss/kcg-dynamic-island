@@ -1,5 +1,6 @@
 //! Membaca notifikasi Windows. Kabar perubahannya tidak tersedia untuk aplikasi tanpa paket, dan sekali membaca butuh
 //! sekitar 0,1 detik kerja prosesor, jadi `stamp` dipakai untuk tahu kapan perlu membaca. Isinya tidak pernah disimpan.
+pub use crate::shared::notices::*;
 use crate::clock;
 use std::{io::Read, path::PathBuf, sync::OnceLock};
 use windows::{
@@ -11,18 +12,6 @@ use windows::{
     Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize},
     core::Result,
 };
-
-#[derive(Clone, PartialEq, Debug)]
-pub struct Notice {
-    pub id: u32,
-    pub app: String,
-    /// Bisa dipakai untuk membuka aplikasinya lewat shell:AppsFolder; kosong bila tidak diketahui.
-    pub app_id: String,
-    pub title: String,
-    pub text: String,
-    /// Jam setempat, detik sejak 1970.
-    pub at: i64,
-}
 
 /// Berubah setiap kali daftar notifikasi Windows berubah; None bila penandanya tidak bisa dibaca.
 /// Ini penghitung transaksi basis datanya; hanya 24 byte pertama yang dibaca, isi notifikasinya tidak.

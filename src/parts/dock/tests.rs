@@ -9,7 +9,7 @@ use crate::{
     theme::Theme,
     win::appwindows::AppWindow,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use crate::win::keys::*;
 
 const WIDE: i32 = 1920;
 const TALL: i32 = 1080;
@@ -32,7 +32,7 @@ fn usual() -> Vec<DockItem> {
     vec![of(Start), of(Search), pin(0), pin(1), pin(4), pin(5), group, of(Separator), of(Player), of(Notes), of(Control), of(Desktop), of(Downloads), of(Trash)]
 }
 fn monitor() -> Monitor {
-    Monitor { device: "contoh".into(), primary: true, left: 0, top: 0, w: WIDE, h: TALL, work: (0, 0, WIDE, TALL), dpi: 1.25, hz: 60 }
+    Monitor { device: "contoh".into(), primary: true, left: 0, top: 0, w: WIDE, h: TALL, work: (0, 0, WIDE, TALL), dpi: 1.25, hz: 60, roof: 0 }
 }
 
 fn app() -> App {
@@ -366,9 +366,7 @@ fn susunan_dan_pengaturan() {
 #[test]
 fn foto_dock() {
     let Some(to) = std::env::var_os("HANZDECK_FOTO").map(PathBuf::from) else { return };
-    unsafe {
-        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
-    }
+    crate::win::com_alone();
     let _bahasa = crate::lang::only("id");
     let _ = std::fs::create_dir_all(&to);
     let mut a = app();

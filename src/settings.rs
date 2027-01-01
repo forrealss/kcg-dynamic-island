@@ -834,6 +834,10 @@ impl Settings {
         ] {
             *v = (*v).clamp(a, b);
         }
+        // Tata letak dari sistem lain bisa menyalakan yang tidak ada di sini.
+        for (on, section) in [(&mut self.dock_on, "Dock"), (&mut self.bar_on, "Bar atas"), (&mut self.stage_on, "Stage Manager")] {
+            *on &= !crate::win::wording::absent(section);
+        }
         self.water_to = self.water_to.max(self.water_from + 1);
         if ![1, 3, 5, 7].contains(&self.lyrics_lines) {
             self.lyrics_lines = 5;

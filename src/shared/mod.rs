@@ -1,0 +1,32 @@
+//! Tipe data dan pekerjaan yang sama di semua sistem; lapisan `win` memakainya lagi dengan nama modul yang sama.
+pub mod appmenus;
+pub mod apps;
+pub mod appwindows;
+pub mod audio;
+pub mod bluetooth;
+pub mod camera;
+pub mod capture;
+pub mod clip;
+pub mod drop;
+pub mod fans;
+pub mod film;
+pub mod http;
+pub mod icons;
+pub mod images;
+pub mod keyboards;
+pub mod media;
+pub mod net;
+pub mod notices;
+pub mod outputs;
+#[cfg(test)]
+pub mod pdf;
+pub mod program;
+pub mod radio;
+pub mod secrets;
+pub mod shortcuts;
+pub mod speech;
+pub mod svg;
+pub mod system;
+pub mod tone;
+pub mod wallpaper;
+pub mod wifi;

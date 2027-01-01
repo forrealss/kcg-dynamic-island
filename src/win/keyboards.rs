@@ -1,4 +1,5 @@
 //! Bahasa dan susunan papan ketik yang terpasang di Windows.
+pub use crate::shared::keyboards::*;
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, WPARAM},
@@ -10,14 +11,6 @@ use windows::{
     },
     core::PCWSTR,
 };
-
-#[derive(Clone, PartialEq, Debug)]
-pub struct Keyboard {
-    pub layout: isize,
-    pub name: String,
-    /// Dua huruf, misalnya ID atau EN.
-    pub short: String,
-}
 
 pub fn count() -> usize {
     unsafe { GetKeyboardLayoutList(None) }.max(0) as usize

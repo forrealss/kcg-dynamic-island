@@ -4,7 +4,7 @@ use crate::{
     core::chat::{Failure, Fault, Model, Turn, wire},
     news::{Link, News},
     settings::ChatProvider,
-    win::http::{self, Halt, Open, Server},
+    win::{http::{self, Halt, Open, Server}, window::Handle},
 };
 use std::{
     sync::{Arc, Mutex},
@@ -92,7 +92,7 @@ impl Drop for Flow {
     }
 }
 
-fn net(e: windows::core::Error) -> Failure {
+fn net(e: http::Error) -> Failure {
     if http::timed_out(&e) { Fault::Timeout } else { Fault::Offline }.into()
 }
 
@@ -175,7 +175,7 @@ mod tests {
     use super::*;
     use crate::win::http::fake::{answer as reply, chunk, flow, serve};
     use std::{sync::mpsc::channel, thread::sleep};
-    use windows::Win32::Foundation::HWND;
+    use Handle;
 
     fn request(provider: ChatProvider) -> Request {
         Request { provider, key: "kunci-uji-123".into(), model: "model-uji".into(), system: "s".into(), turns: vec![Turn { by_user: true, text: "Halo".into() }] }
@@ -199,7 +199,7 @@ mod tests {
             chunk(s, "");
         });
         let (to, news) = channel();
-        let mut f = Flow::start("uji", Link::new(to, HWND::default()), Some(server), request(ChatProvider::Claude));
+        let mut f = Flow::start("uji", Link::new(to, Handle::default()), Some(server), request(ChatProvider::Claude));
         let (mut all, start, mut told) = (String::new(), Instant::now(), 0);
         let end = loop {
             let now = start.elapsed().as_secs_f64() * 1000.0;
@@ -235,7 +235,7 @@ mod tests {
             let _ = gone.send(cut);
         });
         let (to, news) = channel();
-        let mut f = Flow::start("uji", Link::new(to, HWND::default()), Some(server), request(ChatProvider::Claude));
+        let mut f = Flow::start("uji", Link::new(to, Handle::default()), Some(server), request(ChatProvider::Claude));
         news.recv_timeout(Duration::from_secs(5)).unwrap();
         f.heard(0.0);
         assert_eq!(f.take(0.0).unwrap().0, "Mulai");
@@ -269,7 +269,7 @@ mod tests {
     fn kunci_tidak_ikut_di_penjelasan_galat() {
         let (server, _) = serve(|_, _, s| reply(s, 400, "", r#"{"error":{"message":"Kunci kunci-uji-123 aneh","code":"x"}}"#));
         let (to, news) = channel();
-        let mut f = Flow::start("uji", Link::new(to, HWND::default()), Some(server), request(ChatProvider::OpenAi));
+        let mut f = Flow::start("uji", Link::new(to, Handle::default()), Some(server), request(ChatProvider::OpenAi));
         news.recv_timeout(Duration::from_secs(5)).unwrap();
         f.heard(0.0);
         assert_eq!(f.take(0.0).unwrap().1, Some(Err(Failure { fault: Fault::Unknown, detail: "Kunci ••• aneh".into() })));

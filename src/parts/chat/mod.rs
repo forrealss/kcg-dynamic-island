@@ -25,7 +25,7 @@ use std::{
     cell::{Cell, RefCell},
     path::Path,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN, VK_SHIFT};
+use crate::win::keys::{VK_ESCAPE, VK_RETURN, VK_SHIFT};
 
 const BOX: FieldId = FieldId::Part("tanya.kotak");
 const FIND: FieldId = FieldId::Part("tanya.cari");

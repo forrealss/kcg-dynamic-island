@@ -383,7 +383,7 @@ impl App {
         s.card = ((wide * scale).ceil() + 2.0, HEAD + (tall * scale * dpi).round() / dpi + GRIP + 1.0);
         let (w, h) = (s.card.0 + 2.0 * EDGE, s.card.1 + BELOW + EDGE);
         let left = (s.anchor.unwrap_or(screen) - w / 2.0).clamp(0.0, (screen - w).max(0.0));
-        (s.x, s.y) = (s.monitor.left + (left * dpi).round() as i32, s.monitor.top + (s.top * dpi).round() as i32);
+        (s.x, s.y) = (s.monitor.left + (left * dpi).round() as i32, s.monitor.roof + (s.top * dpi).round() as i32);
         let moving = s.slide.moving(now) || s.pulled.is_some();
         if let Some(surface) = s.layer.take((w * dpi).ceil() as i32, (h * dpi).ceil() as i32) {
             let shift = (s.shown(now) - 1.0) * (s.card.1 + BELOW);
@@ -399,7 +399,7 @@ impl App {
         s.stale = moving;
         self.shade = Some(s);
     }
-    fn draw_shade(&mut self, surface: &Surface, card: Rect, shift: f32, dpi: f32) -> windows::core::Result<Option<(Rect, String, f64)>> {
+    fn draw_shade(&mut self, surface: &Surface, card: Rect, shift: f32, dpi: f32) -> crate::gfx::Result<Option<(Rect, String, f64)>> {
         let g = &self.g;
         g.begin(surface)?;
         g.alpha.set(1.0);

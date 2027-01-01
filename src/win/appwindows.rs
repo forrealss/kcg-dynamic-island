@@ -1,4 +1,5 @@
 //! Jendela aplikasi lain: daftarnya, identitasnya, dan perintah untuknya.
+pub use crate::shared::appwindows::*;
 use std::collections::HashMap;
 use windows::{
     Win32::{
@@ -13,21 +14,6 @@ use windows::{
     },
     core::*,
 };
-
-/// Letak dalam piksel layar: kiri, atas, lebar, tinggi.
-pub type Place = (i32, i32, i32, i32);
-
-#[derive(Clone, PartialEq, Debug)]
-pub struct AppWindow {
-    pub hwnd: isize,
-    /// AppUserModelID; kosong bila tidak ada.
-    pub id: String,
-    pub path: String,
-    pub title: String,
-    pub minimized: bool,
-    /// Nama perangkat layarnya.
-    pub monitor: String,
-}
 
 fn h(hwnd: isize) -> HWND {
     HWND(hwnd as *mut _)

@@ -15,11 +15,10 @@ use crate::{
     win::{
         apps::{self, Installed},
         icons, shell,
-        window::Pane,
+        window::{Pane, handle},
     },
 };
 use std::{any::Any, sync::Arc};
-use windows::Win32::Foundation::HWND;
 
 type Then = Box<dyn FnOnce(&mut App, Shortcut)>;
 
@@ -138,7 +137,7 @@ impl Picker {
     fn browse(&self, a: &App, folder: bool) {
         let owner = self.sheet.id().unwrap_or(0);
         let pick = move || {
-            let owner = HWND(owner as *mut _);
+            let owner = handle(owner);
             if folder { shell::pick_folder(owner, &t("Pilih folder")) } else { shell::pick_any(owner, &t("Pilih berkas")) }
         };
         a.on_shell(pick, move |a, path| {
@@ -237,7 +236,7 @@ impl Picker {
 mod tests {
     use super::*;
     use std::{cell::RefCell, rc::Rc};
-    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_RETURN};
+    use crate::win::keys::*;
 
     #[test]
     fn memilih_aplikasi_dan_alamat_web() {

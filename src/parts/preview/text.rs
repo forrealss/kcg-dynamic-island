@@ -2,16 +2,12 @@
 use crate::{
     Field,
     field::Go,
-    geom::{Rect, rect},
-    gfx::{Gfx, Txt},
+    geom::Rect,
+    gfx::{Change, Face, Gfx, Layout, Txt},
     theme::{Theme, WHITE},
     ui::BAR,
 };
-use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
-use windows::{
-    Win32::Graphics::DirectWrite::*,
-    core::{BOOL, HSTRING},
-};
+use std::{cell::RefCell, collections::HashMap};
 
 /// Jarak tulisannya dari tepi kiri, atas, kanan, dan bawah kolomnya. Yang di atas dan bawah tidak ikut bergulir.
 pub const PAD: [f32; 4] = [22.0, 6.0, 14.0, 18.0];
@@ -23,39 +19,6 @@ pub fn edge(k: f32) -> f32 {
 }
 /// Baris yang lebih panjang dari ini hanya ditata bagian yang terlihat saja.
 const LONG: usize = 2000;
-
-/// Huruf berjarak tetap yang terpasang.
-pub fn mono() -> &'static HSTRING {
-    static NAME: OnceLock<HSTRING> = OnceLock::new();
-    NAME.get_or_init(|| {
-        let has = |name: &HSTRING| unsafe {
-            let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
-            let (mut fonts, mut at, mut found) = (None, 0, BOOL(0));
-            write.GetSystemFontCollection(&mut fonts, false).ok()?;
-            fonts?.FindFamilyName(name, &mut at, &mut found).ok()?;
-            Some(found.as_bool())
-        };
-        let wanted = HSTRING::from("Cascadia Mono");
-        if has(&wanted) == Some(true) { wanted } else { HSTRING::from("Consolas") }
-    })
-}
-pub fn whole() -> DWRITE_TEXT_RANGE {
-    DWRITE_TEXT_RANGE { startPosition: 0, length: u32::MAX }
-}
-
-/// Banyaknya satuan UTF-16 sampai byte ini, dan sebaliknya.
-pub fn wide_at(text: &str, byte: usize) -> u32 {
-    text[..byte].encode_utf16().count() as u32
-}
-fn byte_at(text: &str, wide: u32) -> usize {
-    let mut n = 0;
-    text.char_indices().find(|(_, c)| {
-        let here = n >= wide;
-        n += c.len_utf16() as u32;
-        here
-    })
-    .map_or(text.len(), |f| f.0)
-}
 
 /// Huruf pertamanya dibaca dari kanan, seperti Arab dan Ibrani.
 pub fn from_right(text: &str) -> bool {
@@ -84,14 +47,14 @@ impl Laid {
             lines.push((from, from + line.len()));
             from += line.len() + 1;
         }
-        let (tall, letter) = line(g, "x", prose, 1e6).map_or((18.0, 8.0), |l| (size_of(&l).1, size_of(&l).0));
+        let (tall, letter) = line(g, "x", prose, 1e6).map_or((18.0, 8.0), |l| (l.size().1, l.size().0));
         let pile = |w: f32| {
             let mut tops = Vec::with_capacity(lines.len() + 1);
             let mut y = 0.0;
             for (a, b) in &lines {
                 tops.push(y);
                 let part = &text[*a..*b];
-                y += if prose && !part.is_empty() { line(g, part, prose, w).map_or(tall, |l| size_of(&l).1) } else { tall };
+                y += if prose && !part.is_empty() { line(g, part, prose, w).map_or(tall, |l| l.size().1) } else { tall };
             }
             tops.push(y);
             tops
@@ -107,21 +70,14 @@ impl Laid {
     }
 }
 
-fn line(g: &Gfx, text: &str, prose: bool, room: f32) -> Option<IDWriteTextLayout> {
+fn line(g: &Gfx, text: &str, prose: bool, room: f32) -> Option<Layout> {
     let l = g.layout(text, &Txt { wrap: true, ..Txt::new(if prose { 15.0 } else { 13.0 }, WHITE).top() }, if prose { room } else { 1e6 }, 1e6).ok()?;
-    unsafe {
-        if prose && from_right(text) {
-            let _ = l.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
-        } else if !prose {
-            let _ = l.SetFontFamilyName(mono(), whole());
-        }
+    if prose && from_right(text) {
+        l.from_right();
+    } else if !prose {
+        l.change(0..text.len(), Change::Face(Face::Mono));
     }
     Some(l)
-}
-fn size_of(l: &IDWriteTextLayout) -> (f32, f32) {
-    let mut m = DWRITE_TEXT_METRICS::default();
-    let _ = unsafe { l.GetMetrics(&mut m) };
-    (m.widthIncludingTrailingWhitespace, m.height)
 }
 
 pub struct TextView {
@@ -129,7 +85,7 @@ pub struct TextView {
     /// Pilihan pengguna: pangkal dan ujungnya, dalam byte.
     pick: (usize, usize),
     /// Baris yang terlihat, beserta byte awal bagian yang ditata.
-    seen: RefCell<HashMap<usize, (usize, IDWriteTextLayout)>>,
+    seen: RefCell<HashMap<usize, (usize, Layout)>>,
 }
 
 impl TextView {
@@ -181,9 +137,7 @@ impl TextView {
             let (x, y) = (r.x + SIDE + lead - at.1, r.y + self.laid.tops[i] - at.0);
             let (pa, pb) = (a.clamp(from, to), b.clamp(from, to));
             if pa < pb {
-                let text = &self.laid.text[from..to];
-                let (wa, wb) = (wide_at(text, pa - from), wide_at(text, pb - from));
-                for s in boxes(l, wa, wb - wa) {
+                for s in l.boxes(pa - from..pb - from) {
                     g.fill(s.moved(x, y), 0.0, th.accent.fade(0.4));
                 }
             }
@@ -198,9 +152,7 @@ impl TextView {
         let seen = self.seen.borrow();
         let Some((from, l)) = seen.get(&i) else { return self.laid.lines[i].0 };
         let lead = if *from == self.laid.lines[i].0 { 0.0 } else { self.laid.text[self.laid.lines[i].0..*from].chars().count() as f32 * self.laid.letter };
-        let (mut after, mut inside, mut m) = (BOOL(0), BOOL(0), DWRITE_HIT_TEST_METRICS::default());
-        let _ = unsafe { l.HitTestPoint(x - SIDE - lead + at.1, y + at.0 - self.laid.tops[i], &mut after, &mut inside, &mut m) };
-        from + byte_at(&self.laid.text[*from..self.laid.lines[i].1], m.textPosition + if after.as_bool() { m.length } else { 0 })
+        from + l.at(x - SIDE - lead + at.1, y + at.0 - self.laid.tops[i])
     }
     pub fn press(&mut self, m: (f32, f32), at: (f32, f32), extend: bool) {
         let b = self.byte(m, at);
@@ -245,18 +197,6 @@ impl TextView {
     pub fn chosen(&self) -> &str {
         &self.laid.text[self.pick.0.min(self.pick.1)..self.pick.0.max(self.pick.1)]
     }
-}
-
-/// Kotak di belakang serentetan huruf; `length` dalam UTF-16.
-pub fn boxes(l: &IDWriteTextLayout, from: u32, length: u32) -> Vec<Rect> {
-    let (mut all, mut n) = (vec![DWRITE_HIT_TEST_METRICS::default(); 32], 0);
-    for _ in 0..2 {
-        if unsafe { l.HitTestTextRange(from, length, 0.0, 0.0, Some(&mut all), &mut n) }.is_ok() {
-            break;
-        }
-        all.resize((n as usize).max(32), Default::default());
-    }
-    all[..(n as usize).min(all.len())].iter().map(|m| rect(m.left, m.top, m.width, m.height)).collect()
 }
 
 #[cfg(test)]

@@ -6,7 +6,6 @@ mod paint;
 mod photos;
 mod sections;
 mod sort;
-mod window;
 
 use crate::{
     Field, FieldId,
@@ -19,16 +18,18 @@ use crate::{
     parts::{Call, flyout::{Asked, TIP_WAIT, TipLook}},
     settings::Settings,
     theme::{BLACK, Color, ORANGE, Theme, WHITE, hex, rgb, rgba},
-    win::{shell, window::{self as keys, Pane}},
+    win::{shell, window::{self as keys, Handle, Pane}},
 };
 pub use look::{Paper, SMALL, SWITCH, TALL, word};
 use look::{Look, thumb};
 pub use sections::{Rows, SECTIONS, filled, least};
 use sort::Sort;
 use std::{borrow::Cow, cell::{Cell, RefCell}, rc::Rc};
-use window::{Frame, Popup};
-pub use window::recording;
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use crate::win::{
+    keys::*,
+    pane::{self, Frame, Popup},
+};
+pub use crate::win::pane::recording;
 
 pub type Set = Rc<dyn Fn(&mut Settings)>;
 pub type SetNumber = Rc<dyn Fn(&mut Settings, i32)>;
@@ -333,7 +334,7 @@ const STEP: f32 = 48.0;
 
 impl App {
     /// Jendela Pengaturan, sebagai pemilik dialog.
-    pub fn options_hwnd(&self) -> windows::Win32::Foundation::HWND {
+    pub fn options_hwnd(&self) -> Handle {
         // Dialog yang dibuka jendela lain, misalnya pengenalan, mengikuti jendela itu.
         if !self.owner().is_invalid() { self.owner() } else { self.options.as_ref().map(|o| o.frame.hwnd).unwrap_or_default() }
     }
@@ -713,13 +714,13 @@ impl App {
     fn point_option(&mut self, m: (f32, f32), extend: bool) {
         let Some(mut o) = self.options.take() else { return };
         if let Some((r, lines)) = o.typing_box() {
-            let hidden = o.covered();
-            let text = o.active().map(|f| shown(&f.text, hidden).into_owned()).unwrap_or_default();
-            if let Ok(l) = self.gfx().layout(&text, &o.typing_text(lines), if lines { r.w } else { 100_000.0 }, 100_000.0)
-                && let Some(f) = o.active()
-            {
-                let (x, y) = if lines { (m.0 - r.x, m.1 - r.y + f.shift) } else { (m.0 - r.x + f.shift, 5.0) };
-                f.point(&l, x, y, extend);
+            let (hidden, style) = (o.covered(), o.typing_text(lines));
+            if let Some(f) = o.active() {
+                f.seen(hidden, |f| {
+                    let Ok(l) = self.gfx().layout(&f.text, &style, if lines { r.w } else { 100_000.0 }, 100_000.0) else { return };
+                    let (x, y) = if lines { (m.0 - r.x, m.1 - r.y + f.shift) } else { (m.0 - r.x + f.shift, 5.0) };
+                    f.point(&l, x, y, extend);
+                });
             }
         }
         self.options = Some(o);
@@ -731,10 +732,12 @@ impl App {
         let style = place.map(|(_, lines)| o.typing_text(lines));
         if let Some(field) = o.active() {
             f(field);
-            if let (Some((r, lines)), Some(style)) = (place, style)
-                && let Ok(l) = self.gfx().layout(&shown(&field.text, hidden), &style, if lines { r.w } else { 100_000.0 }, 100_000.0)
-            {
-                field.follow(&l, r.w, r.h, lines);
+            if let (Some((r, lines)), Some(style)) = (place, style) {
+                field.seen(hidden, |f| {
+                    if let Ok(l) = self.gfx().layout(&f.text, &style, if lines { r.w } else { 100_000.0 }, 100_000.0) {
+                        f.follow(&l, r.w, r.h, lines);
+                    }
+                });
             }
         }
         (o.typed, o.dirty) = (now, true);
@@ -1004,16 +1007,6 @@ impl App {
     }
 }
 
-/// Tulisan di kolom ketik.
-fn entry_text(c: Color, lines: bool) -> Txt {
-    let t = word(13.5, c).top();
-    if lines { t.wrap() } else { t }
-}
-/// Isi kolom seperti yang terlihat. Yang tertutup sama banyak hurufnya, jadi letak kursornya tetap tepat.
-fn shown(text: &str, hidden: bool) -> Cow<'_, str> {
-    if hidden { "●".repeat(text.encode_utf16().count()).into() } else { text.into() }
-}
-
 impl Options {
     pub fn wake(&self, now: f64) -> Option<f64> {
         let caret = self.typing.map(|_| now + 530.0 - (now - self.typed) % 530.0);
@@ -1076,7 +1069,7 @@ impl Options {
         Some(if self.typing? == Typing::Find { &mut self.find } else { &mut self.field })
     }
     /// Ada yang sedang diketik, tetapi jendela ini bukan lagi yang dipakai.
-    pub fn left(&self, front: windows::Win32::Foundation::HWND) -> bool {
+    pub fn left(&self, front: Handle) -> bool {
         self.typing.is_some() && front != self.frame.hwnd
     }
     /// Yang sedang diketik rahasia.
@@ -1231,6 +1224,12 @@ impl App {
     }
 }
 
+/// Tulisan di kolom ketik.
+fn entry_text(c: Color, lines: bool) -> Txt {
+    let t = word(13.5, c).top();
+    if lines { t.wrap() } else { t }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1278,7 +1277,7 @@ mod tests {
         assert!(!o.hits.iter().any(|h| h.1 == Hit::Button(row, 0)), "belum ada yang bisa disimpan");
         write(&mut a, KEY);
         assert_eq!(a.options.as_ref().unwrap().field.text, KEY);
-        assert_eq!(shown(KEY, true).chars().count(), KEY.len());
+        assert_eq!(a.options.as_ref().unwrap().field.masked().text, "\u{25CF}".repeat(KEY.len()));
 
         // Enter sama dengan Simpan. Kuncinya ditolak, tetapi tetap ada di kolomnya untuk diperbaiki.
         a.options_input(Pane::Key(VK_RETURN.0));

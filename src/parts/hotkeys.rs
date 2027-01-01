@@ -10,7 +10,7 @@ use crate::{
     settings::{Hotkey, HotkeyAction, Settings},
     win::{shell, window},
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use crate::win::keys::*;
 
 pub fn name(action: HotkeyAction) -> &'static str {
     match action {

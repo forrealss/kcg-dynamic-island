@@ -291,7 +291,10 @@ fn swap(data: &Path, waiting: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{core::safe, settings::Store, win::secrets::Secrets};
+    #[cfg(windows)]
+    use crate::core::safe;
+    use crate::{settings::Store, win::secrets::Secrets};
+    #[cfg(windows)]
     use std::os::windows::fs::OpenOptionsExt;
 
     const NOW: i64 = 20_811 * DAY + 14 * 3600 + 5 * 60; // 24 Desember 2026, 14.05
@@ -504,6 +507,8 @@ mod tests {
         assert!(!d.0.parent().unwrap().join("jahat.txt").exists() && !d.0.parent().unwrap().join("jahat.ics").exists());
     }
 
+    // Di Linux dan macOS berkas yang sedang dipakai program lain tetap bisa diganti, jadi keadaannya tidak bisa dibuat.
+    #[cfg(windows)]
     #[test]
     fn yang_gagal_di_tengah_dikembalikan_semuanya() {
         let d = Dir::new("gagal");

@@ -1,11 +1,7 @@
 //! Jendela notch: berlapis, selalu di atas, dan tidak merebut fokus.
-//! Pesan Windows hanya dicatat di antrean; yang mengolahnya lingkaran utama, jadi keadaan aplikasi tidak pernah diubah dari dua tempat.
+pub use crate::events::*;
 use crate::gfx::Surface;
-use std::{
-    cell::RefCell,
-    collections::VecDeque,
-    sync::atomic::{AtomicBool, AtomicU32, Ordering},
-};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use windows::{
     Win32::{
         Foundation::*,
@@ -15,7 +11,7 @@ use windows::{
         },
         System::{
             LibraryLoader::GetModuleHandleW,
-            Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW},
+            Threading::{CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, INFINITE, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW, SetWaitableTimer, TIMER_ALL_ACCESS},
         },
         UI::{
             Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
@@ -28,6 +24,13 @@ use windows::{
     core::*,
 };
 
+/// Jendela, milik sendiri atau aplikasi lain.
+pub type Handle = HWND;
+/// Jendela dengan nomor ini; nol berarti tidak ada.
+pub const fn handle(id: isize) -> Handle {
+    HWND(id as *mut _)
+}
+
 pub const CLASS: PCWSTR = w!("HanzDeckRust.Notch");
 /// Ada kabar dari thread latar.
 pub const WM_NEWS: u32 = WM_APP + 1;
@@ -35,111 +38,52 @@ pub const WM_TRAY: u32 = WM_APP + 2;
 /// Dikirim aplikasi yang dijalankan kedua kalinya.
 pub const WM_SHOW: u32 = WM_APP + 3;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Input {
-    Move(i32, i32),
-    Leave,
-    Down(i32, i32),
-    Up(i32, i32),
-    /// Klik kanan di notch.
-    Right(i32, i32),
-    /// Putaran roda, 1 untuk satu langkah ke atas.
-    Wheel(f32),
-    Key(u16),
-    Char(u16),
-    Blur,
-    Display,
-    /// Tema, wallpaper, atau setelan Windows lain berubah.
-    Look,
-    /// Jendela lain menjadi aktif.
-    Foreground(isize),
-    /// Kabar dari shell tentang jendela aplikasi: kejadiannya dan jendelanya.
-    Shell(u32, isize),
-    /// Explorer dimulai ulang; ikon dan tempat yang dipesan di tepi layar hilang.
-    Explorer,
-    /// Caps Lock baru saja ditekan.
-    Caps,
-    /// Tombol lain di aplikasi mana pun, dan apakah sedang ditekan; hanya datang bila diminta lewat `hear_keys`.
-    Raw(u16, bool),
-    /// Pintasan global bernomor ini ditekan.
-    Hotkey(i32),
-    /// Dari jendela Pengaturan.
-    Pane(Pane),
-    /// Dari jendela `Layer` dengan nomor ini.
-    Layer(isize, Pane),
-    News,
-    Tray(u32),
-    Show,
-    Quit,
-}
-
 static TASKBAR: AtomicU32 = AtomicU32::new(u32::MAX);
 static SHELL: AtomicU32 = AtomicU32::new(u32::MAX);
 
-/// Letak ikon tiap jendela di Dock, tujuan animasi saat jendelanya diperkecil. Dibaca langsung saat Windows bertanya.
-pub static ICONS: std::sync::Mutex<Vec<(isize, RECT)>> = std::sync::Mutex::new(vec![]);
-
-/// Kejadian shell yang dipakai: lihat `Input::Shell`.
-pub mod shell_event {
-    pub const MINIMIZE: u32 = 5;
-    pub const FLASH: u32 = 0x8006;
-    pub const KNOWN: [u32; 9] = [1, 2, 4, 5, 6, 13, 16, 0x8004, 0x8006];
-}
 /// Semua tombol diteruskan, bukan hanya Caps Lock.
 static RAW: AtomicBool = AtomicBool::new(false);
 
-/// Masukan untuk jendela biasa.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Pane {
-    Move(i32, i32),
-    Leave,
-    Down(i32, i32),
-    Up(i32, i32),
-    Double(i32, i32),
-    Right(i32, i32),
-    Middle(i32, i32),
-    Wheel(f32),
-    Key(u16),
-    Char(u16),
-    Paint,
-    Blur,
-    Close,
-    /// Tempat yang dipesan di tepi layar perlu dihitung ulang.
-    Moved,
+/// Menerima semua yang sedang menunggu dari Windows; hasilnya diambil lewat `next`.
+pub fn pump() {
+    unsafe {
+        let mut m = MSG::default();
+        while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+            let _ = TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+    }
 }
-
-thread_local! {
-    static QUEUE: RefCell<VecDeque<Input>> = const { RefCell::new(VecDeque::new()) };
-}
-
-pub fn next() -> Option<Input> {
-    QUEUE.with_borrow_mut(|q| q.pop_front())
-}
-pub fn push(i: Input) {
-    QUEUE.with_borrow_mut(|q| {
-        // Gerakan mouse yang beruntun cukup diwakili yang terakhir.
-        let same = matches!((i, q.back()), (Input::Layer(a, Pane::Move(..)), Some(Input::Layer(b, Pane::Move(..)))) if a == *b) || matches!((i, q.back()), (Input::Move(..), Some(Input::Move(..))) | (Input::Pane(Pane::Move(..)), Some(Input::Pane(Pane::Move(..)))) | (Input::Pane(Pane::Paint), Some(Input::Pane(Pane::Paint))));
-        if let (true, Some(last)) = (same, q.back_mut()) {
-            *last = i;
+/// Menunggu sampai waktunya, atau sampai ada yang datang.
+pub struct Pace(Option<HANDLE>);
+impl Pace {
+    pub fn new() -> Pace {
+        Pace(unsafe { CreateWaitableTimerExW(None, None, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0) }.ok())
+    }
+    pub fn wait(&self, ms: f64) {
+        if ms <= 0.0 {
             return;
         }
-        q.push_back(i);
-    });
+        unsafe {
+            match self.0 {
+                // Pewaktu biasa hanya tepat sampai 15 ms, terlalu kasar untuk layar 144 Hz.
+                Some(t) if ms < 50.0 && SetWaitableTimer(t, &(-(ms * 10_000.0) as i64), 0, None, None, false).is_ok() => {
+                    MsgWaitForMultipleObjectsEx(Some(&[t]), INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                }
+                _ => {
+                    MsgWaitForMultipleObjectsEx(None, ms.ceil().min(60_000.0) as u32, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                }
+            }
+        }
+    }
 }
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Monitor {
-    /// Nama perangkatnya, misalnya \\.\DISPLAY1.
-    pub device: String,
-    pub primary: bool,
-    pub left: i32,
-    pub top: i32,
-    pub w: i32,
-    pub h: i32,
-    /// Area tanpa taskbar: kiri, atas, kanan, bawah.
-    pub work: (i32, i32, i32, i32),
-    pub dpi: f32,
-    pub hz: u32,
+/// Membangunkan lingkaran utama karena ada kabar dari thread lain.
+pub fn wake(window: isize) {
+    let _ = unsafe { PostMessageW(Some(handle(window)), WM_NEWS, WPARAM(0), LPARAM(0)) };
+}
+/// Meminta HanzDeck lain yang sedang berjalan memperlihatkan diri.
+pub fn call(window: Handle) {
+    let _ = unsafe { PostMessageW(Some(window), WM_SHOW, WPARAM(0), LPARAM(0)) };
 }
 
 fn measure(handle: HMONITOR) -> Monitor {
@@ -162,6 +106,7 @@ fn measure(handle: HMONITOR) -> Monitor {
             work: (w.left, w.top, w.right, w.bottom),
             dpi: x as f32 / 96.0,
             hz: mode.dmDisplayFrequency.clamp(30, 240),
+            roof: r.top,
         }
     }
 }
@@ -357,20 +302,21 @@ pub fn free_key(hwnd: HWND, id: i32) {
 pub fn held_now(key: VIRTUAL_KEY) -> bool {
     unsafe { GetAsyncKeyState(key.0 as i32) as u16 & 0x8000 != 0 }
 }
+/// Tombol mouse sedang atau baru saja ditekan, juga ketukan touchpad yang selesai di antara dua pemeriksaan.
+pub fn pressed() -> bool {
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].map(|k| unsafe { GetAsyncKeyState(k.0 as i32) } != 0).contains(&true)
+}
+/// Dua klik dalam waktu ini (milidetik) dihitung klik ganda.
+pub fn double_click() -> f64 {
+    unsafe { GetDoubleClickTime() as f64 }
+}
+/// Mengklik ikon di dekat jam: tombol kiri dan kanan.
+pub const TRAY_LEFT: u32 = WM_LBUTTONUP;
+pub const TRAY_RIGHT: u32 = WM_RBUTTONUP;
 pub fn held(key: VIRTUAL_KEY) -> bool {
     unsafe { GetKeyState(key.0 as i32) < 0 }
 }
 
-/// Bentuk kursor mouse.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Shape {
-    Arrow,
-    Hand,
-    No,
-    Text,
-    Sideways,
-    UpDown,
-}
 pub fn set_cursor(shape: Shape) {
     let id = match shape {
         Shape::Arrow => IDC_ARROW,
@@ -538,12 +484,6 @@ pub fn split(m: &Monitor) -> bool {
     }
     side_by_side([a.left, a.top, a.right, a.bottom], [b.left, b.top, b.right, b.bottom], m.work)
 }
-fn side_by_side(a: [i32; 4], b: [i32; 4], (l, t, r, bottom): (i32, i32, i32, i32)) -> bool {
-    let (w, h) = ((r - l) as f32, (bottom - t) as f32);
-    let side = |x: [i32; 4]| (x[1] - t).abs() <= 16 && (x[3] - x[1]) as f32 >= h * 0.45 && (0.18..=0.82).contains(&((x[2] - x[0]) as f32 / w));
-    side(a) && side(b) && (a[0] - l).abs() <= 16 && (b[2] - r).abs() <= 16 && (a[2] - b[0]).abs() <= 24
-}
-
 /// Mendengar Caps Lock dari semua aplikasi, dan tombol lain bila `all`, misalnya untuk pratinjau Spasi.
 /// Windows mengirim setiap ketukan, tetapi tidak ada yang disimpan atau dicatat.
 pub fn hear_keys(hwnd: HWND, caps: bool, all: bool) {
@@ -623,7 +563,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
                 let window = unsafe { *info };
                 push(Input::Shell(what, window));
                 if let Some((_, r)) = ICONS.lock().ok().and_then(|i| i.iter().find(|i| i.0 == window).copied()) {
-                    for (i, v) in [r.left, r.top, r.right, r.bottom].into_iter().enumerate() {
+                    for (i, v) in r.into_iter().enumerate() {
                         unsafe { info.add(1).cast::<i16>().add(i).write_unaligned(v as i16) };
                     }
                     return LRESULT(1);
@@ -636,18 +576,4 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
         _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },
     }
     LRESULT(0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::side_by_side;
-
-    #[test]
-    fn dua_jendela_berbagi_layar() {
-        let work = (0, 0, 1920, 1032);
-        assert!(side_by_side([0, 0, 960, 1032], [960, 0, 1920, 1032], work));
-        assert!(side_by_side([0, 0, 1280, 1032], [1287, 0, 1920, 1032], work));
-        assert!(!side_by_side([0, 0, 1920, 1032], [960, 0, 1920, 1032], work), "satu jendela maksimal");
-        assert!(!side_by_side([100, 200, 900, 800], [960, 0, 1920, 1032], work), "jendela biasa");
-    }
 }

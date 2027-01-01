@@ -526,7 +526,7 @@ impl App {
         }
         if p.eyes && hud.is_none() && now >= self.eyes.next {
             let (k, mid) = (self.k(), self.middle());
-            let here = (mid, self.mon.top + ((self.top() + normal / 2.0) * k) as i32);
+            let here = (mid, self.mon.roof + ((self.top() + normal / 2.0) * k) as i32);
             self.dirty |= self.eyes.look(now, here, self.set.eyes_follow);
         }
         self.eyes_on = p.eyes;

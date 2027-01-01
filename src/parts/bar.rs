@@ -73,7 +73,7 @@ impl View {
         Some(View {
             space: AppBar::new(layer.hwnd),
             layer,
-            top: monitor.top,
+            top: monitor.roof,
             monitor,
             left: Strip::new("bar", false),
             right: Strip::new("bar", false),
@@ -125,7 +125,7 @@ impl View {
         // Bila boleh menghilang, jendela maksimal harus bisa memakai tempatnya.
         self.top = if a.set.bar_auto_hide || a.set.bar_hide_maximized {
             self.space.release();
-            self.monitor.top
+            self.monitor.roof
         } else {
             self.space.reserve(true, &self.monitor, (a.set.bar_height as f32 * self.monitor.dpi).round() as i32, again).1
         };
@@ -153,7 +153,7 @@ impl View {
         let (m, shared) = (&self.monitor, self.shared(a));
         let here = x >= m.left && x < m.left + m.w;
         let hold = a.flyout_open() || a.menu_open() || a.load_on(&m.device) || a.shade_on(&m.device) || a.start_on_top() == Some(m.device.as_str()) || shared && a.keeps_bar(now);
-        let distance = if here { (y - m.top).max(0) as f32 / m.dpi } else { -1.0 };
+        let distance = if here { (y - m.roof).max(0) as f32 / m.dpi } else { -1.0 };
         let hide = (a.set.bar_auto_hide || self.maximized) && !self.hover.update(now, distance, a.set.bar_height as f32, hold);
         if shared {
             a.tuck_notch(hide && a.set.bar_auto_hide, now);

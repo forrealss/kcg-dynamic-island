@@ -322,7 +322,7 @@ impl Wallpaper {
         }
         let (link, job) = (a.link(), Job { folder: self.folder.clone(), saved: self.saved.clone(), desk: Windows });
         std::thread::spawn(move || {
-            let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+            crate::win::com_shared();
             link.send(News::Part("wallpaper", Box::new(f(job))));
         });
     }
@@ -493,7 +493,7 @@ impl Part for Wallpaper {
             self.painting = true;
             let link = a.link();
             std::thread::spawn(move || {
-                let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+                crate::win::com_shared();
                 let picture = what.0.paint(SHOWN, SHOWN.1 as f64 / 1200.0, clock::local()).map(picture);
                 link.send(News::Part("wallpaper", Box::new(Done::Seen(what, picture))));
             });
@@ -608,7 +608,7 @@ mod tests {
         Plan { kind: WallpaperKind::Gradient, palette: 1, seed: 5, grain: 20, rotation: WallpaperRotation::Off, image: String::new(), tile: 240, whole: false }
     }
     fn com() {
-        let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED) };
+        crate::win::com_alone();
     }
     fn room(name: &str) -> PathBuf {
         let folder = std::env::temp_dir().join(format!("hanzdeck-wallpaper-{name}-{}", std::process::id()));

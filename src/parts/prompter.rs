@@ -5,7 +5,7 @@ use crate::{
     app::App,
     core::script::{self, Problem},
     geom::{Rect, rect},
-    gfx::{Gfx, Txt},
+    gfx::{Gfx, Layout, Txt},
     lang::{f, t},
     options::{Rows, least},
     settings::Settings,
@@ -17,7 +17,6 @@ use std::{
     path::PathBuf,
     time::SystemTime,
 };
-use windows::Win32::Graphics::DirectWrite::{DWRITE_LINE_SPACING_METHOD_UNIFORM, IDWriteTextLayout};
 
 /// Bagian tinggi layar tempat baris yang dibaca berada. Bagian atas paling dekat dengan kamera.
 const READING: f32 = 0.16;
@@ -27,7 +26,7 @@ const STAGE: Rect = rect(32.0, 52.0, 636.0, 220.7);
 struct Laid {
     font: i32,
     speed: i32,
-    parts: Vec<(f32, f32, IDWriteTextLayout)>,
+    parts: Vec<(f32, f32, Layout)>,
     end: f32,
     per_second: f32,
 }
@@ -74,15 +73,8 @@ impl Prompter {
                 if !p.is_empty()
                     && let Ok(l) = g.layout(p, &style, STAGE.w, 1e6)
                 {
-                    let mut lines = 1;
-                    unsafe {
-                        let _ = l.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, line, font as f32 * 1.079);
-                        let mut m = Default::default();
-                        if l.GetMetrics(&mut m).is_ok() {
-                            lines = m.lineCount.max(1);
-                        }
-                    }
-                    tall = line * lines as f32;
+                    l.space(line, font as f32 * 1.079);
+                    tall = line * l.lines().max(1) as f32;
                     parts.push((y, tall, l));
                 }
                 y += tall;

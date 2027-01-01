@@ -184,7 +184,7 @@ fn dialog(owner: HWND, class: &GUID, title: &str, kinds: &[(&str, &str)], name: 
             d.SetFileTypes(&kinds.iter().map(|k| COMDLG_FILTERSPEC { pszName: PCWSTR(k.0.as_ptr()), pszSpec: PCWSTR(k.1.as_ptr()) }).collect::<Vec<_>>()).ok()?;
         }
         match name {
-            Some(folder) if flags.contains(FOS_PICKFOLDERS) => {
+            Some(folder) if *class == FileOpenDialog => {
                 if let Ok(at) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(folder), None) {
                     let _ = d.SetFolder(&at);
                 }
@@ -208,6 +208,10 @@ pub fn pick_file(owner: HWND, title: &str, kind: (&str, &str)) -> Option<String>
 /// Beberapa jenis berkas sekaligus; yang pertama terpilih lebih dulu.
 pub fn pick_kinds(owner: HWND, title: &str, kinds: &[(&str, &str)]) -> Option<String> {
     dialog(owner, &FileOpenDialog, title, kinds, None, FOS_FILEMUSTEXIST)
+}
+/// Seperti `pick_file`, dimulai dari folder ini.
+pub fn pick_file_from(owner: HWND, title: &str, kind: (&str, &str), folder: &str) -> Option<String> {
+    dialog(owner, &FileOpenDialog, title, &[kind], Some(folder), FOS_FILEMUSTEXIST)
 }
 /// Berkas apa saja; pintasan dipilih sebagai pintasannya, bukan tujuannya.
 pub fn pick_any(owner: HWND, title: &str) -> Option<String> {

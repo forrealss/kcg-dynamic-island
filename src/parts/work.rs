@@ -1,7 +1,6 @@
 //! Pekerjaan yang ditunda sebentar atau dikerjakan di latar, lalu kembali ke lingkaran utama.
-use crate::app::App;
+use crate::{app::App, win};
 use std::cell::RefCell;
-use windows::Win32::System::Com::{COINIT, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 
 type Job = Box<dyn FnOnce(&mut App)>;
 
@@ -9,17 +8,17 @@ thread_local! {
     static SOON: RefCell<Vec<Job>> = const { RefCell::new(vec![]) };
 }
 
-fn work<T: Send + 'static>(a: &App, com: COINIT, f: impl FnOnce() -> T + Send + 'static, then: impl FnOnce(&mut App, T) + Send + 'static) {
+fn work<T: Send + 'static>(a: &App, com: fn() -> bool, f: impl FnOnce() -> T + Send + 'static, then: impl FnOnce(&mut App, T) + Send + 'static) {
     // Saat memotret tampilan atau diuji, tidak ada yang dibaca dari komputer pengguna.
     if cfg!(test) {
         return;
     }
     let link = a.link();
     std::thread::spawn(move || {
-        let ready = unsafe { CoInitializeEx(None, com) }.is_ok();
+        let ready = com();
         let made = f();
         if ready {
-            unsafe { CoUninitialize() };
+            win::com_end();
         }
         link.run(move |a| then(a, made));
     });
@@ -38,10 +37,10 @@ impl App {
     }
     /// Mengerjakan `f` di thread latar, lalu `then` di lingkaran utama dengan hasilnya.
     pub fn background<T: Send + 'static>(&self, f: impl FnOnce() -> T + Send + 'static, then: impl FnOnce(&mut App, T) + Send + 'static) {
-        work(self, COINIT_MULTITHREADED, f, then);
+        work(self, win::com_shared, f, then);
     }
     /// Seperti `background`, untuk pekerjaan shell yang butuh thread STA.
     pub fn on_shell<T: Send + 'static>(&self, f: impl FnOnce() -> T + Send + 'static, then: impl FnOnce(&mut App, T) + Send + 'static) {
-        work(self, COINIT_APARTMENTTHREADED, f, then);
+        work(self, win::com_alone, f, then);
     }
 }

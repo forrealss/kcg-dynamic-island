@@ -27,7 +27,7 @@ use std::{
     any::Any,
     sync::{Arc, mpsc::Sender},
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use crate::win::keys::*;
 
 pub const FIELD: FieldId = FieldId::Part("cari.teks");
 const ROW: f32 = 44.0;
@@ -390,7 +390,10 @@ fn fetch() -> Option<Rates> {
 
 fn file(path: String, query: &str) -> Found {
     let name = name_of(&path).to_owned();
-    let folder = path[..path.len() - name.len()].trim_end_matches('\\');
+    let folder = match path[..path.len() - name.len()].trim_end_matches(['\\', '/']) {
+        "" if path.starts_with('/') => "/",
+        folder => folder,
+    };
     // "C:" saja berarti folder lain, jadi garis miringnya dikembalikan.
     let folder = if folder.ends_with(':') { format!("{folder}\\") } else { folder.to_owned() };
     Found { score: (score(&name, query) - 40).max(100), title: name, detail: folder, glyph: "\u{E8A5}", icon: Some(path.clone()), run: Run::Open(path) }

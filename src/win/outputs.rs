@@ -1,4 +1,5 @@
 //! Memilih perangkat suara bawaan dan menyambungkan headset Bluetooth. Dijalankan di thread latar.
+pub use crate::shared::outputs::*;
 use windows::{
     Win32::{
         Devices::Properties::DEVPKEY_Device_FriendlyName,
@@ -8,13 +9,6 @@ use windows::{
     },
     core::*,
 };
-
-#[derive(Clone, PartialEq, Debug)]
-pub struct Output {
-    pub id: String,
-    pub name: String,
-    pub headset: bool,
-}
 
 fn taken(p: PWSTR) -> String {
     let text = unsafe { p.to_string() }.unwrap_or_default();

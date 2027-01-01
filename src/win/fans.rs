@@ -3,6 +3,7 @@
 //! Layanannya salinan program ini sendiri di Program Files, dijalankan Windows dengan argumen `--sensor`. Ia hanya mengirim
 //! satu baris angka kepada siapa pun yang membuka salurannya, lalu menutupnya. Salurannya satu arah: tidak ada perintah
 //! atau data dari luar yang dibaca, karena layanan ini berjalan dengan hak penuh.
+pub use crate::shared::fans::*;
 use super::{firmware::Fans, wallpaper::taken};
 use crate::core::hardware::FanReading;
 use std::{
@@ -53,23 +54,6 @@ const DONE: i32 = 0;
 const FAILED: i32 = 1;
 const NO_FANS: i32 = 3;
 const REFUSED: i32 = ERROR_CANCELLED.0 as i32;
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Setup {
-    Done,
-    Failed,
-    /// Laptopnya tidak menyediakan putaran kipas, jadi tidak ada yang dipasang.
-    NoFans,
-    /// Pengguna tidak memberi izin administrator.
-    Refused,
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Service {
-    Own,
-    /// Dipasang oleh versi C#.
-    Other,
-}
 
 fn has(name: &str) -> bool {
     let (key, mut open) = (HSTRING::from(format!(r"SYSTEM\CurrentControlSet\Services\{name}")), HKEY::default());

@@ -6,7 +6,8 @@ use super::{
     sensor::{MOST_FANS, MOST_GPUS, Sensors},
 };
 use crate::{
-    Act, Page,
+    Act,
+    Page,
     app::{App, Hud},
     core::{
         docking,
@@ -20,27 +21,13 @@ use crate::{
     settings::{BarItem, DockMaterial, PartTheme},
     theme::{ORANGE, RED, Theme, hex},
     ui::{Hit, Ui},
-    win::{
-        appwindows::{self, AppWindows, Place},
-        icons,
-        layer::{Layer, Level},
-        sensors::{self, ProcessLoad},
-        system::Stats,
-        window::{self, Monitor, Pane},
-    },
+    win::{appwindows::{self, AppWindows, Place}, icons, keys::VK_ESCAPE, layer::{Layer, Level}, sensors::{self, ProcessLoad}, system::Stats, window::{self, Handle, Monitor, Pane}},
 };
 use std::{
     any::Any,
     collections::HashMap,
     sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     time::Duration,
-};
-use windows::Win32::{
-    Foundation::POINT,
-    UI::{
-        Input::KeyboardAndMouse::{GetAsyncKeyState, GetDoubleClickTime, VK_ESCAPE, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON},
-        WindowsAndMessaging::WindowFromPoint,
-    },
 };
 
 const WIDTH: f32 = 316.0;
@@ -280,7 +267,7 @@ fn top_color(p: &Picture) -> [f32; 3] {
 
 /// Membaca proses di latar belakang, hanya selama panelnya terbuka.
 fn watch(link: Link, open: Receiver<()>, ticket: u64, rank: AppRank, rows: usize) {
-    let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+    crate::win::com_shared();
     let (mut load, mut windows, mut names, mut first) = (ProcessLoad::default(), AppWindows::default(), HashMap::new(), true);
     loop {
         let (apps, cores) = (AppUse::group(load.read(matches!(rank, AppRank::Gpu | AppRank::Heat))), load.cores());
@@ -476,7 +463,7 @@ impl Panel {
         x >= self.at.0 && y >= self.at.1 && x < self.at.0 + self.size.0 && y < self.at.1 + self.size.1
     }
 
-    fn paint(&mut self, a: &App, s: &Surface, blocks: &[Block]) -> windows::core::Result<Option<(Rect, String, f64)>> {
+    fn paint(&mut self, a: &App, s: &Surface, blocks: &[Block]) -> crate::gfx::Result<Option<(Rect, String, f64)>> {
         let (g, k, th) = (a.gfx(), self.monitor.dpi, self.theme);
         g.begin(s)?;
         g.place(k, 0.0, 0.0);
@@ -645,11 +632,6 @@ fn name_of(app: &AppUse, known: Option<&Running>, names: &HashMap<String, String
     found.or_else(|| names.get(&app.path).filter(|n| !n.is_empty()).cloned()).unwrap_or_else(|| app.name.clone())
 }
 
-/// Salah satu tombol mouse sedang atau baru saja ditekan, juga ketukan touchpad yang selesai di antara dua pemeriksaan.
-fn pressed() -> bool {
-    let keys = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].map(|k| !cfg!(test) && unsafe { GetAsyncKeyState(k.0 as i32) } != 0);
-    keys.contains(&true)
-}
 
 /// Detik yang ditunjuk mouse, sebagai indeks riwayat.
 fn second_at(r: Rect, x: f32) -> usize {
@@ -687,7 +669,7 @@ impl Part for Load {
         match (what, p.lines.get_mut(n as usize)) {
             ("tutup", Some(l)) => l.asked = Some(now),
             // Klik kedua dari klik ganda bukan persetujuan.
-            ("yakin", Some(l)) if l.asked.is_some_and(|at| now - at >= unsafe { GetDoubleClickTime() } as f64) => {
+            ("yakin", Some(l)) if l.asked.is_some_and(|at| now - at >= window::double_click()) => {
                 l.asked = None;
                 // Tes tidak pernah menutup jendela pengguna.
                 let obeyed = cfg!(test) || l.windows.iter().fold(true, |all, w| appwindows::close(*w) && all);
@@ -740,15 +722,14 @@ impl Part for Load {
             p.draw(a, now);
         }
         // Klik di bar, Dock, atau notch tidak memindahkan fokus, jadi tombol mouse-nya yang diperiksa. Klik yang membukanya tidak dihitung.
-        let (pressed, (x, y)) = (pressed(), window::cursor());
+        let (pressed, (x, y)) = (!cfg!(test) && window::pressed(), window::cursor());
         if pressed && now - p.opened > 120.0 && !p.inside((x, y)) {
             let (l, t, w, h) = p.area;
             if x >= l && y >= t && x < l + w && y < t + h {
                 self.closed = Some((p.item, now));
             }
             // Jendela aplikasi lain mengambil fokusnya sendiri; bar, Dock, dan notch tidak, jadi fokusnya dikembalikan dari sini.
-            let under = unsafe { WindowFromPoint(POINT { x, y }) };
-            self.close(a, appwindows::process_of(under.0 as isize) == std::process::id(), now);
+            self.close(a, appwindows::process_of(window::at_mouse()) == std::process::id(), now);
         }
     }
     fn moving(&self, now: f64) -> bool {
@@ -975,7 +956,7 @@ mod tests {
     #[ignore = "membaca beban proses dan daftar jendela di laptop ini"]
     fn sensor_laptop_panel_berhenti_saat_ditutup() {
         let ((close, open), (send, news)) = (channel::<()>(), channel());
-        let link = Link::new(send, windows::Win32::Foundation::HWND::default());
+        let link = Link::new(send, Handle::default());
         let thread = std::thread::spawn(move || watch(link, open, 7, AppRank::Heat, 3));
         let start = std::time::Instant::now();
         for i in 0..3 {

@@ -102,23 +102,7 @@ impl Habits {
 /// Format wilayah Windows, beserta kode bahasanya.
 fn region() -> &'static (String, Habits) {
     static REGION: OnceLock<(String, Habits)> = OnceLock::new();
-    REGION.get_or_init(|| {
-        use windows::Win32::Globalization::*;
-        let read = |what: u32| {
-            let mut text = [0u16; 85];
-            let n = unsafe { GetLocaleInfoEx(None, what, Some(&mut text)) };
-            String::from_utf16_lossy(&text[..(n.max(1) - 1) as usize])
-        };
-        let first = |what: u32, other: char| read(what).chars().next().unwrap_or(other);
-        let habits = Habits {
-            month_first: read(LOCALE_SSHORTDATE).starts_with('M'),
-            day_first: read(LOCALE_SMONTHDAY).starts_with('d'),
-            group: first(LOCALE_STHOUSAND, '.'),
-            decimal: first(LOCALE_SDECIMAL, ','),
-            symbol_last: matches!(read(LOCALE_ICURRENCY).as_str(), "1" | "3"),
-        };
-        (read(LOCALE_SISO639LANGNAME), habits)
-    })
+    REGION.get_or_init(crate::win::words::region)
 }
 
 /// Kebiasaan yang berlaku: pilihan pengguna di Windows bila bahasanya sama, selain itu bawaan bahasanya.

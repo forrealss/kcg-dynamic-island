@@ -16,17 +16,18 @@ use crate::{
     notch::{Controller, PANEL_WIDTH},
     options::Rows,
     pages,
-    settings::{ACCENTS, AppLanguage, ClockStyle, NotchBackdrop, NotchStyle, NotchTheme, NotchTrigger, PRESETS, Settings, WallpaperKind},
+    settings::{ACCENTS, AppLanguage, ClockStyle, NotchBackdrop, NotchStyle, NotchTheme, NotchTrigger, PRESETS, Preset, Settings, WallpaperKind},
     theme::{hex, rgb, rgba},
     ui::Ui,
     win::{
         plain::{Kind, Plain},
         shell,
         window::{Pane, Shape, cursor_over, held},
+        wording,
     },
 };
 use std::{any::Any, cell::RefCell};
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use crate::win::keys::*;
 
 const NAME: &str = "perkenalan";
 /// Ukuran isi jendelanya, panggung di atasnya, dan kolom pilihan di kanan bawah.
@@ -194,6 +195,10 @@ fn scenery() -> Picture {
     Picture { w: wide as u32, h: H as u32, pixels, id: 0x9E4A_1A01 }
 }
 
+/// Susunan siap pakai yang ada artinya di sistem ini.
+fn presets() -> impl Iterator<Item = &'static Preset> {
+    PRESETS.iter().filter(|p| !wording::skips(p.name))
+}
 fn languages() -> impl Iterator<Item = (AppLanguage, &'static str, &'static str)> {
     lang::AVAILABLE.iter().copied()
 }
@@ -444,7 +449,7 @@ impl Intro {
     }
     fn draw_presets(&self, ui: &mut Ui, look: &Fluent) {
         let keep = if self.first { ("Biasa", "Notch lengkap saja. Dock dan bar atas bisa dinyalakan kapan saja.") } else { ("Seperti sekarang", "Semua pengaturan tetap seperti sekarang.") };
-        let (now, names): (usize, Vec<(&str, &str)>) = (self.preset.unwrap_or(0), [keep].into_iter().chain(PRESETS.iter().map(|p| (p.name, p.note))).collect());
+        let (now, names): (usize, Vec<(&str, &str)>) = (self.preset.unwrap_or(0), [keep].into_iter().chain(presets().map(|p| (p.name, p.note))).collect());
         let all: Vec<(String, bool)> = names.iter().enumerate().map(|(i, n)| (t(n.0), i == now)).collect();
         let y = self.grid(ui, look, &all, "susunan");
         ui.text(&t(names[now].1), rect(CHOICES.x + 2.0, y + 6.0, CHOICES.w - 10.0, 60.0), word(13.0, look.ink().fade(0.78)).wrap().top());
@@ -521,7 +526,7 @@ impl Part for Intro {
                 // Bahasa dan format jam dari langkah pertama bisa saja diganti lagi sesudah susunannya dipilih.
                 (next.language, next.clock) = (a.set.language, a.set.clock);
                 self.preset = Some(n as usize);
-                if let Some(p) = (n as usize).checked_sub(1).and_then(|i| PRESETS.get(i)) {
+                if let Some(p) = (n as usize).checked_sub(1).and_then(|i| presets().nth(i)) {
                     p.apply(&mut next);
                 }
                 a.change(|s| *s = next);

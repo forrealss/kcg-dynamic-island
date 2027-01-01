@@ -118,10 +118,8 @@ fn set(a: &mut App, name: &str) {
 #[test]
 fn foto_untuk_dibandingkan() {
     let Some(s) = Stage::new() else { return };
-    unsafe {
-        let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
-    }
+    crate::win::sharp();
+    crate::win::com_alone();
     let english = std::env::var("HANZDECK_BAHASA").is_ok_and(|l| l == "en");
     let _bahasa = lang::only(if english { "en" } else { "id" });
     clock::set_style(if english { ClockStyle::Hours12 } else { ClockStyle::Hours24 });

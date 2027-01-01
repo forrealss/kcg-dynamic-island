@@ -1,14 +1,13 @@
 //! Berkas Markdown dengan format sederhana: judul, daftar, kutipan, kode, garis, tabel, dan tautan.
-use super::text::{boxes, from_right, mono, whole};
+use super::text::from_right;
 use crate::{
     Act,
     geom::{Rect, rect},
-    gfx::{Gfx, Line, Txt},
+    gfx::{Change, Face, Gfx, Layout, Line, Txt},
     parts::kit,
     theme::WHITE,
     ui::Ui,
 };
-use windows::Win32::Graphics::DirectWrite::*;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -255,7 +254,7 @@ fn lead(g: &Gfx, b: &Block) -> f32 {
 }
 
 /// Menata isi satu blok selebar `w`, lengkap dengan gaya tiap potongannya.
-fn layout(g: &Gfx, b: &Block, spans: &[Span], w: f32) -> Option<IDWriteTextLayout> {
+fn layout(g: &Gfx, b: &Block, spans: &[Span], w: f32) -> Option<Layout> {
     let code = b.kind == Kind::Code;
     let size = match b.kind {
         Kind::Code => 12.5,
@@ -266,48 +265,36 @@ fn layout(g: &Gfx, b: &Block, spans: &[Span], w: f32) -> Option<IDWriteTextLayou
     let text: String = if code { b.text.clone() } else { spans.iter().map(|s| s.text.as_str()).collect() };
     let style = Txt { weight: if b.kind == Kind::Heading { 600 } else { 400 }, ..Txt::new(size, WHITE) }.wrap().top();
     let l = g.layout(&text, &style, w, 1e6).ok()?;
-    unsafe {
-        if code {
-            // Garis dasarnya tetap milik hurufnya; sisa tinggi barisnya berada di bawahnya.
-            let _ = l.SetFontFamilyName(mono(), whole());
-            let (tall, rise) = first_line(&l);
-            let _ = l.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, CODE_LINE.max(tall), rise);
-            return Some(l);
+    if code {
+        // Garis dasarnya tetap milik hurufnya; sisa tinggi barisnya berada di bawahnya.
+        l.change(0..text.len(), Change::Face(Face::Mono));
+        let (tall, rise) = l.first();
+        l.space(CODE_LINE.max(tall), rise);
+        return Some(l);
+    }
+    l.space(LINE, RISE);
+    if from_right(&text) {
+        l.from_right();
+    }
+    let mut at = 0;
+    for s in spans {
+        let r = at..at + s.text.len();
+        at = r.end;
+        if s.code {
+            l.change(r.clone(), Change::Face(Face::Mono));
+            l.change(r.clone(), Change::Size(size - 1.0));
         }
-        let _ = l.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, LINE, RISE);
-        if from_right(&text) {
-            let _ = l.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
+        if s.bold {
+            l.change(r.clone(), Change::Weight(600));
         }
-        let mut at = 0;
-        for s in spans {
-            let r = DWRITE_TEXT_RANGE { startPosition: at, length: s.text.encode_utf16().count() as u32 };
-            at += r.length;
-            if s.code {
-                let _ = l.SetFontFamilyName(mono(), r);
-                let _ = l.SetFontSize(size - 1.0, r);
-            }
-            if s.bold {
-                let _ = l.SetFontWeight(DWRITE_FONT_WEIGHT_SEMI_BOLD, r);
-            }
-            if s.italic {
-                let _ = l.SetFontStyle(DWRITE_FONT_STYLE_ITALIC, r);
-            }
-            if s.link.is_some() {
-                let _ = l.SetUnderline(true, r);
-            }
+        if s.italic {
+            l.change(r.clone(), Change::Italic);
+        }
+        if s.link.is_some() {
+            l.change(r, Change::Underline);
         }
     }
     Some(l)
-}
-
-/// Tinggi baris pertamanya dan letak garis dasarnya.
-fn first_line(l: &IDWriteTextLayout) -> (f32, f32) {
-    let (mut all, mut n) = (vec![DWRITE_LINE_METRICS::default()], 0);
-    if unsafe { l.GetLineMetrics(Some(&mut all), &mut n) }.is_err() {
-        all.resize(n.max(1) as usize, Default::default());
-        let _ = unsafe { l.GetLineMetrics(Some(&mut all), &mut n) };
-    }
-    (all[0].height, all[0].baseline)
 }
 
 impl Document {
@@ -333,13 +320,11 @@ impl Document {
                 links.extend(spans.iter().filter_map(|s| s.link.clone()));
                 let x = lead(g, &block);
                 let inner = w - x - if block.kind == Kind::Code { 12.0 } else { 0.0 };
-                let mut m = DWRITE_TEXT_METRICS::default();
-                let text = layout(g, &block, &spans, inner).is_some_and(|l| unsafe { l.GetMetrics(&mut m) }.is_ok());
+                let text = layout(g, &block, &spans, inner).map(|l| l.size().1);
                 let h = match block.kind {
                     Kind::Rule => 1.0,
-                    Kind::Code => 32.0 + m.height + 10.0,
-                    _ if text => m.height,
-                    _ => LINE,
+                    Kind::Code => 32.0 + text.unwrap_or(0.0) + 10.0,
+                    _ => text.unwrap_or(LINE),
                 };
                 let at = y;
                 y += h;
@@ -391,19 +376,19 @@ impl Document {
             let Some(l) = layout(g, b, &p.spans, text.w) else { continue };
             let mut from = 0;
             for s in &p.spans {
-                let n = s.text.encode_utf16().count() as u32;
+                let n = from..from + s.text.len();
+                from = n.end;
                 if s.code {
                     // Latarnya setinggi hurufnya, bukan setinggi barisnya.
-                    boxes(&l, from, n).into_iter().for_each(|b| g.fill(rect(text.x + b.x, text.y + b.y + RISE - 12.1, b.w, 15.1), 0.0, ui.th.soft));
+                    l.boxes(n.clone()).into_iter().for_each(|b| g.fill(rect(text.x + b.x, text.y + b.y + RISE - 12.1, b.w, 15.1), 0.0, ui.th.soft));
                 }
                 if let Some(address) = &s.link {
-                    for b in boxes(&l, from, n) {
+                    for b in l.boxes(n) {
                         ui.tip(b.moved(text.x, text.y).cross(&r), address, false);
                         ui.hit(b.moved(text.x, text.y).cross(&r), Act::Part("pratinjau", "tautan", link as i64));
                     }
                     link += 1;
                 }
-                from += n;
             }
             g.draw(&l, text.x, text.y, if b.kind == Kind::Quote { dim } else { fg });
         }

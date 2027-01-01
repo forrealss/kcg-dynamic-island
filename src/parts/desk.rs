@@ -34,7 +34,7 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     rc::Rc,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+use crate::win::keys::VK_ESCAPE;
 
 const NOTE: FieldId = FieldId::Part("widget.catatan");
 /// Catatan disimpan setelah ketikannya berhenti selama ini.

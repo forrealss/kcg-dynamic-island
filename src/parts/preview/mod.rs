@@ -30,7 +30,7 @@ use std::{
     sync::mpsc::Sender,
 };
 use text::TextView;
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use crate::win::keys::*;
 
 const HEAD: f32 = 50.0;
 /// Tinggi bilah pemutar.
@@ -236,7 +236,7 @@ impl Window {
         (one(p.down.map_or(1.0, |r| r.h), p.view.h, e.0, m.0, self.at.0), one(p.side.map_or(1.0, |r| r.w), p.view.w, e.1, m.1, self.at.1))
     }
 
-    fn draw(&mut self, a: &App, s: &mut Surface) -> windows::core::Result<()> {
+    fn draw(&mut self, a: &App, s: &mut Surface) -> crate::gfx::Result<()> {
         let (g, th, k) = (a.gfx(), a.th, self.room.k);
         let now = a.now();
         let scrolls = HashMap::new();
@@ -888,7 +888,7 @@ pub fn photos(a: &mut App, save: &dyn Fn(&Surface, &str)) {
         let opened = std::thread::spawn({
             let path = path.clone();
             move || {
-                let _ = unsafe { windows::Win32::System::WinRT::RoInitialize(windows::Win32::System::WinRT::RO_INIT_MULTITHREADED) };
+                crate::win::com_shared();
                 let ((body, w, h, detail), pdf) = load::open(&path, room);
                 let page = pdf.map(|p| p.0.render(0, ((fit_pdf(w, room) - EDGE * 2.0 - ui::BAR) * room.k).round() as u32).unwrap());
                 (body, w, h, detail, page)
@@ -935,7 +935,7 @@ fn samples() -> Vec<(String, Vec<u8>)> {
         ("arsip.zip".into(), plain(&[("laporan/akhir.docx", &[1; 5000]), ("laporan/anggaran.xlsx", &[1; 99_000]), ("foto/liburan.jpg", &[1; 1_500_000])])),
         ("foto.png".into(), crate::win::images::png((1200, 800), &px).unwrap()),
         ("program.exe".into(), vec![0; 4096]),
-        ("rencana.pdf".into(), crate::win::pdf::tests::sample()),
+        ("rencana.pdf".into(), crate::shared::pdf::tests::sample()),
         ("lagu.mp3".into(), b"bukan lagu sungguhan".to_vec()),
     ]
 }

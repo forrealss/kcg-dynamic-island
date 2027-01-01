@@ -1,4 +1,5 @@
 //! Volume perangkat keluaran bawaan. Semua panggilan COM berurutan di satu thread.
+pub use crate::shared::audio::*;
 use crate::news::{Link, News};
 use std::sync::mpsc::{Sender, channel};
 use windows::{
@@ -9,16 +10,6 @@ use windows::{
     },
     core::*,
 };
-
-pub enum Ask {
-    Level(f32),
-    Mute(bool),
-    /// Satu langkah naik atau turun, seperti tombol di keyboard.
-    Step(bool),
-    Toggle,
-    Device,
-    Changed,
-}
 
 #[implement(IAudioEndpointVolumeCallback)]
 struct Changes(Sender<Ask>);

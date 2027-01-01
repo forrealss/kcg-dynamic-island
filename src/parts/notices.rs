@@ -1,7 +1,9 @@
 //! Peringatan HanzDeck hari ini dan notifikasi Windows yang diteruskan ke notch bila pengguna mengizinkan.
 use super::Part;
 use crate::{
-    Act, Page, ScrollId,
+    Act,
+    Page,
+    ScrollId,
     app::{Alert, App, Badge},
     clock,
     geom::{Rect, rect},
@@ -10,23 +12,13 @@ use crate::{
     options::{Editor, Rows},
     settings::{AlertSound, Settings},
     ui::Ui,
-    win::{
-        apps, icons,
-        notices::{self, Notice},
-    },
+    win::{apps, ask, icons, notices::{self, Notice}, window::Handle},
 };
 use std::{
     any::Any,
     collections::HashSet,
     rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
-};
-use windows::{
-    Win32::{
-        Foundation::HWND,
-        UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MessageBoxW},
-    },
-    core::{HSTRING, w},
 };
 
 /// Peringatan yang tercatat di aktivitas hari ini.
@@ -414,11 +406,10 @@ pub fn switch(ui: &mut Ui, r: Rect, on: bool, act: Act) {
 }
 
 /// Jendela Pengaturan tetap bisa digambar selagi penjelasannya terbuka.
-fn explain(owner: HWND) {
+fn explain(owner: Handle) {
     let owner = owner.0 as isize;
     std::thread::spawn(move || {
-        let text = HSTRING::from(t("Windows belum memberi izin. Aktifkan akses notifikasi untuk aplikasi desktop di Pengaturan Windows."));
-        unsafe { MessageBoxW(Some(HWND(owner as *mut _)), &text, w!("HanzDeck"), MB_OK | MB_ICONINFORMATION) };
+        ask::tell(owner, &t("Windows belum memberi izin. Aktifkan akses notifikasi untuk aplikasi desktop di Pengaturan Windows."), ask::Mark::Info);
     });
 }
 

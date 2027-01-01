@@ -19,7 +19,7 @@ use crate::{
     },
 };
 use std::any::Any;
-use windows::Win32::UI::Input::KeyboardAndMouse::{VK_CONTROL, VK_ESCAPE, VK_V};
+use crate::win::keys::{VK_CONTROL, VK_ESCAPE, VK_V};
 
 const FIND: FieldId = FieldId::Part("rak.cari");
 const ADDRESS: FieldId = FieldId::Part("rak.alamat");

@@ -1,0 +1,85 @@
+name: Rilis beta HanzDeck untuk Linux dan macOS
+
+# Push tag hanzdeck-rust-beta-vX.Y.Z: uji, bangun, dan kemas di Linux dan macOS, lalu terbitkan bersama sebagai prarilis.
+on:
+  push:
+    tags: ["hanzdeck-rust-beta-v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions: {}
+
+jobs:
+  bangun:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { mesin: ubuntu-22.04, nama: linux-x64 }
+          - { mesin: ubuntu-22.04-arm, nama: linux-arm64 }
+          - { mesin: macos-15, nama: macos }
+    runs-on: ${{ matrix.mesin }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cocokkan versi dengan tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#hanzdeck-rust-beta-v}"
+          grep -qx "version = \"$VERSION\"" Cargo.toml || { echo "::error::Tag $TAG tidak cocok dengan versi di Cargo.toml"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Pasang Rust
+        run: |
+          rustup toolchain install
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -qq && sudo apt-get install -yqq --no-install-recommends poppler-utils > /dev/null; fi
+      - name: Tes
+        run: uji/tes.sh
+      - name: Bangun dan kemas
+        run: kemas/kemas.sh "${{ matrix.nama }}" "$VERSION" rilis
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.nama }}
+          path: rilis/
+          if-no-files-found: error
+
+  terbitkan:
+    needs: bangun
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # membuat rilis dan mengunggah programnya
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: rilis
+          merge-multiple: true
+      - name: Terbitkan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd rilis
+          V="${TAG#hanzdeck-rust-beta-v}"
+          cat > ../catatan.md <<CATATAN
+          Versi **beta** untuk Linux dan macOS. Versi Windows ada di rilis \`hanzdeck-rust-v...\`.
+
+          | Komputer | Unduh |
+          |---|---|
+          | Linux, prosesor Intel/AMD | \`HanzDeck-Rust-$V-linux-x64.tar.gz\` |
+          | Linux, prosesor ARM | \`HanzDeck-Rust-$V-linux-arm64.tar.gz\` |
+          | Mac, Intel maupun Apple Silicon | \`HanzDeck-Rust-$V-macos.zip\` |
+
+          Berkas \`hanzdeck-$V-...\` tanpa akhiran dipakai pembaruan otomatis; tidak perlu diunduh.
+
+          **Linux:** buka arsipnya, lalu jalankan \`./pasang.sh\` di dalamnya (tanpa sudo). **Mac:** pindahkan HanzDeck ke folder Applications. Programnya belum ditandatangani Apple, jadi saat pertama dibuka pilih **Pengaturan Sistem → Privasi & Keamanan → Buka Juga**.
+
+          Cara pakai dan yang belum ada: [README](https://github.com/${GITHUB_REPOSITORY}/blob/$TAG/README.md).
+
+          \`\`\`
+          $(sha256sum *)
+          \`\`\`
+          CATATAN
+          gh release create "$TAG" * --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false --title "HanzDeck Rust $V beta untuk Linux dan macOS" --notes-file ../catatan.md

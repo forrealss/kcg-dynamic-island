@@ -30,7 +30,7 @@ use crate::{
     },
 };
 use std::{any::Any, cell::RefCell, collections::HashSet, sync::Arc};
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use crate::win::keys::*;
 
 /// Jarak menu dari tepi area kerja, dan ruang untuk geserannya saat muncul.
 const EDGE: f32 = 10.0;
@@ -197,7 +197,7 @@ impl Start {
             self.seeding = true;
             let (link, folder) = (a.link(), a.store().0.clone());
             std::thread::spawn(move || {
-                let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED) };
+                crate::win::com_alone();
                 let all: Vec<KnownApp> = apps::installed().into_iter().map(|x| KnownApp { name: x.name, target: x.target, path: x.path }).collect();
                 let known = AppMatch::new(all.iter().cloned());
                 let mut seen = HashSet::new();
@@ -208,7 +208,7 @@ impl Start {
         if self.user.is_none() && !cfg!(test) {
             let link = a.link();
             std::thread::spawn(move || {
-                let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+                crate::win::com_shared();
                 let (name, picture) = user::read();
                 let picture = picture.and_then(|p| media::decode(&p, 64).ok()).map(|(w, h, px)| icons::picture(w, h, px));
                 link.send(News::Part("mulai", Box::new(Seen::User(name, picture))));
@@ -290,7 +290,7 @@ impl Start {
         let (wide, tall) = ((r - l) as f32 / k, (b - top) as f32 / k);
         let (width, height) = Start::panel(a.set.start_size);
         // Jika bar tidak memesan ruang, menu tetap mulai di bawahnya.
-        let inset = if self.from_top() { (a.set.bar_height as f32 - (top - m.top) as f32 / k).max(0.0) } else { 0.0 };
+        let inset = if self.from_top() { (a.set.bar_height as f32 - (top - m.roof) as f32 / k).max(0.0) } else { 0.0 };
         let height = height.min(tall - inset - 24.0);
         let center = match (a.set.start_place, &self.anchor) {
             (StartPlace::Left, _) => 0.0,

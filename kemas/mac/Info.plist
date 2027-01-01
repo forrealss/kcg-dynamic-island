@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>id.hanzdeck.rust</string>
+  <key>CFBundleName</key><string>HanzDeck</string>
+  <key>CFBundleDisplayName</key><string>HanzDeck</string>
+  <key>CFBundleExecutable</key><string>hanzdeck</string>
+  <key>CFBundleIconFile</key><string>hanzdeck</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>@VERSI@</string>
+  <key>CFBundleVersion</key><string>@VERSI@</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <!-- Hidup di tepi layar dan bar menu, bukan di Dock. -->
+  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>CFBundleDevelopmentRegion</key><string>id</string>
+  <key>CFBundleLocalizations</key><array><string>id</string><string>en</string><string>ms</string><string>ru</string><string>es</string></array>
+  <key>NSCameraUsageDescription</key><string>HanzDeck memakai kamera hanya di halaman Kamera warna, untuk menyebut warna benda di depannya. Gambarnya tidak disimpan atau dikirim.</string>
+  <key>NSLocationUsageDescription</key><string>HanzDeck memakai lokasi untuk jadwal salat dan cuaca, hanya bila Anda menekan tombol lokasi.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>HanzDeck memakai lokasi untuk jadwal salat dan cuaca, hanya bila Anda menekan tombol lokasi.</string>
+  <key>NSAppleEventsUsageDescription</key><string>HanzDeck membaca dan mengendalikan lagu yang sedang diputar di Musik atau Spotify.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>HanzDeck menampilkan dan menyambungkan perangkat Bluetooth di Pusat Kontrol.</string>
+</dict>
+</plist>

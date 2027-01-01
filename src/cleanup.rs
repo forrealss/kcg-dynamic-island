@@ -3,21 +3,9 @@
 use crate::{
     default_folder,
     parts::{coding, wallpaper},
-    win::{secrets::Secrets, shell, taskbar, window},
+    win::{self, program, secrets::Secrets, shell, taskbar, window},
 };
 use std::path::Path;
-use windows::{
-    Win32::{
-        Foundation::*,
-        System::{
-            Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
-            ProcessStatus::EnumProcesses,
-            Threading::*,
-        },
-        UI::WindowsAndMessaging::{GetWindowThreadProcessId, PostMessageW, WM_CLOSE},
-    },
-    core::PWSTR,
-};
 
 /// Mengembalikan semuanya; diikuti `--data` tanpa nama folder, pengaturan, tugas, catatan, dan API key ikut dihapus.
 const CLEAN: &str = "--bersihkan";
@@ -41,7 +29,7 @@ pub fn command(args: &[String], folder: &Path) -> Option<i32> {
 
 fn run(folder: &Path, data: bool) -> i32 {
     let usual = folder == default_folder();
-    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    win::com_alone();
     let mut steps: Vec<Box<dyn FnOnce() -> bool>> = vec![
         Box::new(|| {
             let answered = stop(folder) != Some(false);
@@ -74,40 +62,13 @@ fn run(folder: &Path, data: bool) -> i32 {
 /// Meminta HanzDeck dengan folder data ini menutup dirinya sendiri, lalu menunggu sampai berkasnya lepas.
 /// None bila memang tidak sedang berjalan, salah bila harus dihentikan paksa.
 fn stop(folder: &Path) -> Option<bool> {
-    let hwnd = window::of_folder(folder).filter(|_| !cfg!(test))?;
-    unsafe {
-        let mut id = 0;
-        GetWindowThreadProcessId(hwnd, Some(&mut id));
-        let process = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, id).ok()?;
-        let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
-        let answered = WaitForSingleObject(process, 15_000) == WAIT_OBJECT_0;
-        if !answered {
-            // Tidak menjawab: dihentikan paksa. Penjaganya mengembalikan taskbar.
-            let _ = TerminateProcess(process, 1);
-            WaitForSingleObject(process, 5_000);
-        }
-        let _ = CloseHandle(process);
-        Some(answered)
-    }
+    program::stop(window::of_folder(folder).filter(|_| !cfg!(test))?)
 }
 
-/// Proses lain dari berkas program yang sama, misalnya penjaga taskbar yang masih memulihkannya.
-fn others() -> usize {
-    let image = |id: u32| unsafe {
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id).ok()?;
-        let (mut text, mut n) = ([0u16; 1024], 1024);
-        let ok = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(text.as_mut_ptr()), &mut n).is_ok();
-        let _ = CloseHandle(process);
-        ok.then(|| String::from_utf16_lossy(&text[..n as usize]).to_lowercase())
-    };
-    let (me, mut all, mut size) = (std::process::id(), vec![0u32; 4096], 0);
-    let (Some(mine), Ok(())) = (image(me), unsafe { EnumProcesses(all.as_mut_ptr(), (all.len() * 4) as u32, &mut size) }) else { return 0 };
-    all[..size as usize / 4].iter().filter(|id| **id != me && image(**id).is_some_and(|i| i == mine)).count()
-}
 /// Menunggu sebentar sampai berkas programnya tidak dipakai siapa pun, supaya bisa diganti atau dihapus.
 fn leave() {
     for _ in 0..50 {
-        if cfg!(test) || others() == 0 {
+        if cfg!(test) || program::others() == 0 {
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -161,7 +122,7 @@ mod tests {
         use std::process::{Command, Stdio};
         let mut copy = Command::new(std::env::current_exe().unwrap()).args(["cleanup::tests::salinan_yang_menunggu", "--exact", "--ignored"]).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
         let seen = (0..250).any(|_| {
-            others() > 0 || {
+            program::others() > 0 || {
                 std::thread::sleep(std::time::Duration::from_millis(20));
                 false
             }

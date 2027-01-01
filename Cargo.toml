@@ -2,16 +2,63 @@
 name = "hanzdeck"
 version = "0.2.0"
 edition = "2024"
-description = "HanzDeck versi Rust: notch ringan untuk Windows"
+description = "HanzDeck versi Rust: notch ringan untuk Windows, Linux, dan macOS"
+
+[features]
+# Mesin gambar Linux dan macOS, untuk membandingkannya dengan Direct2D di Windows.
+lunak = ["dep:tiny-skia", "dep:cosmic-text", "dep:swash"]
 
 [dependencies]
 serde = { version = "1.0.230", features = ["derive"] }
-windows-collections = "0.101.0"
 serde_json = { version = "1.0.158", features = ["raw_value"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-collections = "0.101.0"
 windows-core = "0.101.0"
 windows-numerics = "0.101.0"
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"], optional = true }
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash", "fontconfig"], optional = true }
+swash = { version = "0.2", optional = true }
 
-[dependencies.windows]
+[target.'cfg(not(windows))'.dependencies]
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash", "fontconfig"] }
+swash = "0.2"
+resvg = { version = "0.51", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp", "ico"] }
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.14", features = ["composite", "extra-traits", "randr", "render", "screensaver", "shape", "shm", "xfixes", "xinput", "xkb", "xtest", "cursor", "resource_manager"] }
+xkeysym = "0.2"
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-quartz-core = "0.3"
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "dispatch2", "objc2-core-foundation", "objc2-core-media", "objc2-quartz-core", "AVAsset", "AVAssetTrack", "AVAsynchronousKeyValueLoading", "AVCaptureDevice", "AVCaptureInput", "AVCaptureOutputBase", "AVCaptureSession", "AVCaptureSessionPreset", "AVCaptureVideoDataOutput", "AVMediaFormat", "AVPlayer", "AVPlayerItem", "AVPlayerLayer"] }
+objc2-core-audio = { version = "0.3", default-features = false, features = ["std", "AudioHardware"] }
+objc2-core-location = { version = "0.3", default-features = false, features = ["std", "CLLocation", "CLLocationManager", "CLLocationManagerDelegate"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "objc2", "objc2-core-video", "CMSampleBuffer", "CMTime"] }
+objc2-core-services = { version = "0.3", default-features = false, features = ["std", "MDItem", "MDQuery", "Metadata"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "objc2", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
+objc2-core-wlan = { version = "0.3", default-features = false, features = ["std", "CWConfiguration", "CWInterface", "CWNetwork", "CWNetworkProfile", "CWWiFiClient", "CoreWLANTypes"] }
+objc2-image-io = { version = "0.3", default-features = false, features = ["std", "objc2-core-graphics", "CGImageSource"] }
+objc2-io-bluetooth = { version = "0.3", default-features = false, features = ["std", "libc", "objc2", "objc2-foundation", "Bluetooth", "IOBluetoothDevice", "IOBluetoothDeviceInquiry", "IOBluetoothDevicePair", "IOBluetoothHostController", "IOBluetoothObject", "IOBluetoothUserNotification"] }
+objc2-io-kit = { version = "0.3", default-features = false, features = ["std", "libc", "ps", "pwr_mgt"] }
+objc2-quick-look-thumbnailing = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "objc2-core-foundation", "objc2-core-graphics", "QLThumbnailGenerationRequest", "QLThumbnailGenerator", "QLThumbnailRepresentation"] }
+objc2-security = { version = "0.3", default-features = false, features = ["std", "SecBase", "SecItem"] }
+objc2-system-configuration = { version = "0.3", default-features = false, features = ["std", "dispatch2", "SCDynamicStore"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNNotificationContent", "UNNotificationRequest", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+objc2-vision = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "VNObservation", "VNRecognizeTextRequest", "VNRequest", "VNRequestHandler", "VNTypes"] }
+
+[target.'cfg(windows)'.dependencies.windows]
 version = "0.101.0"
 features = [
     "Devices_Enumeration",

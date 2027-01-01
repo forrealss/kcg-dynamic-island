@@ -55,7 +55,7 @@ impl App {
         g.made.push((key.clone(), None));
         if !cfg!(test) {
             std::thread::spawn(move || {
-                let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+                crate::win::com_shared();
                 let all = wallpaper::on_monitors().unwrap_or_default();
                 let path = all.iter().find(|s| (s.left, s.top) == at).or(all.first()).map(|s| s.path.clone()).unwrap_or_default();
                 let picture = wallpaper::blurred(&path, size, blur).unwrap_or_else(|| {

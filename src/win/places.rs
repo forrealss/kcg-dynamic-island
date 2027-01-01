@@ -29,6 +29,11 @@ fn known(id: &GUID) -> String {
 pub fn downloads() -> String {
     known(&FOLDERID_Downloads)
 }
+/// Folder untuk tangkapan layar.
+pub fn screenshots() -> String {
+    let pictures = known(&FOLDERID_Pictures);
+    format!("{}\\Screenshots", if pictures.is_empty() { "C:" } else { &pictures })
+}
 pub fn documents() -> String {
     known(&FOLDERID_Documents)
 }

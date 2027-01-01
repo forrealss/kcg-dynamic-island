@@ -469,8 +469,9 @@ mod tests {
         assert!(!part(&a).folder().exists());
         let heads: Vec<String> = seen.lock().unwrap().iter().map(|x| x.0.clone()).collect();
         assert_eq!(heads.len(), 2, "sekali daftar, sekali unduh");
-        assert!(heads[0].starts_with("GET /repos/forrealss/kcg-dynamic-island/releases?per_page=30 ") && heads[1].starts_with("GET /forrealss/kcg-dynamic-island/releases/download/hanzdeck-rust-v99.1.0/HanzDeck-Rust-99.1.0-windows-x64.exe "));
-        let user = std::env::var("USERNAME").map_or("cookie".into(), |u| u.to_lowercase());
+        let file = listed("99.1.0", NEW.as_bytes())["assets"][1]["browser_download_url"].as_str().unwrap().to_owned();
+        assert!(heads[0].starts_with("GET /repos/forrealss/kcg-dynamic-island/releases?per_page=30 ") && heads[1].starts_with(&format!("GET {} ", file.strip_prefix("https://github.com").unwrap())));
+        let user = std::env::var(if cfg!(windows) { "USERNAME" } else { "USER" }).map_or("cookie".into(), |u| u.to_lowercase());
         assert!(heads.iter().map(|h| h.to_lowercase()).all(|h| [user.as_str(), "cookie", "authorization"].iter().all(|x| !h.contains(x))));
 
         // Saat dibuka lagi sisanya dibuang, dan pengguna dikabari sekali.

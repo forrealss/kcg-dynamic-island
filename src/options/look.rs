@@ -55,7 +55,7 @@ pub struct Look {
 
 impl Look {
     pub(super) fn of(th: &Theme, accent: Color) -> Look {
-        match window::contrast() {
+        match pane::contrast() {
             Some(system) => Look::contrast(th, system),
             None => Look::plain(th, accent),
         }

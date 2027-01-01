@@ -1,5 +1,6 @@
 //! Menu klasik (File, Edit, …) milik jendela lain. Hanya aplikasi yang memakai menu bawaan Windows yang punya;
 //! aplikasi modern menggambar menunya sendiri dan tidak bisa dibaca.
+pub use crate::shared::appmenus::*;
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, WPARAM},
@@ -7,19 +8,6 @@ use windows::{
     },
     core::PWSTR,
 };
-
-#[derive(Clone, PartialEq, Debug, Default)]
-pub struct Entry {
-    pub text: String,
-    /// Pintasan yang tertulis di menunya, misalnya Ctrl+S.
-    pub shortcut: String,
-    /// 0 bila hanya membuka submenu.
-    pub command: u32,
-    pub submenu: isize,
-    pub enabled: bool,
-    pub checked: bool,
-    pub separator: bool,
-}
 
 fn h(hwnd: isize) -> HWND {
     HWND(hwnd as *mut _)

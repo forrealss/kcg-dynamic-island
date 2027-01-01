@@ -115,6 +115,7 @@ pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::{core::notes::Notes, settings::Store};
+    #[cfg(windows)]
     use std::os::windows::fs::OpenOptionsExt;
 
     fn folder(name: &str) -> PathBuf {
@@ -122,6 +123,24 @@ mod tests {
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         p
+    }
+    /// Membuat berkasnya tidak bisa dibuka siapa pun selama nilainya hidup.
+    #[cfg(windows)]
+    fn shut(path: &Path) -> fs::File {
+        fs::OpenOptions::new().read(true).share_mode(0).open(path).unwrap()
+    }
+    #[cfg(unix)]
+    fn shut(path: &Path) -> Shut {
+        fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0)).unwrap();
+        Shut(path.to_owned())
+    }
+    #[cfg(unix)]
+    struct Shut(PathBuf);
+    #[cfg(unix)]
+    impl Drop for Shut {
+        fn drop(&mut self) {
+            fs::set_permissions(&self.0, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+        }
     }
     fn write_note(store: &Store, text: &str) {
         let mut n: Notes = store.load("catatan.json");
@@ -174,7 +193,7 @@ mod tests {
         let dir = folder("kunci");
         let store = Store(dir.clone());
         write_note(&store, "aman");
-        let hold = fs::OpenOptions::new().read(true).share_mode(0).open(dir.join("catatan.json")).unwrap();
+        let hold = shut(&dir.join("catatan.json"));
         assert!(notes(&store).is_empty() && locked(&dir));
         assert_eq!(troubles(&dir), [("catatan.json".into(), Trouble::Locked)]);
         drop(hold);
@@ -184,6 +203,8 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    // Di Linux dan macOS berkas yang sedang dipakai program lain tetap bisa diganti.
+    #[cfg(windows)]
     #[test]
     fn gagal_menyimpan_dikabarkan_dan_yang_sebentar_dipegang_ditunggu() {
         let dir = folder("simpan");

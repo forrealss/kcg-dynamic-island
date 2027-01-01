@@ -14,7 +14,7 @@ use crate::{
         window::{Pane, Shape, cursor_over},
     },
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use crate::win::keys::*;
 
 /// Tulisan jendela ini. Yang tidak disebut ukurannya di versi C# setinggi 12.
 pub fn word(size: f32, c: Color) -> Txt {

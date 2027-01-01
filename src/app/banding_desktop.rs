@@ -20,7 +20,7 @@ use crate::{
 
 /// Layar contoh versi C#: 1920 x 1080 pada skala 100%, dengan taskbar biasa.
 fn screen() -> Monitor {
-    Monitor { device: "contoh".into(), primary: true, left: 0, top: 0, w: 1920, h: 1080, work: (0, 0, 1920, 1080), dpi: 1.0, hz: 60 }
+    Monitor { device: "contoh".into(), primary: true, left: 0, top: 0, w: 1920, h: 1080, work: (0, 0, 1920, 1080), dpi: 1.0, hz: 60, roof: 0 }
 }
 /// Jam di foto versi C#.
 fn at(hour: i64, minute: i64, second: i64) {
@@ -111,10 +111,8 @@ fn ready(a: &mut App) {
 #[test]
 fn foto_desktop_untuk_dibandingkan() {
     let Some(s) = Stage::new() else { return };
-    unsafe {
-        let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
-    }
+    crate::win::sharp();
+    crate::win::com_alone();
     icons::REAL.set(true);
     let _bahasa = lang::only("id");
     clock::set_style(ClockStyle::Hours24);

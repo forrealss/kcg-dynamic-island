@@ -1,6 +1,12 @@
 //! Keadaan aplikasi, lingkaran utama, dan penggambaran notch.
 use crate::{
-    Act, Clockwork, Daya, Field, FieldId, Page, ScrollId,
+    Act,
+    Clockwork,
+    Daya,
+    Field,
+    FieldId,
+    Page,
+    ScrollId,
     clock::{self, unix_ms},
     core::{lyrics, lyrics::Found, media::Track, notes::{Note, Notes}, prayer, quick, tasks::{Task, Tasks}, timers::{Phase, Plan, Timers}, weather, weather::Report, zones},
     field::Go,
@@ -16,7 +22,7 @@ use crate::{
     settings::{AlertDuration, AlertSound, NotchBackdrop, NotchStyle, Place, PrayerSound, Settings, Store, WorshipMode},
     theme::{BLUE, Color, Theme},
     ui::{Drawn, Hit, Scrolled, Ui},
-    win::{audio, brightness, icons, media as player, radio::{self, Change}, shell, sound::Sound, speech, tone, wallpaper, shell::Tray, system::{Reader, Stats}, window::{self, Input, Monitor, Window}},
+    win::{audio, brightness, icons, keys::{*}, media as player, radio::{self, Change}, shell, shell::Tray, sound::Sound, speech, system::{Reader, Stats}, tone, wallpaper, window::{self, Handle, Input, Monitor, Window}},
 };
 #[cfg(test)]
 use crate::{core::media, settings::NotchTheme};
@@ -32,18 +38,12 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use windows::{
-    Win32::{
-        Foundation::{HANDLE, HWND},
-        System::Threading::{CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, INFINITE, SetWaitableTimer, TIMER_ALL_ACCESS},
-        UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
-    },
-};
 
 mod again;
-#[cfg(test)]
+// Foto pembanding dengan versi C#, yang hanya ada di Windows.
+#[cfg(all(test, windows))]
 mod banding;
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod banding_desktop;
 mod first;
 mod idle;
@@ -206,7 +206,7 @@ pub struct App {
     pub fields: HashMap<FieldId, Field>,
     pub focus: Option<FieldId>,
     typed: f64,
-    previous: HWND,
+    previous: Handle,
     note_dirty: Option<f64>,
 
     news: Receiver<News>,
@@ -267,11 +267,11 @@ pub struct App {
     /// Pengenalan pertama belum ditutup, jadi selain jendela itu belum ada yang berjalan.
     resting: bool,
     /// Pemilik dialog yang sedang dibuka, bila bukan jendela Pengaturan.
-    owner: HWND,
+    owner: Handle,
 }
 
 impl App {
-    pub fn new(folder: PathBuf, launch: Launch) -> windows::core::Result<App> {
+    pub fn new(folder: PathBuf, launch: Launch) -> crate::gfx::Result<App> {
         let first = !folder.join("pengaturan.json").exists();
         let mut a = App::quiet(folder)?;
         if first && let Some(r) = crate::win::home::region(&crate::win::home::code()) {
@@ -306,7 +306,7 @@ impl App {
     }
 
     /// Tanpa ikon tray dan tanpa thread latar, juga untuk memotret tampilan.
-    pub fn quiet(folder: PathBuf) -> windows::core::Result<App> {
+    pub fn quiet(folder: PathBuf) -> crate::gfx::Result<App> {
         let store = Store(folder);
         let set = store.settings();
         clock::set_style(set.clock);
@@ -381,7 +381,7 @@ impl App {
             fields: HashMap::new(),
             focus: None,
             typed: 0.0,
-            previous: HWND::default(),
+            previous: Handle::default(),
             note_dirty: None,
             news,
             link,
@@ -431,7 +431,7 @@ impl App {
             ticked: f64::MIN,
             quit: false,
             resting: false,
-            owner: HWND::default(),
+            owner: Handle::default(),
             set,
             store,
         };
@@ -530,15 +530,9 @@ impl App {
     // ---------------------------------------------------------------- lingkaran utama
 
     pub fn run(&mut self) {
-        let timer = unsafe { CreateWaitableTimerExW(None, None, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0) }.ok();
+        let pace = window::Pace::new();
         while !self.quit {
-            unsafe {
-                let mut m = MSG::default();
-                while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
-                    let _ = TranslateMessage(&m);
-                    DispatchMessageW(&m);
-                }
-            }
+            window::pump();
             while let Some(i) = window::next() {
                 self.input(i);
             }
@@ -559,7 +553,7 @@ impl App {
             self.tend_shade(stale, now);
             let fast = fast || self.shade_moving(now);
             let wait = if fast { 1000.0 / self.fps() - (self.now() - now) } else { self.wake(now) - self.now() };
-            self.sleep(timer, wait);
+            pace.wait(wait);
         }
         self.each_part(|p, a| p.quit(a));
         self.save_note();
@@ -572,23 +566,6 @@ impl App {
     pub fn fps(&self) -> f64 {
         let wanted = self.set.fps.map_or(self.mon.hz as f64, f64::from);
         if self.stats.saver { wanted.min(60.0) } else { wanted }
-    }
-
-    fn sleep(&self, timer: Option<HANDLE>, ms: f64) {
-        unsafe {
-            if ms <= 0.0 {
-                return;
-            }
-            match timer {
-                // Pewaktu biasa hanya tepat sampai 15 ms, terlalu kasar untuk layar 144 Hz.
-                Some(t) if ms < 50.0 && SetWaitableTimer(t, &(-(ms * 10_000.0) as i64), 0, None, None, false).is_ok() => {
-                    MsgWaitForMultipleObjectsEx(Some(&[t]), INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-                }
-                _ => {
-                    MsgWaitForMultipleObjectsEx(None, ms.ceil().min(60_000.0) as u32, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-                }
-            }
-        }
     }
 
     fn moving(&self, now: f64) -> bool {
@@ -1049,7 +1026,7 @@ impl App {
     pub fn notch_open(&self) -> bool {
         self.ctl.open
     }
-    pub fn hwnd(&self) -> HWND {
+    pub fn hwnd(&self) -> Handle {
         self.win.hwnd
     }
     /// Menjalankan pilihan daya yang sudah disetujui.
@@ -1081,7 +1058,7 @@ impl App {
         self.look != Look::Hidden && (self.ctl.open || self.mouse.is_some() || self.grab.is_some() || self.hud.as_ref().is_some_and(|h| now < h.1) || self.greeting(now) || self.alert.is_some())
     }
     /// Menaruh jendela ini tepat di bawah notch, supaya notch-nya tidak tertutup.
-    pub fn behind_notch(&self, hwnd: HWND) {
+    pub fn behind_notch(&self, hwnd: Handle) {
         window::place_below(hwnd, self.win.hwnd);
     }
     /// Notch tidak terlihat, misalnya karena ada aplikasi satu layar penuh.
@@ -1218,7 +1195,7 @@ impl App {
             }
             self.dirty = true;
         } else {
-            self.win.present(&surface, self.middle() - pw / 2, self.mon.top);
+            self.win.present(&surface, self.middle() - pw / 2, self.mon.roof);
         }
         self.surface = Some(surface);
     }
@@ -1228,12 +1205,12 @@ impl App {
         let at = (now - self.pulse - PULSE.0) / PULSE.1;
         if (0.0..3.0).contains(&at) { 1.0 + 0.015 * (1.0 - (at * std::f64::consts::TAU).cos()) as f32 } else { 1.0 }
     }
-    fn draw(&mut self, s: &Surface, now: f64, p: f32, k: f32) -> windows::core::Result<()> {
+    fn draw(&mut self, s: &Surface, now: f64, p: f32, k: f32) -> crate::gfx::Result<()> {
         self.draw_once(s, now, p, k)?;
         // Batang gulir yang baru muncul atau hilang mengubah lebar isinya.
         if self.g.resized.take() { self.draw_once(s, now, p, k) } else { Ok(()) }
     }
-    fn draw_once(&mut self, s: &Surface, now: f64, p: f32, k: f32) -> windows::core::Result<()> {
+    fn draw_once(&mut self, s: &Surface, now: f64, p: f32, k: f32) -> crate::gfx::Result<()> {
         let k = k * self.beat(now);
         // Huruf buramnya dilukis ke gambar tersendiri, jadi disiapkan sebelum notch-nya mulai dilukis.
         if self.page == Page::Music && p > 0.0 {
@@ -1331,7 +1308,8 @@ impl App {
         let k = self.k();
         let glass = self.glass.as_ref().filter(|_| s.backdrop == NotchBackdrop::Glass).map(|g| {
             let left = (self.mon.left - self.middle()) as f32 / k;
-            (g, rect(left, -self.top(), self.mon.w as f32 / k, self.mon.h as f32 / k))
+            let up = (self.mon.roof - self.mon.top) as f32 / k;
+            (g, rect(left, -self.top() - up, self.mon.w as f32 / k, self.mon.h as f32 / k))
         });
         let share = match &glass {
             Some((g, _)) => self.th.tint_over(wallpaper::tone(g), s.glass_tint as f32 / 100.0),
@@ -1353,7 +1331,7 @@ impl App {
             self.glass_of = key.clone();
             let (link, size) = (self.link.clone(), (self.mon.w, self.mon.h));
             std::thread::spawn(move || {
-                let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+                crate::win::com_shared();
                 let picture = wallpaper::blurred(&path, size, blur);
                 link.send(News::Glass(key, picture));
             });
@@ -1559,8 +1537,8 @@ impl App {
                 }
             }
             Input::Show => self.reveal(now),
-            Input::Tray(WM_LBUTTONUP) => self.ctl.toggle_pin(),
-            Input::Tray(WM_RBUTTONUP) => parts::tray::open(self),
+            Input::Tray(window::TRAY_LEFT) => self.ctl.toggle_pin(),
+            Input::Tray(window::TRAY_RIGHT) => parts::tray::open(self),
             Input::Tray(_) => {}
             Input::Quit => self.quit = true,
         }
@@ -1658,7 +1636,7 @@ impl App {
     fn room(&self, id: FieldId) -> Rect {
         self.box_of(id).room()
     }
-    fn layout(&self, id: FieldId) -> Option<windows::Win32::Graphics::DirectWrite::IDWriteTextLayout> {
+    fn layout(&self, id: FieldId) -> Option<crate::gfx::Layout> {
         let (f, d) = (self.fields.get(&id)?, self.box_of(id));
         let text = if secret(id) { f.masked().text } else { f.text.clone() };
         self.g.layout(&text, &Txt { size: d.size, face: d.face, ..note_text() }, if d.lines { self.room(id).w } else { 100_000.0 }, 100_000.0).ok()
@@ -2456,10 +2434,8 @@ fn foto() {
     // Hanya bila diminta: HANZDECK_FOTO berisi folder tujuannya.
     let Some(to) = std::env::var_os("HANZDECK_FOTO") else { return };
     let data = std::env::temp_dir().join(format!("hanzdeck-foto-{}", std::process::id()));
-    unsafe {
-        let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
-    }
+    crate::win::sharp();
+    crate::win::com_alone();
     // HANZDECK_BAHASA memotret dalam bahasa lain, misalnya "ru".
     let _bahasa = std::env::var("HANZDECK_BAHASA").ok().and_then(|c| lang::AVAILABLE.iter().find(|l| l.1 == c)).map(|l| lang::only(l.1));
     photos(data.clone(), Path::new(&to)).unwrap();
@@ -2468,7 +2444,7 @@ fn foto() {
 
 /// Menggambar semua halaman dengan data contoh ke berkas BMP, untuk memeriksa tampilan tanpa mengganggu layar.
 #[cfg(test)]
-fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
+fn photos(folder: PathBuf, to: &Path) -> crate::gfx::Result<()> {
     let mut a = App::quiet(folder)?;
     let _ = std::fs::create_dir_all(to);
     clock::set_style(crate::settings::ClockStyle::Hours24);

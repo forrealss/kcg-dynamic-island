@@ -6,22 +6,17 @@ use crate::{
         markdown::{self, Block, Kind, Span},
     },
     geom::{Rect, rect},
-    gfx::{Gfx, Line, Txt},
+    gfx::{Change, Face, Gfx, Layout, Line, Txt},
     parts::kit,
     theme::{Color, WHITE},
     ui::Ui,
 };
-use windows::{
-    Win32::Graphics::DirectWrite::*,
-    core::{BOOL, HSTRING, w},
-};
-
 const LINE: f32 = 21.0;
 const CODE_HEAD: f32 = 32.0;
 
 /// Teks yang sudah ditata dengan tinggi baris tetap.
 pub struct Laid {
-    layout: IDWriteTextLayout,
+    layout: Layout,
     pub w: f32,
     pub h: f32,
     /// Latar potongan kode, dan tautan beserta letaknya.
@@ -29,83 +24,51 @@ pub struct Laid {
     links: Vec<(Rect, String)>,
 }
 
-/// Huruf berjarak tetap yang terpasang.
-fn mono(l: &IDWriteTextLayout) -> HSTRING {
-    let (mut all, mut at, mut found) = (None, 0, BOOL(0));
-    unsafe {
-        let _ = l.GetFontCollection(0, &mut all, None);
-        if let Some(all) = all {
-            let _ = all.FindFamilyName(w!("Cascadia Mono"), &mut at, &mut found);
-        }
-    }
-    HSTRING::from(if found.as_bool() { "Cascadia Mono" } else { "Consolas" })
-}
-
-/// Tinggi baris dan letak garis dasar hurufnya sendiri, sebelum jarak barisnya diatur.
-fn natural(l: &IDWriteTextLayout) -> Option<(f32, f32)> {
-    let (mut m, mut n) = (DWRITE_TEXT_METRICS::default(), 0);
-    unsafe { l.GetMetrics(&mut m) }.ok()?;
-    let mut all = vec![DWRITE_LINE_METRICS::default(); m.lineCount.max(1) as usize];
-    unsafe { l.GetLineMetrics(Some(&mut all), &mut n) }.ok()?;
-    all.first().map(|f| (f.height, f.baseline))
-}
-
 /// Menata potongan-potongan teks selebar `w`; `most` tinggi terbanyaknya, sisanya elipsis.
 pub fn lay(g: &Gfx, spans: &[Span], t: Txt, line: Line, w: f32, most: Option<f32>, rtl: bool) -> Option<Laid> {
     let text: String = spans.iter().map(|s| s.text.as_str()).collect();
     let layout = g.layout(&text, &t.wrap().top(), w, most.unwrap_or(1e6)).ok()?;
-    let (mut from, mut marked, mut linked, mut font) = (0, vec![], vec![], None);
-    unsafe {
-        if rtl {
-            layout.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT).ok()?;
-        }
-        for s in spans {
-            let r = DWRITE_TEXT_RANGE { startPosition: from, length: s.text.encode_utf16().count() as u32 };
-            from += r.length;
-            if s.bold {
-                let _ = layout.SetFontWeight(DWRITE_FONT_WEIGHT(600), r);
-            }
-            if s.italic {
-                let _ = layout.SetFontStyle(DWRITE_FONT_STYLE_ITALIC, r);
-            }
-            if s.code {
-                let _ = layout.SetFontFamilyName(font.get_or_insert_with(|| mono(&layout)) as &HSTRING, r);
-                let _ = layout.SetFontSize(t.size * 13.0 / 14.0, r);
-                marked.push(r);
-            }
-            if let Some(to) = &s.link {
-                let _ = layout.SetUnderline(true, r);
-                linked.push((r, to));
-            }
-        }
-        let (tall, rise) = natural(&layout)?;
-        let (line, rise) = match line {
-            Line::Natural => (tall, rise),
-            Line::Block(line) => (line, line * rise / tall),
-            Line::Least(line) => (line.max(tall), rise),
-        };
-        layout.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, line, rise).ok()?;
-        let mut m = DWRITE_TEXT_METRICS::default();
-        layout.GetMetrics(&mut m).ok()?;
-        let h = m.lineCount.max(1) as f32 * line;
-        let h = most.map_or(h, |most| h.min((most / line).floor() * line));
-        if most.is_some_and(|most| m.height > most) {
-            let _ = layout.SetMaxHeight(h);
-            let _ = layout.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() }, g.ellipsis(&t).as_ref());
-        }
-        // Latar kodenya setinggi hurufnya, bukan setinggi barisnya.
-        let code = marked.iter().flat_map(|r| places(&layout, *r)).map(|r| rect(r.x, r.y + rise - 12.1, r.w, 15.1)).collect();
-        let links = linked.iter().flat_map(|(r, to)| places(&layout, *r).into_iter().map(|p| (p, (*to).clone()))).collect();
-        Some(Laid { w: m.width, h, code, links, layout })
+    let (mut from, mut marked, mut linked) = (0, vec![], vec![]);
+    if rtl {
+        layout.from_right();
     }
-}
-
-fn places(l: &IDWriteTextLayout, r: DWRITE_TEXT_RANGE) -> Vec<Rect> {
-    let (mut all, mut n) = (vec![DWRITE_HIT_TEST_METRICS::default(); 32], 0);
-    match unsafe { l.HitTestTextRange(r.startPosition, r.length, 0.0, 0.0, Some(&mut all), &mut n) } {
-        Ok(()) => all[..n as usize].iter().filter(|m| m.width > 0.0).map(|m| rect(m.left, m.top, m.width, m.height)).collect(),
-        Err(_) => vec![],
+    for s in spans {
+        let r = from..from + s.text.len();
+        from = r.end;
+        if s.bold {
+            layout.change(r.clone(), Change::Weight(600));
+        }
+        if s.italic {
+            layout.change(r.clone(), Change::Italic);
+        }
+        if s.code {
+            layout.change(r.clone(), Change::Face(Face::Mono));
+            layout.change(r.clone(), Change::Size(t.size * 13.0 / 14.0));
+            marked.push(r.clone());
+        }
+        if let Some(to) = &s.link {
+            layout.change(r.clone(), Change::Underline);
+            linked.push((r, to));
+        }
     }
+    let (tall, rise) = layout.first();
+    let (line, rise) = match line {
+        Line::Natural => (tall, rise),
+        Line::Block(line) => (line, line * rise / tall),
+        Line::Least(line) => (line.max(tall), rise),
+    };
+    layout.space(line, rise);
+    let (w, all) = (layout.wide(), layout.size().1);
+    let h = layout.lines().max(1) as f32 * line;
+    let h = most.map_or(h, |most| h.min((most / line).floor() * line));
+    if most.is_some_and(|most| all > most) {
+        layout.trim_at(h);
+    }
+    // Latar kodenya setinggi hurufnya, bukan setinggi barisnya.
+    let places = |r: &std::ops::Range<usize>| layout.boxes(r.clone()).into_iter().filter(|r| r.w > 0.0);
+    let code = marked.iter().flat_map(places).map(|r| rect(r.x, r.y + rise - 12.1, r.w, 15.1)).collect();
+    let links = linked.iter().flat_map(|(r, to)| places(r).map(|p| (p, (*to).clone()))).collect();
+    Some(Laid { w, h, code, links, layout })
 }
 
 impl Laid {

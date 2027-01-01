@@ -15,7 +15,7 @@ use crate::{
     },
 };
 use std::cell::Cell;
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use crate::win::keys::*;
 
 /// Lebar kartunya, ruang di samping dan bawahnya, dan tempat panahnya di atas.
 const WIDE: f32 = 348.0;

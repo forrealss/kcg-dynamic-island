@@ -64,7 +64,7 @@ fn send(a: &App, work: impl FnOnce() -> Seen + Send + 'static) {
     }
     let link = a.link();
     std::thread::spawn(move || {
-        let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+        crate::win::com_shared();
         link.send(crate::news::News::Part("daftar", Box::new(work())));
     });
 }

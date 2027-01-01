@@ -1,4 +1,5 @@
 //! Memutar berkas video atau suara dengan pemutar bawaan Windows, langsung ke sebuah jendela.
+pub use crate::shared::film::*;
 use crate::news::{Link, News};
 use windows::{
     Win32::{
@@ -12,16 +13,6 @@ use windows::{
     },
     core::{BSTR, Interface, PCWSTR, Result, implement, w},
 };
-
-/// Kabar untuk pemiliknya, beserta nomor yang diberikan saat membukanya.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Event {
-    /// Ukuran dan lamanya sudah diketahui.
-    Ready,
-    Ended,
-    Failed,
-}
-pub struct Told(pub u64, pub Event);
 
 pub struct Film {
     engine: IMFMediaEngine,

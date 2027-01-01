@@ -10,10 +10,7 @@ use crate::{
     },
 };
 use std::any::Any;
-use windows::{
-    Win32::{Foundation::*, Graphics::Gdi::*, UI::Input::KeyboardAndMouse::*},
-    core::w,
-};
+use crate::win::keys::*;
 
 #[derive(Clone, Default)]
 pub struct Item {
@@ -120,30 +117,91 @@ impl Brush<'_> {
     }
 }
 
-const PLAIN: DRAW_TEXT_FORMAT = DRAW_TEXT_FORMAT(DT_SINGLELINE.0 | DT_NOPREFIX.0 | DT_NOCLIP.0);
-fn font(k: f32) -> HFONT {
-    unsafe { CreateFontW(-(12.0 * k).round() as i32, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, 0, w!("Segoe UI")) }
-}
-/// Lebar dan tinggi tulisan di layar berskala ini, dalam piksel.
-fn size(text: &str, k: f32) -> (i32, i32) {
-    // `DrawText` tetap membaca penunjuknya walau panjangnya nol, dan `Vec` yang kosong tidak menunjuk ke mana pun.
-    if text.is_empty() {
-        return (0, 0);
+/// Satu tulisan: isinya, warnanya, dan letak kiri atasnya dalam piksel.
+type Word<'a> = (&'a str, u32, i32, i32);
+
+/// Hurufnya dari GDI, sama persis dengan menu WinForms.
+#[cfg(windows)]
+mod ink {
+    use super::{Surface, Word};
+    use windows::{
+        Win32::{Foundation::*, Graphics::Gdi::*},
+        core::w,
+    };
+
+    const PLAIN: DRAW_TEXT_FORMAT = DRAW_TEXT_FORMAT(DT_SINGLELINE.0 | DT_NOPREFIX.0 | DT_NOCLIP.0);
+    fn font(k: f32) -> HFONT {
+        unsafe { CreateFontW(-(12.0 * k).round() as i32, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, 0, w!("Segoe UI")) }
     }
-    unsafe {
-        let dc = CreateCompatibleDC(None);
-        let (font, mut r) = (font(k), RECT::default());
-        let before = SelectObject(dc, font.into());
-        DrawTextW(dc, &mut text.encode_utf16().collect::<Vec<_>>(), &mut r, PLAIN | DT_CALCRECT);
-        SelectObject(dc, before);
-        let _ = (DeleteObject(font.into()), DeleteDC(dc));
-        (r.right, r.bottom)
+    /// Lebar dan tinggi tulisan di layar berskala ini, dalam piksel.
+    pub fn size(text: &str, k: f32) -> (i32, i32) {
+        // `DrawText` tetap membaca penunjuknya walau panjangnya nol, dan `Vec` yang kosong tidak menunjuk ke mana pun.
+        if text.is_empty() {
+            return (0, 0);
+        }
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            let (font, mut r) = (font(k), RECT::default());
+            let before = SelectObject(dc, font.into());
+            DrawTextW(dc, &mut text.encode_utf16().collect::<Vec<_>>(), &mut r, PLAIN | DT_CALCRECT);
+            SelectObject(dc, before);
+            let _ = (DeleteObject(font.into()), DeleteDC(dc));
+            (r.right, r.bottom)
+        }
+    }
+    pub fn write(s: &mut Surface, words: &[Word], k: f32) {
+        unsafe {
+            let _ = GdiFlush();
+            let font = font(k);
+            let before = SelectObject(s.dc, font.into());
+            SetBkMode(s.dc, TRANSPARENT);
+            for (text, color, left, top) in words {
+                SetTextColor(s.dc, COLORREF(*color));
+                DrawTextW(s.dc, &mut text.encode_utf16().collect::<Vec<_>>(), &mut RECT { left: *left, top: *top, right: s.w, bottom: s.h }, PLAIN);
+            }
+            SelectObject(s.dc, before);
+            let _ = DeleteObject(font.into());
+            let _ = GdiFlush();
+        }
+    }
+}
+#[cfg(not(windows))]
+mod ink {
+    use super::{Surface, Word};
+    use crate::{
+        geom::rect,
+        gfx::{Gfx, Txt},
+        theme::rgb,
+    };
+
+    fn style(color: u32) -> Txt {
+        Txt::new(12.0, rgb(color)).top()
+    }
+    pub fn size(text: &str, k: f32) -> (i32, i32) {
+        let Ok(g) = Gfx::new() else { return (0, 0) };
+        let (w, h) = g.measure(text, style(0), 1e5);
+        ((w * k).ceil() as i32, (h * k).round() as i32)
+    }
+    pub fn write(s: &mut Surface, words: &[Word], k: f32) {
+        let (Ok(g), Ok(over)) = (Gfx::new(), Surface::new(s.w, s.h)) else { return };
+        if g.begin(&over).is_err() {
+            return;
+        }
+        g.place(k, 0.0, 0.0);
+        for (text, color, left, top) in words {
+            g.text(text, rect(*left as f32 / k, *top as f32 / k, 1e5, 30.0), style(*color));
+        }
+        let _ = g.end();
+        for (p, o) in s.pixels_mut().chunks_exact_mut(4).zip(over.pixels().chunks_exact(4)) {
+            let rest = 255 - o[3] as u32;
+            (0..4).for_each(|i| p[i] = (o[i] as u32 + (p[i] as u32 * rest + 127) / 255).min(255) as u8);
+        }
     }
 }
 
 /// Ukuran panelnya dalam piksel, belum termasuk bayangannya.
 fn extent(items: &[Item], k: f32) -> (i32, i32) {
-    let wide = items.iter().map(|i| size(&i.label, k).0).max().unwrap_or(0);
+    let wide = items.iter().map(|i| ink::size(&i.label, k).0).max().unwrap_or(0);
     (wide + (75.0 * k).round() as i32, ((items.iter().map(Item::tall).sum::<i32>() + 4) as f32 * k).round() as i32)
 }
 /// Letak atas tiap baris, tanpa skala.
@@ -208,21 +266,11 @@ fn draw(s: &mut Surface, items: &[Item], over: Option<usize>, k: f32) {
             (0..7).for_each(|n: i32| b.fill(wide - 16, y + 8 + n, 4 - (n - 3).abs(), 1, 0));
         }
     }
-    unsafe {
-        let _ = GdiFlush();
-        let font = font(k);
-        let before = SelectObject(s.dc, font.into());
-        SetBkMode(s.dc, TRANSPARENT);
-        for (_, y, item) in rows(items).filter(|r| !r.2.label.is_empty()) {
-            SetTextColor(s.dc, COLORREF(if item.off { 0x6D6D6D } else { 0 }));
-            let (_, tall) = size(&item.label, k);
-            let (left, top) = ((36.0 * k).round() as i32, (y as f32 * k).round() as i32 + ((22.0 * k).round() as i32 - tall) / 2);
-            DrawTextW(s.dc, &mut item.label.encode_utf16().collect::<Vec<_>>(), &mut RECT { left, top, right: w, bottom: h }, PLAIN);
-        }
-        SelectObject(s.dc, before);
-        let _ = DeleteObject(font.into());
-        let _ = GdiFlush();
-    }
+    let words = rows(items).filter(|r| !r.2.label.is_empty()).map(|(_, y, item)| {
+        let top = (y as f32 * k).round() as i32 + ((22.0 * k).round() as i32 - ink::size(&item.label, k).1) / 2;
+        (item.label.as_str(), if item.off { 0x6D6D6D } else { 0 }, (36.0 * k).round() as i32, top)
+    });
+    ink::write(s, &words.collect::<Vec<Word>>(), k);
     // GDI mengosongkan kepekatan piksel yang dilewati hurufnya.
     let wide = s.w;
     for (i, p) in s.pixels_mut().chunks_exact_mut(4).enumerate() {
