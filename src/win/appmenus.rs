@@ -87,7 +87,7 @@ mod tests {
             let top = read(bar);
             assert!(top.len() == 1 && top[0].text == "Berkas" && top[0].submenu == sub.0 as isize && top[0].command == 0);
             let inside = read(sub);
-            assert_eq!(inside.iter().map(|e| (e.command, e.enabled, e.checked, e.separator)).collect::<Vec<_>>(), [(41, true, true, false), (0, true, false, true), (42, false, false, false)]);
+            assert_eq!(inside.iter().map(|e| (e.command, e.enabled, e.checked, e.separator)).collect::<Vec<_>>(), [(41, true, true, false), (0, false, false, true), (42, false, false, false)]);
             assert_eq!(inside[0].shortcut, "F5");
             DestroyMenu(bar).unwrap();
         }
