@@ -259,6 +259,11 @@ impl App {
             }
         });
     }
+    /// Gambar semua panel menu yang sedang terbuka.
+    #[cfg(test)]
+    pub fn menu_photos(&mut self) -> Vec<crate::gfx::Surface> {
+        self.part_mut::<Menu>().map_or(vec![], |m| m.panels.iter_mut().filter_map(|p| p.layer.take(p.w, p.h)).collect())
+    }
     pub fn menu_open(&self) -> bool {
         self.part::<Menu>().is_some_and(|m| !m.panels.is_empty())
     }

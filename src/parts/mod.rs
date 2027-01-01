@@ -16,6 +16,7 @@ pub mod dock_icons;
 pub mod flyout;
 pub mod glass;
 pub mod hotkeys;
+pub mod intro;
 pub mod kit;
 pub mod links;
 pub mod load;
@@ -33,6 +34,7 @@ pub mod reminders;
 pub mod running;
 pub mod search;
 pub mod sensor;
+pub mod sharing;
 pub mod shelf;
 pub mod stack;
 pub mod stage;
@@ -41,8 +43,10 @@ pub mod start;
 pub mod status;
 pub mod tasks;
 pub mod today;
+pub mod tour;
 pub mod translate;
 pub mod update;
+pub mod tray;
 pub mod wallpaper;
 pub mod watch;
 pub mod water;
@@ -192,6 +196,10 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(dock::Dock::default())),
         Some(Box::new(picker::Picker::default())),
         Some(Box::new(places::Places::default())),
+        Some(Box::new(sharing::Sharing)),
+        Some(Box::new(intro::Intro::default())),
+        Some(Box::new(tour::Tour::default())),
+        Some(Box::new(tray::TrayMenu)),
         Some(Box::new(stage::Stage::default())),
         Some(Box::new(prompter::Prompter::new(store.0.clone()))),
         Some(Box::new(preview::Preview::default())),
@@ -214,7 +222,9 @@ impl App {
     /// Menjalankan `f` pada setiap fitur. Fiturnya dikeluarkan dulu dari daftar, jadi boleh mengubah `App`.
     pub fn each_part(&mut self, mut f: impl FnMut(&mut dyn Part, &mut App)) {
         for i in 0..self.parts.len() {
-            if let Some(mut p) = self.parts[i].take() {
+            if self.parts[i].as_ref().is_some_and(|p| self.awake(p.name()))
+                && let Some(mut p) = self.parts[i].take()
+            {
                 f(&mut *p, self);
                 self.settle(i, p);
             }
@@ -454,6 +464,9 @@ pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str), save: &dyn Fn(&crate::
     capture::photos(a, save);
     preview::photos(a, save);
     backup::photos(a, shot, save);
+    intro::photos(a, save);
+    tour::photos(a, shot, save);
+    tray::photos(a, save);
     a.sample();
     kit::photos(a, shot);
 }

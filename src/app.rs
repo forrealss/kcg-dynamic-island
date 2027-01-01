@@ -16,7 +16,7 @@ use crate::{
     settings::{AlertDuration, AlertSound, NotchBackdrop, NotchStyle, Place, PrayerSound, Settings, Store, WorshipMode},
     theme::{BLUE, Color, Theme},
     ui::{Drawn, Hit, Scrolled, Ui},
-    win::{audio, brightness, icons, media as player, radio::{self, Change}, shell, sound::Sound, speech, tone, wallpaper, shell::{Choice, Tray}, system::{Reader, Stats}, window::{self, Input, Monitor, Window}},
+    win::{audio, brightness, icons, media as player, radio::{self, Change}, shell, sound::Sound, speech, tone, wallpaper, shell::Tray, system::{Reader, Stats}, window::{self, Input, Monitor, Window}},
 };
 #[cfg(test)]
 use crate::{core::media, settings::NotchTheme};
@@ -41,8 +41,10 @@ use windows::{
 };
 
 mod again;
+mod first;
 mod idle;
 mod shade;
+pub use first::Launch;
 pub use shade::{Board, View};
 pub use idle::{LYRIC_MOST, Hud, Look};
 use idle::{Eyes, Glancer};
@@ -250,15 +252,29 @@ pub struct App {
     pub today: Vec<parts::notices::Entry>,
     ticked: f64,
     quit: bool,
+    /// Pengenalan pertama belum ditutup, jadi selain jendela itu belum ada yang berjalan.
+    resting: bool,
+    /// Pemilik dialog yang sedang dibuka, bila bukan jendela Pengaturan.
+    owner: HWND,
 }
 
 impl App {
-    pub fn new(folder: PathBuf) -> windows::core::Result<App> {
+    pub fn new(folder: PathBuf, launch: Launch) -> windows::core::Result<App> {
         let first = !folder.join("pengaturan.json").exists();
         let mut a = App::quiet(folder)?;
         if first && let Some(r) = crate::win::home::region(&crate::win::home::code()) {
             crate::core::country::apply(&mut a.set, &crate::win::home::code(), &r);
         }
+        a.welcome(first, launch);
+        Ok(a)
+    }
+    /// Menyalakan notch beserta semua fiturnya. `introduced`: baru saja lewat pengenalan, jadi dilanjutkan dengan turnya.
+    fn begin(&mut self, introduced: bool) {
+        // Di tes tidak ada ikon, suara, atau pemantau yang dinyalakan.
+        if cfg!(test) {
+            return;
+        }
+        let a = self;
         a.tray = Some(Tray::new(a.win.hwnd));
         a.player = Some(player::start(a.link.clone()));
         a.audio = Some(audio::start(a.link.clone()));
@@ -268,13 +284,13 @@ impl App {
         radio::watch(a.link.clone());
         a._front = Some(window::ForegroundWatch::start());
         a.hear_keys();
-        a.ctl.pinned = a.set.keep_open;
-        a.ctl.open = a.set.keep_open;
+        a.ctl.pinned = a.set.keep_open && !introduced;
+        a.ctl.open = a.ctl.pinned;
+        (a.look, a.dirty) = (Look::Full, true);
         a.win.show(true);
         let set = a.set.clone();
         let now = a.now();
         a.each_part(|p, a| p.settings_changed(a, &set, now));
-        Ok(a)
     }
 
     /// Tanpa ikon tray dan tanpa thread latar, juga untuk memotret tampilan.
@@ -397,6 +413,8 @@ impl App {
             today: vec![],
             ticked: f64::MIN,
             quit: false,
+            resting: false,
+            owner: HWND::default(),
             set,
             store,
         };
@@ -489,6 +507,9 @@ impl App {
 
     /// Mendengar tombol dari semua aplikasi hanya selama ada setelan yang memerlukannya.
     fn hear_keys(&self) {
+        if self.resting {
+            return;
+        }
         let s = &self.set;
         window::hear_keys(self.win.hwnd, s.hud_caps_lock, s.space_preview || s.start_windows_key);
     }
@@ -624,6 +645,9 @@ impl App {
 
     /// Semua yang terjadi karena waktu berjalan.
     fn step(&mut self, now: f64) {
+        if self.resting {
+            return self.rest(now);
+        }
         self.ctl.tick(now);
         if self.note_dirty.is_some_and(|t| now >= t) {
             self.save_note();
@@ -1218,6 +1242,9 @@ impl App {
                 pages::alert(&mut ui, a, image.as_deref(), self.set.alert_style, rect(0.0, 0.0, PANEL_WIDTH, tall));
             } else {
                 pages::header(self, &mut ui);
+                if let Some(t) = self.part::<parts::tour::Tour>() {
+                    t.point_out(self, &ui, now);
+                }
                 g.alpha.set(shown * self.fade.at(now));
                 g.place(z, ox + self.slide.at(now) * z, oy);
                 pages::paint(self, &mut ui, rect(0.0, HEADER, PANEL_WIDTH, tall - HEADER));
@@ -1453,6 +1480,9 @@ impl App {
             Input::Raw(key, down) => self.each_part(|p, a| p.raw_key(a, key, down, now)),
             Input::Look => {
                 self.motion = window::animates();
+                if let Some(t) = &mut self.tray {
+                    t.paint();
+                }
                 if self.light != shell::light() {
                     self.restyle();
                 }
@@ -1473,14 +1503,9 @@ impl App {
                     self.heard(n, now);
                 }
             }
-            Input::Tray(WM_LBUTTONUP) | Input::Show => self.ctl.peek(now, PEEK),
-            Input::Tray(WM_RBUTTONUP) => match self.tray.as_ref().and_then(Tray::menu) {
-                Some(Choice::Open) => self.ctl.peek(now, PEEK),
-                Some(Choice::Settings) => self.open_options(None),
-                Some(Choice::Startup) => shell::set_starts(!shell::starts()),
-                Some(Choice::Exit) => self.quit = true,
-                None => {}
-            },
+            Input::Show => self.reveal(now),
+            Input::Tray(WM_LBUTTONUP) => self.ctl.toggle_pin(),
+            Input::Tray(WM_RBUTTONUP) => parts::tray::open(self),
             Input::Tray(_) => {}
             Input::Quit => self.quit = true,
         }
@@ -1848,7 +1873,9 @@ impl App {
         for i in 0..self.parts.len() {
             match self.parts[i].take() {
                 Some(mut p) => {
-                    p.settings_changed(self, &before, now);
+                    if self.awake(p.name()) {
+                        p.settings_changed(self, &before, now);
+                    }
                     self.parts[i] = Some(p);
                 }
                 None => self.owed.push((i, before.clone())),
@@ -2473,7 +2500,7 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     }
     // Bagian yang panjang difoto juga setelah digulir, dengan kalender contoh.
     a.with::<parts::calendar::Calendar>(|c, a| c.sample(a));
-    for (i, name) in crate::options::SECTIONS.iter().map(|s| s.title).enumerate().filter(|s| ["Beranda", "Harian", "Kalender"].contains(&s.1)) {
+    for (i, name) in crate::options::SECTIONS.iter().map(|s| s.title).enumerate().filter(|s| ["Umum", "Beranda", "Harian", "Kalender"].contains(&s.1)) {
         for (scroll, end) in [(0.0, "contoh"), (1e6, "bawah")] {
             if let Some(s) = a.option_photo_at(i, scroll) {
                 let _ = std::fs::write(to.join(format!("atur-{}-{end}.bmp", name.to_lowercase())), bmp(&s));

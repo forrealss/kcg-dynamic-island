@@ -18,6 +18,7 @@ mod music;
 mod sky;
 mod system;
 mod timer;
+pub use system::{home, home_height};
 
 /// Letak kolom ketik, dipakai juga untuk menaruh kursor.
 pub const TASK: Rect = rect(24.0, HEADER + 6.0, 652.0, 42.0);

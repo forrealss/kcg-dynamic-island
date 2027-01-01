@@ -32,8 +32,8 @@ fn put(s: State) {
 /// Bahasa yang punya terjemahan lengkap.
 pub const AVAILABLE: [(AppLanguage, &str, &str); 5] = [
     (AppLanguage::Indonesian, "id", "Bahasa Indonesia"),
-    (AppLanguage::English, "en", "English"),
     (AppLanguage::Malay, "ms", "Bahasa Melayu"),
+    (AppLanguage::English, "en", "English"),
     (AppLanguage::Russian, "ru", "Русский"),
     (AppLanguage::Spanish, "es", "Español"),
 ];

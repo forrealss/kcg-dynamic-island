@@ -324,7 +324,8 @@ const MENU_MOST: f32 = 335.0;
 impl App {
     /// Jendela Pengaturan, sebagai pemilik dialog.
     pub fn options_hwnd(&self) -> windows::Win32::Foundation::HWND {
-        self.options.as_ref().map(|o| o.frame.hwnd).unwrap_or_default()
+        // Dialog yang dibuka jendela lain, misalnya pengenalan, mengikuti jendela itu.
+        if !self.owner().is_invalid() { self.owner() } else { self.options.as_ref().map(|o| o.frame.hwnd).unwrap_or_default() }
     }
 
     /// Membuka jendela Pengaturan, atau memindahkan yang sudah terbuka ke bagian ini.
@@ -1502,6 +1503,15 @@ impl App {
     /// Satu bagian Pengaturan seperti yang terlihat di jendelanya.
     pub fn option_photo(&mut self, section: usize) -> Option<Surface> {
         self.option_photo_at(section, 0.0)
+    }
+    /// Kabar yang sedang tampil, dan apakah bisa diurungkan.
+    pub fn options_said(&self) -> Option<(&str, bool)> {
+        self.options.as_ref().and_then(|o| Some((o.said.as_ref()?.0.as_str(), o.undo.is_some())))
+    }
+    pub fn undo_options(&mut self) {
+        if let Some(before) = self.options.as_mut().and_then(|o| o.undo.take()) {
+            self.change(|s| *s = before);
+        }
     }
     /// Bagian yang panjang digulir dulu; nilai yang terlalu besar berarti sampai ke bawah.
     pub fn option_photo_at(&mut self, section: usize, scroll: f32) -> Option<Surface> {

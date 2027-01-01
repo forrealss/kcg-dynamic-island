@@ -1,6 +1,7 @@
 //! Logika tanpa tampilan dan tanpa Windows, supaya mudah diuji.
 pub mod agenda;
 pub mod backups;
+pub mod brotli;
 pub mod chat;
 pub mod coding;
 pub mod colors;
@@ -12,6 +13,7 @@ pub mod hardware;
 pub mod country;
 pub mod hooks;
 pub mod keycombo;
+pub mod layout;
 pub mod lyrics;
 pub mod media;
 pub mod money;

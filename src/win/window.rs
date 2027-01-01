@@ -253,6 +253,27 @@ impl Window {
     }
 }
 
+const FOLDER: PCWSTR = w!("HanzDeck.Folder");
+fn folder_mark(folder: &std::path::Path) -> isize {
+    let hash = folder.to_string_lossy().to_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
+    (hash | 1) as isize
+}
+/// Menandai notch ini dengan folder datanya, supaya perintah untuk folder yang sama menemukannya.
+pub fn mark_folder(hwnd: HWND, folder: &std::path::Path) {
+    let _ = unsafe { SetPropW(hwnd, FOLDER, Some(HANDLE(folder_mark(folder) as *mut _))) };
+}
+/// Notch HanzDeck yang sedang berjalan dengan folder data ini. Versi sebelum ada tandanya memakai folder yang biasa.
+pub fn of_folder(folder: &std::path::Path) -> Option<HWND> {
+    let (wanted, usual, mut at) = (folder_mark(folder), folder == crate::default_folder(), None);
+    while let Ok(hwnd) = unsafe { FindWindowExW(None, at, CLASS, PCWSTR::null()) } {
+        let mark = unsafe { GetPropW(hwnd, FOLDER) }.0 as isize;
+        if mark == wanted || mark == 0 && usual {
+            return Some(hwnd);
+        }
+        at = Some(hwnd);
+    }
+    None
+}
 /// Mulai atau berhenti menerima kabar shell di jendela ini.
 pub fn watch_shell(hwnd: HWND, on: bool) {
     unsafe {

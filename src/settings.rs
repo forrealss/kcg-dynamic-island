@@ -815,7 +815,7 @@ impl Settings {
             (&mut self.water_to, 1, 24),
             (&mut self.widget_opacity, 0, 100),
             (&mut self.widget_margin, 0, 80),
-            (&mut self.wallpaper_palette, -1, 63),
+            (&mut self.wallpaper_palette, -1, crate::core::wallpaper::PALETTES.len() as i32 - 1),
             (&mut self.wallpaper_grain, 0, 100),
             (&mut self.wallpaper_tile, 80, 800),
             (&mut self.prompter_speed, 40, 300),
@@ -842,6 +842,9 @@ impl Settings {
             self.standby_minutes = 0;
         }
         self.currency_home = crate::core::search::currency::code(&self.currency_home).unwrap_or_default().into();
+        if !crate::core::chat::translation::codes().any(|c| c == self.translate_to) {
+            self.translate_to.clear();
+        }
         self.muted_apps.retain(|a| !a.trim().is_empty());
         self.muted_apps.truncate(100);
         self.calendars.retain(|c| !c.id.is_empty() && !c.name.is_empty());
@@ -909,7 +912,10 @@ impl Settings {
         if !is_web(&self.music_web_url) {
             self.music_web_url.clear();
         }
-        merge(&mut self.control_modules, &self.known_modules, ControlModule::ALL);
+        // Modul baru dari pembaruan menyusul di ujung.
+        let new = ControlModule::ALL.iter().filter(|m| !self.known_modules.contains(m));
+        let all: Vec<ControlModule> = self.control_modules.iter().chain(new).copied().collect();
+        self.control_modules = all.iter().enumerate().filter(|(i, m)| !all[..*i].contains(m)).map(|(_, m)| *m).collect();
         self.known_modules = ControlModule::ALL.to_vec();
         merge(&mut self.pages, &self.known_pages, &all_pages());
         self.known_pages = all_pages();
@@ -1134,27 +1140,6 @@ impl Preset {
     }
 }
 
-/// Setelan yang boleh ikut saat tata letak dibagikan: tanpa lokasi, jadwal kustom, dan berkas pribadi.
-pub fn layout(s: &Settings) -> Option<String> {
-    let mut v = serde_json::to_value(s).ok()?;
-    let all = v.as_object_mut()?;
-    for key in ["Place", "WeatherPlace", "CustomTimes", "Worship", "PrayerSoundFile", "MusicWebUrl", "LastPage", "NotchMonitor", "Calendars", "ChatInstructions", "ChatModels", "BackupFolder", "CaptureFolder", "WallpaperImage", "MutedApps"] {
-        all.remove(key);
-    }
-    serde_json::to_string_pretty(&json!({ "HanzDeck": 1, "Settings": v })).ok()
-}
-/// Memakai tata letak dari berkas tanpa mengganti data pribadi yang sekarang.
-pub fn use_layout(text: &str, now: &Settings) -> Option<Settings> {
-    let v: Value = serde_json::from_str(text).ok()?;
-    let given = v.get("HanzDeck").and(v.get("Settings"))?.as_object()?;
-    let mut all = serde_json::to_value(now).ok()?;
-    let to = all.as_object_mut()?;
-    for (k, v) in given {
-        to.insert(k.clone(), v.clone());
-    }
-    Settings::read(&all.to_string())
-}
-
 /// Folder data aplikasi.
 #[derive(Clone)]
 pub struct Store(pub PathBuf);
@@ -1240,17 +1225,12 @@ mod tests {
     }
 
     #[test]
-    fn susunan_siap_pakai_dan_tata_letak() {
-        let mut s = Settings { place: Some(Place { name: "Solo".into(), lat: 0.0, lon: 0.0, zone: String::new(), elevation: 0.0, region: String::new() }), ..Default::default() };
+    fn susunan_siap_pakai() {
+        let mut s = Settings::default();
         for p in &PRESETS {
             p.apply(&mut s);
         }
         PRESETS[2].apply(&mut s);
         assert_eq!((&s.pages[..4], s.fps, s.notch_minimal), (&[Page::Home, Page::Tasks, Page::Calendar, Page::Timer][..], None, false), "tidak bergantung pada susunan sebelumnya");
-        let text = layout(&s).unwrap();
-        assert!(!text.contains("Solo"));
-        let other = Settings { place: s.place.clone(), ..Default::default() };
-        assert_eq!(use_layout(&text, &other).unwrap(), s);
-        assert!(use_layout("{}", &other).is_none());
     }
 }

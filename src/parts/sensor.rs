@@ -172,7 +172,7 @@ impl Sensors {
             link.send(News::Part("sensor", Box::new(Changed { on, done, invited })));
         });
     }
-    /// Menunggu saat yang tenang: notch terlihat, dan pengguna tidak sedang layar penuh atau dalam mode tenang.
+    /// Menunggu saat yang tenang: pengenalan dan turnya selesai, notch terlihat, dan pengguna tidak sedang layar penuh atau dalam mode tenang.
     fn consider(&mut self, a: &mut App, now: f64) {
         let next = *self.invite.get_or_insert(now + LATER);
         if now < next || cfg!(test) {
@@ -181,7 +181,7 @@ impl Sensors {
         (self.invite, self.fans) = (Some(now + LATER), None);
         if a.set.fan_invited || !own_data(a) || !matches!(self.fans(), (true, None)) {
             self.invite = Some(f64::MAX);
-        } else if !a.hidden() && !a.fullscreen() && !a.hushed() {
+        } else if !a.introducing() && !a.hidden() && !a.fullscreen() && !a.hushed() {
             self.invite = Some(f64::MAX);
             self.offer(a, now);
         }

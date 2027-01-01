@@ -1,6 +1,7 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
 mod app;
+mod cleanup;
 mod clock;
 mod core;
 mod errors;
@@ -32,7 +33,7 @@ use windows::{
         },
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
-            WindowsAndMessaging::{FindWindowW, PostMessageW},
+            WindowsAndMessaging::PostMessageW,
         },
     },
     core::w,
@@ -201,26 +202,27 @@ fn main() {
         [win::taskbar::RECOVER, folder] => return win::taskbar::recover(folder.as_ref(), || PathBuf::from(folder) == default_folder() && running()),
         _ => {}
     }
-    // Layanan pembaca kipas, serta pemasang dan penghapusnya, memakai program yang sama.
-    if let Some(code) = win::fans::command(&args) {
-        std::process::exit(code);
-    }
     let after = |name: &str| program::value(&args, name);
-    // Dimulai lagi oleh dirinya sendiri: yang lama ditunggu dulu, supaya datanya selesai ditulis.
-    if let Some(old) = after(program::AFTER).and_then(|p| p.parse().ok()) {
-        program::wait(old);
-    }
     // Folder data sendiri berarti salinan yang berdiri sendiri, misalnya untuk mencoba tanpa mengganggu yang sedang dipakai.
     let own = after(program::DATA).map(PathBuf::from);
     let single = own.is_none();
     let folder = own.unwrap_or_else(default_folder);
+    // Layanan pembaca kipas serta pemasang dan penghapusnya, dan pembersihan saat HanzDeck dihapus, memakai program yang sama.
+    if let Some(code) = win::fans::command(&args).or_else(|| cleanup::command(&args, &folder)) {
+        std::process::exit(code);
+    }
+    // Dimulai lagi oleh dirinya sendiri: yang lama ditunggu dulu, supaya datanya selesai ditulis.
+    if let Some(old) = after(program::AFTER).and_then(|p| p.parse().ok()) {
+        program::wait(old);
+    }
+    let launch = app::Launch { by_windows: args.iter().any(|a| a == win::shell::BY_WINDOWS), language: after("--bahasa").map(str::to_owned) };
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         // Dijalankan dua kali berarti meminta yang sudah berjalan memperlihatkan diri.
         let lock = CreateMutexW(None, false, SINGLE);
         if single && lock.is_ok() && GetLastError() == ERROR_ALREADY_EXISTS {
-            if let Ok(hwnd) = FindWindowW(win::window::CLASS, None) {
+            if let Some(hwnd) = win::window::of_folder(&folder).filter(|_| !launch.by_windows) {
                 let _ = PostMessageW(Some(hwnd), win::window::WM_SHOW, WPARAM(0), LPARAM(0));
             }
             return;
@@ -230,7 +232,7 @@ fn main() {
     let run = || {
         // Cadangan yang dipilih pengguna sebelum memulai ulang, sebelum datanya dibuka.
         let applied = core::backups::apply(&folder);
-        let mut a = app::App::new(folder.clone())?;
+        let mut a = app::App::new(folder.clone(), launch)?;
         a.part_mut::<parts::backup::Backup>().into_iter().for_each(|b| b.applied = applied);
         if let Some(section) = after(program::OPEN) {
             a.open_options(Some(section));

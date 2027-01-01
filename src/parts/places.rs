@@ -311,6 +311,11 @@ impl Part for Places {
 
 #[cfg(test)]
 impl Places {
+    /// Memilih kota contoh yang pertama.
+    pub fn choose_sample(&mut self, a: &App) {
+        self.found = Places::sample();
+        self.accept(a);
+    }
     fn sample() -> Vec<Place> {
         let city = |name: &str, region: &str| Place { name: name.into(), lat: -6.2, lon: 106.8, zone: "Asia/Jakarta".into(), elevation: 8.0, region: region.into() };
         vec![city("Jakarta", "Jakarta, Indonesia"), city("Jakarta Barat", "Jakarta, Indonesia"), city("Jakar", "Bumthang, Bhutan")]
