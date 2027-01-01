@@ -217,7 +217,7 @@ impl App {
     }
 
     /// Tanpa ikon tray dan tanpa thread latar, juga untuk memotret tampilan.
-    fn quiet(folder: PathBuf) -> windows::core::Result<App> {
+    pub fn quiet(folder: PathBuf) -> windows::core::Result<App> {
         let store = Store(folder);
         let set = store.settings();
         clock::set_style(set.clock);
