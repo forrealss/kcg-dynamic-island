@@ -8,11 +8,13 @@ pub mod glass;
 pub mod links;
 pub mod menu;
 pub mod notices;
+pub mod pictures;
 pub mod prompter;
 pub mod running;
 pub mod watch;
 pub mod search;
 pub mod shelf;
+pub mod stage;
 pub mod start;
 pub mod tasks;
 
@@ -124,6 +126,8 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(shelf::Shelf::default())),
         Some(Box::new(search::Search::default())),
         Some(Box::new(start::Start::default())),
+        Some(Box::new(pictures::Pictures::default())),
+        Some(Box::new(stage::Stage::default())),
         Some(Box::new(prompter::Prompter::new(store.0.clone()))),
         Some(Box::new(color::ColorCamera::default())),
         Some(Box::new(tasks::TaskAlerts::default())),

@@ -59,6 +59,7 @@ features = [
     "Win32_Storage_FileSystem",
     "Win32_Storage_IndexServer",
     "Win32_Storage_Packaging_Opc",
+    "Win32_Storage_Xps",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_DataExchange",
     "Win32_System_LibraryLoader",

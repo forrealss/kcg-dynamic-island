@@ -2197,6 +2197,11 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     shot(&mut a, "semua-halaman");
     a.show_all = false;
     parts::photos(&mut a, &shot);
+    for (right, name) in [(false, "kiri"), (true, "kanan")] {
+        if let Some(s) = parts::stage::Stage::photo(&mut a, right) {
+            let _ = std::fs::write(to.join(format!("jajar-{name}.bmp")), bmp(&s));
+        }
+    }
     for (style, size, text, name) in [(crate::settings::StartStyle::Classic, crate::settings::StartSize::Medium, "", "klasik"), (crate::settings::StartStyle::Classic, crate::settings::StartSize::Large, "kal", "cari"), (crate::settings::StartStyle::Drawer, crate::settings::StartSize::Medium, "", "laci")] {
         (a.set.start_style, a.set.start_size) = (style, size);
         let mut made = None;
