@@ -190,10 +190,7 @@ impl Search {
         }
         (self.busy, self.tried) = (true, now);
         let link = a.link();
-        std::thread::spawn(move || {
-            let rates = http::get("open.er-api.com", "/v6/latest/USD").ok().filter(|r| r.0 == 200).and_then(|r| Rates::read(&r.1));
-            link.send(crate::news::News::Part("cari", Box::new(NewRates(rates))));
-        });
+        std::thread::spawn(move || link.send(crate::news::News::Part("cari", Box::new(NewRates(fetch())))));
     }
 
     fn on_web(&self) -> Found {
@@ -278,6 +275,10 @@ impl Part for Search {
         self.update(a, now);
     }
     fn edited(&mut self, a: &mut App, _field: FieldId, now: f64) {
+        if let Some((end, _)) = a.field(FIELD).char_indices().nth(200) {
+            let text = a.field(FIELD)[..end].to_owned();
+            a.set_field(FIELD, &text);
+        }
         self.update(a, now);
     }
     fn submit(&mut self, a: &mut App, _field: FieldId, now: f64) {
@@ -355,6 +356,11 @@ impl Part for Search {
         r.choice("Mata uang saya", &all, s.currency_home.clone(), |s, v| s.currency_home = v);
         r.note("Ketik misalnya 100 usd, atau 50rb ke ringgit. Kurs harian diambil dari exchangerate-api.com; angka yang Anda ketik tidak ikut dikirim.");
     }
+}
+
+/// Hanya daftar kursnya yang diminta; yang diketik pengguna tidak ikut dikirim.
+fn fetch() -> Option<Rates> {
+    http::get("open.er-api.com", "/v6/latest/USD").ok().filter(|r| r.0 == 200).and_then(|r| Rates::read(&r.1))
 }
 
 fn file(path: String, query: &str) -> Found {
@@ -449,6 +455,13 @@ mod tests {
             a.set.currency_online = false;
             assert_eq!(typed(a, "100 usd", 0.0), ["Cari \"100 usd\" di web"]);
         });
+    }
+
+    #[test]
+    #[ignore = "butuh internet"]
+    fn kurs_sungguhan() {
+        let rates = fetch().unwrap();
+        assert!(rates.per_dollar["IDR"].parse::<f64>().unwrap() > 1000.0 && clock::unix_ms() / 1000 - rates.at < 3 * clock::DAY);
     }
 
     #[test]
