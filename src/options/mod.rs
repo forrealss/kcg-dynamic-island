@@ -190,6 +190,8 @@ pub struct Options {
     sorting: Option<(usize, f32)>,
     /// Kotak tiap baris saat terakhir digambar.
     rows_at: Vec<Rect>,
+    /// Kolom ketik tiap baris, juga bagian yang terpotong tepi jendela.
+    entries: Vec<(usize, Rect)>,
     /// Bagian jendela tempat barisnya terlihat, dari atas ke bawah.
     room: (f32, f32),
     /// Petunjuk untuk yang sedang ditunjuk mouse, dan yang terakhir diminta.
@@ -367,6 +369,7 @@ impl App {
             hits: vec![],
             sorting: None,
             rows_at: vec![],
+            entries: vec![],
             room: (0.0, 0.0),
             undo: None,
             said: None,
@@ -874,11 +877,11 @@ impl Options {
         self.hidden && matches!(self.typing, Some(Typing::Row(_)))
     }
     fn typing_box(&self) -> Option<(Rect, bool)> {
-        let want = match self.typing? {
-            Typing::Find => Hit::Find,
-            Typing::Row(r) => Hit::Type(r),
+        let r = match self.typing? {
+            Typing::Find => self.hits.iter().find(|h| h.1 == Hit::Find)?.0,
+            Typing::Row(r) => self.entries.iter().find(|e| e.0 == r)?.1,
         };
-        self.hits.iter().find(|h| h.1 == want).map(|h| (h.0, h.0.h > 60.0))
+        Some((r, r.h > 60.0))
     }
     fn wheel(&mut self, by: f32) {
         self.dirty = true;
@@ -902,6 +905,7 @@ impl Options {
         g.begin(s)?;
         g.place(k, 0.0, 0.0);
         self.hits.clear();
+        self.entries.clear();
         let all = rect(0.0, 0.0, s.w as f32 / k, s.h as f32 / k);
         g.fill(all, 0.0, look.desk.1);
         g.fade_fill(all, 0.0, look.desk.0, look.desk.1);
@@ -1346,6 +1350,7 @@ impl Options {
         g.fill(r, 8.0, look.field);
         g.frame(r.inset(0.5, 0.5), 8.0, if typing { look.mark } else { look.rim }, 1.0);
         self.hits.push((r, Hit::Type(i)));
+        self.entries.push((i, r));
         let lines = r.h > 60.0;
         let inner = if lines { r.inset(10.0, 8.0) } else { r.inset(10.0, 0.0) };
         let caret = typing.then_some(now - self.typed);

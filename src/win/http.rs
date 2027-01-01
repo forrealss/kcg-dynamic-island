@@ -302,7 +302,8 @@ mod tests {
         let (server, _) = fake::serve(|_, head, s| match head.split(' ').nth(1) {
             Some("/sibuk") => fake::answer(s, 429, "Retry-After: 3\r\n", "sibuk"),
             Some("/putus") => {}
-            _ => sleep(Duration::from_secs(5)),
+            // Lama sekali, karena Windows kadang terlambat beberapa detik memeriksa batas waktunya.
+            _ => sleep(Duration::from_secs(60)),
         });
         let o = open(&server, "GET", "/sibuk", "", &[], 5, &Halt::default()).unwrap();
         assert_eq!((o.status, o.header("retry-after").as_deref(), o.header("tidak-ada")), (429, Some("3"), None));
