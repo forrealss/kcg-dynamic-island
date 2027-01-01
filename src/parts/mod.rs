@@ -16,8 +16,10 @@ pub mod reminders;
 pub mod search;
 pub mod shelf;
 pub mod tasks;
+pub mod today;
 pub mod translate;
 pub mod water;
+pub mod widget_art;
 
 use crate::{
     FieldId, Page,
@@ -136,6 +138,7 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(reminders::Reminding::new(store))),
         Some(Box::new(money::Wallet::default())),
         Some(Box::new(calendar::Calendar::new(store))),
+        Some(Box::new(today::Today::new(store))),
         Some(Box::new(chat::Chat::new(&store.0))),
         Some(Box::new(translate::Translate::default())),
         Some(Box::new(coding::Coding::new(&store.0))),
@@ -236,6 +239,8 @@ pub fn samples(a: &mut App) {
     a.with::<reminders::Reminding>(|r, _| r.sample());
     a.with::<money::Wallet>(|w, _| w.sample(true));
     a.with::<calendar::Calendar>(|c, a| c.sample(a));
+    a.with::<today::Today>(|t, _| t.sample());
+    crate::win::usage::sample();
 }
 
 /// Foto halaman dalam keadaan yang tidak langsung terlihat.

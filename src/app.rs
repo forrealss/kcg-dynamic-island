@@ -2225,6 +2225,14 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
             }
         }
     }
+    a.sample();
+    for (theme, suffix) in [(NotchTheme::Dark, ""), (NotchTheme::Light, "-terang")] {
+        a.set.theme = theme;
+        a.th = Theme::of(&a.set, false);
+        if let Some(s) = parts::widget_art::sheet(&a) {
+            let _ = std::fs::write(to.join(format!("widget-semua{suffix}.bmp")), bmp(&s));
+        }
+    }
     // Bagian yang panjang difoto juga setelah digulir, dengan kalender contoh.
     a.with::<parts::calendar::Calendar>(|c, a| c.sample(a));
     for (i, name) in crate::options::SECTIONS.iter().map(|s| s.title).enumerate().filter(|s| ["Beranda", "Harian", "Kalender"].contains(&s.1)) {

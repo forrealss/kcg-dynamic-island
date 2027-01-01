@@ -20,6 +20,7 @@ pub mod sound;
 pub mod speech;
 pub mod system;
 pub mod tone;
+pub mod usage;
 pub mod wallpaper;
 pub mod window;
 

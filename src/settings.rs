@@ -847,10 +847,13 @@ impl Settings {
         self.muted_apps.truncate(100);
         self.calendars.retain(|c| !c.id.is_empty() && !c.name.is_empty());
         self.calendars.truncate(8);
-        self.today_widgets.dedup();
-        if self.today_widgets.len() != 2 {
-            self.today_widgets = plain.today_widgets.clone();
+        let mut two: Vec<WidgetKind> = vec![];
+        for k in self.today_widgets.iter().filter(|k| crate::parts::widget_art::FOR_NOTCH.contains(k)) {
+            if two.len() < 2 && !two.contains(k) {
+                two.push(*k);
+            }
         }
+        self.today_widgets = if two.len() == 2 { two } else { plain.today_widgets.clone() };
         let money = self.currency.trim().to_owned();
         self.currency = if (1..=5).contains(&money.chars().count()) { money } else { "Rp".into() };
         for (text, most) in [(&mut self.prompter_title, 60), (&mut self.prompter_hint, 160), (&mut self.chat_instructions, 2000)] {

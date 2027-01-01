@@ -113,4 +113,11 @@ pub fn photos(a: &mut crate::app::App, shot: &dyn Fn(&mut crate::app::App, &str)
     a.set.calendar_week_view = true;
     both(a, Page::Calendar, "kalender-pekan");
     a.set.calendar_week_view = false;
+
+    both(a, Page::Today, "hariini");
+    for (i, two) in [[WidgetKind::Water, WidgetKind::Moon], [WidgetKind::Tasks, WidgetKind::Battery], [WidgetKind::System, WidgetKind::Timer], [WidgetKind::WorldClock, WidgetKind::Date]].into_iter().enumerate() {
+        a.set.today_widgets = two.to_vec();
+        both(a, Page::Today, &format!("hariini-{}", i + 1));
+    }
+    a.set.today_widgets = Settings::default().today_widgets;
 }

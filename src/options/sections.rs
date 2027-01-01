@@ -7,7 +7,7 @@ use crate::{
     core::{prayer::{NAMES, method_name}, water::volume},
     pages::control::module_name,
     settings::*,
-    parts::Call,
+    parts::{Call, widget_art},
     win::{shell, tone, window},
 };
 use std::rc::Rc;
@@ -297,6 +297,17 @@ fn home(r: &mut Rows, s: &Settings) {
     r.head("Beranda");
     r.choice("Isi halaman", &[("Ringkas", false), ("Lengkap", true)], s.home_wide, |s, v| s.home_wide = v);
     r.note("Mode lengkap menambahkan baris pintasan di bawah jam.");
+    r.head("Hari ini");
+    let kinds: Vec<(&str, WidgetKind)> = widget_art::FOR_NOTCH.iter().map(|k| (widget_art::name(*k), *k)).collect();
+    // Memilih widget yang sudah tampil di sebelahnya menukar letak keduanya.
+    fn place(s: &mut Settings, at: usize, kind: WidgetKind) {
+        if s.today_widgets.get(1 - at) == Some(&kind) { s.today_widgets.swap(0, 1) } else if let Some(k) = s.today_widgets.get_mut(at) { *k = kind }
+    }
+    if let [first, second] = s.today_widgets[..] {
+        r.choice("Widget pertama", &kinds, first, |s, v| place(s, 0, v));
+        r.choice("Widget kedua", &kinds, second, |s, v| place(s, 1, v));
+    }
+    r.note("Tampil di halaman Hari ini, di sebelah acara pekan ini dan notifikasi terbaru.");
     r.head("Pintasan");
     for (i, x) in s.shortcuts.iter().enumerate() {
         let item = r.item(x.name.clone(), Editor::Buttons(vec![("Hapus", Action::Set(Rc::new(move |s| drop(s.shortcuts.remove(i)))))]));
