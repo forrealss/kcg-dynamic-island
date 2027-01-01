@@ -144,6 +144,8 @@ pub struct App {
     pub later: Vec<Call>,
     /// Semua halaman sedang ditampilkan sebagai ubin.
     pub show_all: bool,
+    /// Windows mengizinkan animasi.
+    motion: bool,
     /// 1 berarti notch tertutup menyingkir ke atas bersama bar.
     tuck: Anim,
     /// Halaman yang dibuka atas permintaan, walau disembunyikan dari baris navigasi.
@@ -298,6 +300,7 @@ impl App {
             owed: vec![],
             later: vec![],
             show_all: false,
+            motion: cfg!(test) || window::animates(),
             tuck: Anim::still(0.0),
             guest: None,
             fields_at: vec![],
@@ -441,7 +444,8 @@ impl App {
     }
     /// Lama gerakan menurut pengaturan.
     pub fn ms(&self, length: f64) -> f64 {
-        length * if self.set.fast_animation { 0.55 } else { 1.0 }
+        // Animasi yang dimatikan di Windows juga berlaku di sini.
+        length * if !self.motion { 0.0 } else if self.set.fast_animation { 0.55 } else { 1.0 }
     }
     /// Selisih UTC di kota jadwal ibadah, dalam detik.
     pub fn place_offset(&self) -> i64 {
@@ -1085,6 +1089,10 @@ impl App {
     }
 
     fn draw(&mut self, s: &Surface, now: f64, p: f32, k: f32) -> windows::core::Result<()> {
+        // Huruf buramnya dilukis ke gambar tersendiri, jadi disiapkan sebelum notch-nya mulai dilukis.
+        if self.page == Page::Music && p > 0.0 {
+            self.prepare_lyrics(k * self.compact(), self.now());
+        }
         let g = &self.g;
         g.begin(s)?;
         let away = self.tuck.at(now) * (self.top() + self.closed_h.at(now).max(64.0) + 3.0);
@@ -1354,6 +1362,7 @@ impl App {
             }
             Input::Raw(key, down) => self.each_part(|p, a| p.raw_key(a, key, down, now)),
             Input::Look => {
+                self.motion = window::animates();
                 if self.light != shell::light() {
                     self.restyle();
                 }
@@ -2232,6 +2241,21 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     }
     (a.set.theme, a.set.bar_color) = (NotchTheme::Dark, String::new());
     a.th = Theme::of(&a.set, false);
+    {
+        use crate::settings::{LyricsBack as Back, LyricsInk as Ink};
+        a.sample();
+        for (back, ink, full, locked, name) in [(Back::None, Ink::White, false, false, "huruf"), (Back::Song, Ink::White, false, false, "lagu"), (Back::Glass, Ink::Cover, false, true, "kaca"), (Back::Song, Ink::White, true, false, "penuh")] {
+            (a.set.lyrics_back, a.set.lyrics_ink, a.set.floating_lyrics_locked, a.set.floating_lyrics) = (back, ink, locked, true);
+            let mut made = None;
+            a.with::<parts::lyric::Lyric>(|l, a| made = l.photo(a, full));
+            if let Some(s) = made {
+                let _ = std::fs::write(to.join(format!("lirik-{name}.bmp")), bmp(&s));
+            }
+        }
+        a.page = Page::Music;
+        shot(&mut a, "lirik-halaman");
+        (a.set.floating_lyrics, a.set.lyrics_full, a.set.floating_lyrics_locked) = (false, false, false);
+    }
     for (right, name) in [(false, "kiri"), (true, "kanan")] {
         if let Some(s) = parts::stage::Stage::photo(&mut a, right) {
             let _ = std::fs::write(to.join(format!("jajar-{name}.bmp")), bmp(&s));

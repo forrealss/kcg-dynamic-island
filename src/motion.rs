@@ -4,6 +4,10 @@
 pub enum Ease {
     Smooth,
     Springy,
+    /// Cepat di awal lalu lama mengendap.
+    Settle,
+    /// Pelan di awal dan di akhir.
+    Both,
 }
 
 impl Ease {
@@ -11,6 +15,8 @@ impl Ease {
         let back = 1.0 - t;
         match self {
             Ease::Smooth => 1.0 - back.powi(3),
+            Ease::Settle => 1.0 - back.powi(5),
+            Ease::Both => if t < 0.5 { 4.0 * t.powi(3) } else { 1.0 - (2.0 * back).powi(3) / 2.0 },
             Ease::Springy => 1.0 - (back.powi(3) - back * 0.28 * (std::f32::consts::PI * back).sin()),
         }
     }
@@ -45,6 +51,10 @@ impl Anim {
             return;
         }
         *self = Anim { from: self.at(now), to, start: now, length, ease };
+    }
+    /// Seperti `go`, tetapi baru mulai setelah `late` milidetik; selama menunggu, nilainya bertahan.
+    pub fn go_late(&mut self, now: f64, to: f32, length: f64, late: f64, ease: Ease) {
+        *self = Anim { from: self.at(now), to, start: now + late, length, ease };
     }
     pub fn from_to(now: f64, from: f32, to: f32, length: f64) -> Anim {
         Anim { from, to, start: now, length, ease: Ease::Smooth }

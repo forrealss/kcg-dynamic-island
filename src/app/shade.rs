@@ -107,6 +107,19 @@ impl App {
             (a.hits, a.scrolled, a.fields_at, a.rights) = out;
         });
     }
+    /// Seperti `draw_board`, tetapi hanya melukis ulang daerah `part` (piksel). Yang bisa diklik tidak berubah.
+    pub fn draw_board_part(&mut self, board: &mut Board, view: View, surface: &Surface, part: Rect, th: Theme, draw: impl FnOnce(&App, &mut Ui)) {
+        self.on_board(board, view, |a| {
+            let (g, (z, ox, oy)) = (&a.g, view);
+            if g.begin_part(surface, part).is_err() {
+                return;
+            }
+            g.place(z, ox, oy);
+            let mut ui = Ui::new(g, th, None, None, &a.scrolls);
+            draw(a, &mut ui);
+            let _ = g.end_part();
+        });
+    }
     /// Mengolah masukan jendela milik sebuah fitur: sorotan, klik, penggeser, gulir, dan ketikan.
     pub fn board_input(&mut self, board: &mut Board, view: View, layer: &Layer, pane: Pane) {
         self.on_board(board, view, |a| {

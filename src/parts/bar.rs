@@ -382,8 +382,8 @@ impl Part for Bar {
         // Isi yang belum dipakai di sisi mana pun bisa ditambahkan ke tiap sisi.
         let free: Vec<BarItem> = BarItem::ALL.iter().copied().filter(|i| !s.bar_left.contains(i) && !s.bar_right.contains(i)).collect();
         for (title, items, list, remove, add) in [
-            ("Isi kiri", &s.bar_left, List::BarLeft, (|s, i| drop(s.bar_left.remove(i))) as fn(&mut Settings, usize), (|s, v| s.bar_left.extend(v)) as fn(&mut Settings, Option<BarItem>)),
-            ("Isi kanan", &s.bar_right, List::BarRight, |s, i| drop(s.bar_right.remove(i)), |s, v| s.bar_right.extend(v)),
+            ("Isi kiri", &s.bar_left, List::BarLeft, (|s, i| _ = s.bar_left.remove(i)) as fn(&mut Settings, usize), (|s, v| s.bar_left.extend(v)) as fn(&mut Settings, Option<BarItem>)),
+            ("Isi kanan", &s.bar_right, List::BarRight, |s, i| _ = s.bar_right.remove(i), |s, v| s.bar_right.extend(v)),
         ] {
             r.head(title);
             for (i, item) in items.iter().enumerate() {

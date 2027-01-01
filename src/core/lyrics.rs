@@ -58,6 +58,20 @@ impl Lyrics {
         }
         self.lines.partition_point(|l| l.0 <= at).checked_sub(1)
     }
+    /// Perkiraan lama satu baris dinyanyikan, dalam milidetik. Penanda waktu hanya ada di awal baris, jadi dihitung dari kecepatan
+    /// bernyanyi lagu ini sendiri.
+    pub fn sung_for(&self, i: usize) -> i64 {
+        let Some((start, words)) = self.lines.get(i).filter(|l| self.synced && !l.1.is_empty()) else { return 0 };
+        let wanted = words.chars().count() as f64 * self.pace() + 250.0;
+        let room = self.lines.get(i + 1).map_or(wanted, |n| (n.0 - start) as f64 * 0.95);
+        wanted.min(room).max(0.0) as i64
+    }
+    /// Milidetik per huruf. Nilai tengahnya tidak terpengaruh jeda musik yang panjang di antara dua baris.
+    fn pace(&self) -> f64 {
+        let mut each: Vec<f64> = self.lines.windows(2).filter(|w| !w[0].1.is_empty() && w[1].0 > w[0].0).map(|w| (w[1].0 - w[0].0) as f64 / w[0].1.chars().count() as f64).collect();
+        each.sort_by(f64::total_cmp);
+        each.get(each.len() / 2).map_or(100.0, |p| p.clamp(40.0, 240.0))
+    }
     /// Baris yang ditampilkan; untuk lirik tanpa penanda waktu, diperkirakan dari posisi lagunya.
     pub fn preview(&self, at: i64, length: i64) -> Option<usize> {
         if self.synced {

@@ -272,6 +272,28 @@ impl Drop for ForegroundWatch {
         let _ = unsafe { UnhookWinEvent(self.0) };
     }
 }
+/// Menaruh jendela di bawah semua jendela yang selalu di atas, misalnya taskbar, Dock, dan notch, tetapi di atas jendela biasa.
+pub fn lowest_topmost(hwnd: HWND) {
+    unsafe {
+        let (mut at, mut last) = (GetTopWindow(None).unwrap_or_default(), HWND_TOPMOST);
+        for _ in 0..2000 {
+            if at.is_invalid() || GetWindowLongPtrW(at, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0 {
+                break;
+            }
+            if at != hwnd && IsWindowVisible(at).as_bool() {
+                last = at;
+            }
+            at = GetWindow(at, GW_HWNDNEXT).unwrap_or_default();
+        }
+        let _ = SetWindowPos(hwnd, Some(last), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+/// Pilihan "Efek animasi" di Pengaturan Windows.
+pub fn animates() -> bool {
+    let mut on = BOOL(1);
+    let _ = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    on.as_bool()
+}
 /// Menaruh jendela tepat di bawah jendela lain, kecuali sudah di bawahnya.
 pub fn place_below(hwnd: HWND, above: HWND) {
     unsafe {

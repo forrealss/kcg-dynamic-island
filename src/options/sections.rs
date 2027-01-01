@@ -473,6 +473,25 @@ fn music(r: &mut Rows, s: &Settings) {
     r.note("Judul, artis, album, dan durasi lagu dikirim ke lrclib.net, hanya untuk yang tampak seperti lagu. Lirik yang ditemukan disimpan di komputer ini.");
     r.toggle("Latar notch mengikuti warna sampul", s.lyrics_glow, |s, v| s.lyrics_glow = v);
     r.range("Koreksi waktu lirik", (-5000, 5000, 100), s.lyrics_offset_ms, |v| format!("{v} ms"), |s, v| s.lyrics_offset_ms = v);
+    r.head("Lirik melayang");
+    r.toggle("Tampilkan lirik melayang", s.floating_lyrics, |s, v| s.floating_lyrics = v);
+    r.toggle("Kunci lirik melayang (klik tembus)", s.floating_lyrics_locked, |s, v| s.floating_lyrics_locked = v);
+    r.note("Selama tidak dikunci, liriknya bisa diseret. Saat terkunci, arahkan mouse ke liriknya lalu klik Buka kunci. Pintasan keyboard, halaman Musik, dan klik kanan ikon HanzDeck di dekat jam juga bisa membukanya.");
+    r.toggle("Lirik layar penuh", s.lyrics_full, |s, v| s.lyrics_full = v);
+    r.note("Klik dua kali pada liriknya untuk berganti antara layar penuh dan ukuran biasa. Di layar penuh, tombolnya ada di tengah bawah.");
+    r.choice("Latar lirik", &[("Transparan, hanya teks", LyricsBack::None), ("Warna lagu", LyricsBack::Song), ("Kaca dari sampul lagu", LyricsBack::Glass), ("Polos", LyricsBack::Solid)], s.lyrics_back, |s, v| s.lyrics_back = v);
+    if s.lyrics_back != LyricsBack::None {
+        r.range("Kepekatan latar lirik", (20, 100, 5), s.lyrics_back_opacity, |v| format!("{v}%"), |s, v| s.lyrics_back_opacity = v);
+    }
+    r.choice("Warna huruf", &[("Putih", LyricsInk::White), ("Warna aksen", LyricsInk::Accent), ("Warna sampul", LyricsInk::Cover)], s.lyrics_ink, |s, v| s.lyrics_ink = v);
+    r.choice("Sampul dan tombol musik", &[("Saat ditunjuk", LyricsHeader::Hover), ("Selalu", LyricsHeader::Always), ("Tidak ditampilkan", LyricsHeader::Never)], s.lyrics_header, |s, v| s.lyrics_header = v);
+    r.choice("Baris yang tampil", &[("1", 1), ("3", 3), ("5", 5), ("7", 7)], s.lyrics_lines, |s, v| s.lyrics_lines = v);
+    r.range("Ukuran huruf lirik", (18, 44, 1), s.lyrics_size, |v| format!("{v} px"), |s, v| s.lyrics_size = v);
+    if !s.lyrics_full {
+        r.range("Lebar lirik", (420, 1100, 20), s.lyrics_width, |v| format!("{v} px"), |s, v| s.lyrics_width = v);
+    }
+    r.toggle("Rata tengah", s.lyrics_centered, |s, v| s.lyrics_centered = v);
+    r.toggle("Buramkan baris lain", s.lyrics_blur, |s, v| s.lyrics_blur = v);
 }
 
 fn about(r: &mut Rows) {

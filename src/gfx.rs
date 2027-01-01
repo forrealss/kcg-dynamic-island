@@ -95,7 +95,6 @@ pub struct Surface {
     old: HGDIOBJ,
     pub w: i32,
     pub h: i32,
-    #[cfg_attr(not(test), allow(dead_code))]
     bits: *mut u8,
 }
 
@@ -115,7 +114,6 @@ impl Surface {
     }
 
     /// Isi pikselnya (BGRA), untuk pemeriksaan tampilan.
-    #[cfg(test)]
     pub fn pixels(&self) -> &[u8] {
         unsafe {
             let _ = GdiFlush();
@@ -211,6 +209,36 @@ impl Gfx {
     }
     pub fn end(&self) -> Result<()> {
         unsafe { self.target.EndDraw(None, None) }
+    }
+
+    /// Melukis ulang sebagian saja (dalam piksel); sisanya tetap seperti gambar sebelumnya. Ditutup dengan `end_part`.
+    pub fn begin_part(&self, s: &Surface, r: Rect) -> Result<()> {
+        unsafe {
+            self.target.BindDC(s.dc, &RECT { left: 0, top: 0, right: s.w, bottom: s.h })?;
+            self.target.BeginDraw();
+            self.target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            self.target.SetTransform(&Matrix3x2::identity());
+            self.target.PushAxisAlignedClip(&area(r), D2D1_ANTIALIAS_MODE_ALIASED);
+            self.target.Clear(Some(&D2D1_COLOR_F::default()));
+            self.alpha.set(1.0);
+        }
+        Ok(())
+    }
+    pub fn end_part(&self) -> Result<()> {
+        self.unclip();
+        self.end()
+    }
+    /// Skala dan geseran yang sedang dipakai.
+    pub fn base(&self) -> (f32, f32, f32) {
+        let mut m = Matrix3x2::identity();
+        unsafe { self.target.GetTransform(&mut m) };
+        (m.m11, m.m31, m.m32)
+    }
+    /// Teks yang menyala bertahap dari kiri: penuh sampai `edge`, lalu meredup ke `rest` sejauh `soft`.
+    pub fn sung(&self, l: &IDWriteTextLayout, x: f32, y: f32, c: Color, edge: f32, soft: f32, rest: f32) {
+        if let Some(b) = self.gradient(c, c.fade(rest), (x + edge, 0.0), (x + edge + soft, 0.0)) {
+            unsafe { self.target.DrawTextLayout(v(x, y), l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) }
+        }
     }
 
     /// Skala dan geseran untuk semua yang dilukis berikutnya.

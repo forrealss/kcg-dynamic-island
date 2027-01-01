@@ -4,6 +4,7 @@ use crate::{
     core::{lyrics::Found, media::clock},
     geom::{Rect, rect},
     gfx::Txt,
+    parts::lyric::Lyric,
     settings::MusicStyle,
     theme::rgb,
     ui::Ui,
@@ -59,6 +60,17 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
     ui.icon_button(rect(keys.x + 26.0, keys.y, 40.0, 34.0), if t.playing { "\u{E769}" } else { "\u{E768}" }, 19.0, ui.th.fg, Act::Toggle, true);
     ui.icon_button(rect(keys.x + 66.0, keys.y + 2.0, 34.0, 30.0), "\u{E893}", 15.0, ui.th.fg, Act::Next, t.can_next);
 
+    // Lirik melayang, dan kuncinya selama menyala.
+    let mut keys = keys;
+    let float = keys.cut_right(34.0);
+    let lit = |on: bool| if on { ui.th.accent } else { ui.th.fg };
+    let (on, locked) = (lit(a.set.floating_lyrics), lit(a.set.floating_lyrics_locked));
+    ui.icon_button(rect(float.x, float.y + 2.0, 34.0, 30.0), "\u{E90A}", 15.0, on, Act::Part("lirik", "ganti", 0), true);
+    if a.set.floating_lyrics {
+        let b = keys.cut_right(30.0);
+        ui.icon_button(rect(b.x, b.y + 2.0, 30.0, 30.0), "\u{E72E}", 13.0, locked, Act::Part("lirik", "ganti-kunci", 0), true);
+    }
+
     r.cut_top(52.0);
     r.cut_bottom(4.0);
     match &a.lyrics {
@@ -69,22 +81,8 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
             ui.text(&label, rect(keys.right() - 86.0, keys.y + 2.0, 60.0, 30.0), ui.dim(12.0).center());
             ui.icon_button(rect(keys.right() - 112.0, keys.y + 2.0, 26.0, 30.0), "\u{E738}", 11.0, ui.th.fg, Act::LyricShift(-100), true);
 
-            let now = l.index(at + shift);
-            let first = now.unwrap_or(0).saturating_sub(1);
-            let mut y = r.y;
-            for (i, (start, words)) in l.lines.iter().enumerate().skip(first) {
-                let sung = now == Some(i);
-                let t = if sung { ui.strong(21.0).wrap().top() } else { Txt { color: ui.th.faint, ..ui.plain(15.0) }.wrap().top() };
-                let words = if words.is_empty() { "♪" } else { words };
-                let tall = ui.g.measure(words, t, r.w).1;
-                if y + tall > r.bottom() + 4.0 {
-                    break;
-                }
-                let area = rect(r.x, y, r.w, tall);
-                let t = if a.track.as_ref().is_some_and(|t| t.can_seek) && !sung && ui.over(area) { Txt { color: ui.th.fg, ..t } } else { t };
-                ui.text(words, area, t);
-                ui.hit(area, Act::LyricAt(*start));
-                y += tall + 7.0;
+            if let Some(p) = a.part::<Lyric>() {
+                p.paint_page(a, ui, rect(r.x, r.y, r.w, r.h), a.now());
             }
         }
         Found::Ready(l) => {
