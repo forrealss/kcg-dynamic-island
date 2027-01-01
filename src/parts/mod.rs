@@ -449,6 +449,7 @@ pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str), save: &dyn Fn(&crate::
     }
     capture::photos(a, save);
     preview::photos(a, save);
+    backup::photos(a, shot, save);
     a.sample();
     kit::photos(a, shot);
 }

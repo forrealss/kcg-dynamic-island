@@ -68,7 +68,9 @@ pub fn aside(path: &Path) -> PathBuf {
 
 /// Membaca satu berkas data. None bila belum ada, atau tidak ada isi yang bisa dipakai.
 pub fn load<T>(path: &Path, read: impl Fn(&[u8]) -> Option<T>) -> Option<T> {
-    let data = match patient(20, || fs::read(path)) {
+    // Bila sudah ada yang terkunci, yang lain tidak ditunggu lama lagi supaya aplikasinya tetap cepat terbuka.
+    let tries = if locked(path.parent().unwrap_or(path)) { 3 } else { 20 };
+    let data = match patient(tries, || fs::read(path)) {
         Ok(data) => data,
         Err(e) => {
             if e.kind() != ErrorKind::NotFound {

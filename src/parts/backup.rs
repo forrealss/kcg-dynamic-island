@@ -282,6 +282,11 @@ impl Part for Backup {
     }
 }
 
+/// Misalnya "Terakhir hari ini 14.05".
+fn state(at: i64, now: i64) -> String {
+    f("Terakhir {0}", &[&format!("{} {}", day_inline(at, now), clock(at))])
+}
+
 /// Baris di Pengaturan, bagian Umum.
 pub fn rows(r: &mut Rows, a: &App) {
     let Some(b) = a.part::<Backup>() else { return };
@@ -290,7 +295,7 @@ pub fn rows(r: &mut Rows, a: &App) {
     r.toggle("Cadangkan otomatis setiap hari", s.backup_on, |s, v| s.backup_on = v);
     let state = match b.last {
         _ if b.busy => t("Sedang mencadangkan"),
-        Some(at) => f("Terakhir {0}", &[&format!("{} {}", day_inline(at, local()), clock(at))]),
+        Some(at) => state(at, local()),
         None => t("Belum ada cadangan"),
     };
     r.item("Cadangkan sekarang", Editor::Press { label: t("Cadangkan"), on: !b.busy, call: (NAME, "buat", 0) }).value = Some(state);
@@ -324,12 +329,48 @@ fn choose(owner: HWND, folder: &Path) -> Option<PathBuf> {
     (answer == IDYES).then(|| file.into())
 }
 
+/// Foto baris cadangan dan pembaruan di Pengaturan, kartu peringatannya, dan notch tertutup selama mengunduh.
 #[cfg(test)]
-impl Backup {
-    /// Keadaan karangan untuk foto.
-    pub fn sample(&mut self, last: Option<i64>, busy: bool) {
-        (self.last, self.busy) = (last, busy);
+pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str), save: &dyn Fn(&crate::gfx::Surface, &str)) {
+    use super::update::Update;
+    use crate::{geom::rect, gfx::Surface, options::SECTIONS};
+    let before = a.set.clone();
+    let options = |a: &mut App, title: &str, scroll: f32, name: &str| {
+        let at = SECTIONS.iter().position(|s| s.title == title).unwrap();
+        save(&a.option_photo_at(at, scroll).unwrap(), name);
+    };
+    for (folder, last, busy, name) in [("", None, false, "belum"), ("", Some(local() - 3600), false, "ada"), (r"D:\OneDrive\Cadangan HanzDeck", Some(local() - 2 * DAY), true, "sibuk")] {
+        a.set.backup_folder = folder.into();
+        a.with::<Backup>(|b, _| (b.last, b.busy) = (last, busy));
+        options(a, "Umum", 1e6, &format!("cadangan-{name}"));
     }
+    for (found, percent, name) in [(false, None, "cek"), (true, None, "ada"), (true, Some(42), "unduh")] {
+        a.with::<Update>(|u, _| u.sample(found, percent));
+        options(a, "Tentang", 0.0, &format!("pembaruan-{name}"));
+    }
+    a.options = None;
+    let (to, track) = (Surface::new(640, 90).unwrap(), a.track.take());
+    a.gfx().begin(&to).unwrap();
+    a.gfx().place(2.0, 0.0, 0.0);
+    let r = rect(20.0, 0.0, 280.0, 34.0);
+    a.gfx().fill(r, 12.0, a.th.panel);
+    a.paint_closed(a.gfx(), r, 0.0);
+    a.gfx().end().unwrap();
+    save(&to, "pembaruan-notch");
+    a.track = track;
+    a.with::<Update>(|u, a| {
+        u.sample(true, None);
+        u.offer(a, f64::from(1u32 << 20));
+    });
+    shot(a, "pembaruan-tawaran");
+    a.alert = None;
+    let text = t("Data yang rusak disimpan sebagai data.db.rusak. Perubahan setelah cadangan terakhir mungkin tidak ada.").replace("data.db.rusak", "catatan.rusak");
+    a.announce(Alert { persistent: true, ..Alert::new("\u{E777}", t("Data dipulihkan dari cadangan"), text) }, f64::from(1u32 << 20));
+    shot(a, "cadangan-dipulihkan");
+    a.alert = None;
+    a.with::<Update>(|u, _| u.sample(false, None));
+    a.with::<Backup>(|b, _| (b.last, b.busy) = (None, false));
+    (a.set, _) = (before, a.today.clear());
 }
 
 #[cfg(test)]
@@ -360,6 +401,22 @@ mod tests {
     }
     fn second(a: &mut App, now: f64) {
         with(a, |b, a| b.second(a, now));
+    }
+
+    /// Keterangan di kiri tombolnya paling lebar 200.
+    #[test]
+    fn waktu_cadangan_terakhir_muat_di_semua_bahasa() {
+        let a = App::trial("cadangan-lebar");
+        let now = crate::clock::days(2027, 1, 20) * DAY;
+        for code in ["id", "en", "ms", "ru", "es"] {
+            let _only = crate::lang::only(code);
+            for at in [now, now - DAY, now - 9 * DAY, now - 27 * DAY].map(|d| d + 22 * 3600 + 48 * 60) {
+                let text = state(at, now);
+                let w = a.gfx().width(&text, crate::gfx::Txt::new(13.0, crate::theme::WHITE));
+                assert!(w <= 200.0, "{code}: {text} ({w})");
+            }
+        }
+        let _ = fs::remove_dir_all(a.folder());
     }
 
     #[test]

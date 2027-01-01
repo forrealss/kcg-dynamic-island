@@ -13,6 +13,8 @@ use windows::Win32::{
     System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
 };
 
+// Versi lama memakai kedua argumen ini untuk memulai versi barunya, jadi bentuknya tidak boleh berubah.
+
 /// Diikuti nomor proses lama yang ditunggu sampai selesai.
 pub const AFTER: &str = "--lanjut";
 /// Diikuti bagian Pengaturan yang dibuka lagi.

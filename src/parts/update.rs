@@ -167,7 +167,7 @@ impl Update {
             self.offer(a, now);
         }
     }
-    fn offer(&self, a: &mut App, now: f64) {
+    pub(super) fn offer(&self, a: &mut App, now: f64) {
         let Some(r) = &self.found else { return };
         let text = f("Unduhannya {0} MB. HanzDeck tertutup sebentar, lalu terbuka lagi sendiri.", &[&(r.size as f64 / 1e6).round().max(1.0)]);
         let actions = vec![(t("Perbarui"), (NAME, "pasang", 0)), (t("Nanti"), (NAME, "nanti", 0))];
@@ -516,6 +516,19 @@ mod tests {
         fs::remove_dir(exe(&a).with_extension("exe.baru")).unwrap();
         assert!(untouched(&a));
         end(a);
+    }
+
+    /// GitHub mengalihkan setiap unduhan ke server berkasnya.
+    #[test]
+    fn unduhan_yang_dialihkan_diikuti() {
+        let data = NEW.as_bytes();
+        let (server, seen) = serve(|n, _, s| if n == 0 { answer(s, 302, "Location: /berkas?tanda=1\r\n", "") } else { answer(s, 200, "", NEW) });
+        let r = release::newest(&serde_json::to_vec(&[listed("99.0.0", data)]).unwrap()).unwrap().unwrap();
+        let folder = std::env::temp_dir().join(format!("hanzdeck-alih-{}", std::process::id()));
+        let told = std::cell::RefCell::new(vec![]);
+        assert_eq!(download(&r, &folder, &Some(server), &Halt::default(), &|n| told.borrow_mut().push(n)).as_deref(), Some(data));
+        assert_eq!((seen.lock().unwrap().len(), told.borrow().last()), (2, Some(&100)));
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
