@@ -3,7 +3,9 @@
 //! Setiap fitur adalah satu `Part` di berkasnya sendiri. Keadaannya disimpan di dalam dirinya, perintahnya datang
 //! sebagai `Act::Part(nama, perintah, angka)`, dan hasil kerja thread latar sebagai `News::Part(nama, isi)`.
 //! Untuk menambah fitur: buat berkasnya, lalu daftarkan di `all`.
+pub mod color;
 pub mod menu;
+pub mod prompter;
 
 use crate::{
     FieldId, Page,
@@ -46,10 +48,19 @@ pub trait Part: Any {
         false
     }
 
+    /// Roda mouse di halamannya; benar bila sudah ditangani.
+    fn wheel(&mut self, a: &mut App, at: (f32, f32), by: f32, now: f64) -> bool {
+        false
+    }
+
     /// Setiap detik, juga saat notch tertutup.
     fn second(&mut self, a: &mut App, now: f64) {}
     /// Setiap putaran lingkaran utama; harus ringan.
     fn step(&mut self, a: &mut App, now: f64) {}
+    /// Selama benar, `step` dipanggil secepat layarnya.
+    fn moving(&self, now: f64) -> bool {
+        false
+    }
     /// Kapan `step` perlu dipanggil lagi paling lambat.
     fn wake(&self, a: &App, now: f64) -> Option<f64> {
         None
@@ -77,8 +88,12 @@ pub trait Part: Any {
 }
 
 /// Semua fitur yang ada, menurut urutan pemanggilannya.
-pub fn all(_store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
-    vec![Some(Box::new(menu::Menu::default()))]
+pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
+    vec![
+        Some(Box::new(menu::Menu::default())),
+        Some(Box::new(prompter::Prompter::new(store.0.clone()))),
+        Some(Box::new(color::ColorCamera::default())),
+    ]
 }
 
 impl App {
@@ -87,7 +102,7 @@ impl App {
         for i in 0..self.parts.len() {
             if let Some(mut p) = self.parts[i].take() {
                 f(&mut *p, self);
-                self.parts[i] = Some(p);
+                self.settle(i, p);
             }
         }
     }
@@ -96,8 +111,16 @@ impl App {
             && let Some(mut p) = self.parts[i].take()
         {
             f(&mut *p, self);
-            self.parts[i] = Some(p);
+            self.settle(i, p);
         }
+    }
+    /// Mengembalikan fitur ke daftarnya, setelah mengabarkan setelan yang ia ubah sendiri.
+    fn settle(&mut self, i: usize, mut p: Box<dyn Part>) {
+        while let Some(at) = self.owed.iter().position(|o| o.0 == i) {
+            let (before, now) = (self.owed.remove(at).1, self.now());
+            p.settings_changed(self, &before, now);
+        }
+        self.parts[i] = Some(p);
     }
     /// Membaca fitur lain menurut jenisnya, misalnya `a.part::<Water>()`.
     pub fn part<T: Part>(&self) -> Option<&T> {
@@ -106,6 +129,18 @@ impl App {
     /// Mengubah fitur lain menurut jenisnya.
     pub fn part_mut<T: Part>(&mut self) -> Option<&mut T> {
         self.parts.iter_mut().flatten().find_map(|p| (&mut **p as &mut dyn Any).downcast_mut::<T>())
+    }
+    /// Perintah umum dengan nama "app", untuk menu, pintasan, dan tombol di Pengaturan.
+    fn general(&mut self, what: &str, n: i64, now: f64) {
+        match what {
+            "halaman" => {
+                if let Some(p) = Page::NAV.iter().map(|p| p.0).find(|p| *p as i64 == n) {
+                    self.open_page(p, now);
+                }
+            }
+            "pengaturan" => self.open_options(crate::options::SECTIONS.get(n as usize).filter(|_| n > 0).map(|s| s.title)),
+            _ => {}
+        }
     }
     pub fn page_part(&self, page: Page) -> Option<&dyn Part> {
         self.parts.iter().flatten().find(|p| p.page() == Some(page)).map(|p| &**p)
@@ -120,6 +155,9 @@ impl App {
     }
     pub fn order(&mut self, (name, what, n): Call) {
         let now = self.now();
+        if name == "app" {
+            self.general(what, n, now);
+        }
         self.with_part(name, |p, a| p.act(a, what, n, now));
         self.refresh();
     }
