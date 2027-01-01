@@ -7,6 +7,7 @@ pub mod capture;
 pub mod color;
 pub mod menu;
 pub mod notices;
+pub mod preview;
 pub mod prompter;
 pub mod search;
 pub mod shelf;
@@ -109,6 +110,7 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(capture::Capture::default())),
         Some(Box::new(search::Search::default())),
         Some(Box::new(prompter::Prompter::new(store.0.clone()))),
+        Some(Box::new(preview::Preview::default())),
         Some(Box::new(color::ColorCamera::default())),
     ]
 }
@@ -239,5 +241,6 @@ pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str), save: &dyn Fn(&crate::
         a.alert = None;
     }
     capture::photos(a, save);
+    preview::photos(a, save);
     a.sample();
 }

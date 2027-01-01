@@ -462,7 +462,3 @@ impl Shelf {
         (self.adding, self.missing) = (true, missing);
     }
 }
-
-impl App {
-    pub fn preview(&mut self, _path: &str) {}
-}

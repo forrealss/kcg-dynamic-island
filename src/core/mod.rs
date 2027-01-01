@@ -5,6 +5,7 @@ pub mod media;
 pub mod notes;
 pub mod pixels;
 pub mod prayer;
+pub mod preview;
 pub mod quick;
 pub mod script;
 pub mod search;

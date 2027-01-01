@@ -263,14 +263,18 @@ fn style(hwnd: HWND, which: WINDOW_LONG_PTR_INDEX) -> u32 {
     unsafe { GetWindowLongPtrW(hwnd, which) as u32 }
 }
 
+pub fn class_of(hwnd: HWND) -> String {
+    let mut name = [0u16; 128];
+    let n = unsafe { GetClassNameW(hwnd, &mut name) } as usize;
+    String::from_utf16_lossy(&name[..n])
+}
+
 /// Jendela milik aplikasi lain, bukan desktop atau taskbar.
 fn is_app(hwnd: HWND) -> bool {
     unsafe {
         let mut id = 0;
         GetWindowThreadProcessId(hwnd, Some(&mut id));
-        let mut name = [0u16; 64];
-        let n = GetClassNameW(hwnd, &mut name) as usize;
-        !hwnd.is_invalid() && hwnd != GetShellWindow() && id != std::process::id() && !["WorkerW", "Progman", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"].contains(&String::from_utf16_lossy(&name[..n]).as_str())
+        !hwnd.is_invalid() && hwnd != GetShellWindow() && id != std::process::id() && !["WorkerW", "Progman", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"].contains(&class_of(hwnd).as_str())
     }
 }
 

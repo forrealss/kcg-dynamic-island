@@ -182,6 +182,21 @@ pub fn type_name(path: &str) -> String {
     if ok == 0 { String::new() } else { String::from_utf16_lossy(info.szTypeName.split(|c| *c == 0).next().unwrap_or_default()) }
 }
 
+/// Gambar mini atau ikon besar, dan nama jenisnya; menunggu sampai selesai, jadi hanya dari thread latar.
+pub fn describe(path: &str, size: u32) -> (Option<Picture>, String) {
+    if cfg!(test) {
+        return (None, "Berkas contoh".into());
+    }
+    let path = path.to_owned();
+    let work = move || unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let found = (read(&path, size, false), type_name(&path));
+        CoUninitialize();
+        found
+    };
+    std::thread::spawn(work).join().unwrap_or_default()
+}
+
 /// Kotak di tengah `r` yang memuat gambarnya secara utuh.
 pub fn inside(pic: &Picture, r: Rect) -> Rect {
     let k = (r.w / pic.w.max(1) as f32).min(r.h / pic.h.max(1) as f32);
