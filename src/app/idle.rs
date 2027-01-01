@@ -7,6 +7,7 @@ use crate::{
     gfx::{Gfx, Txt},
     motion::{Anim, Ease},
     pages,
+    parts::sensor::Sensors,
     settings::{EyeStyle, FullscreenMode, IdleSlot, NotchTrigger, StatusRing},
     theme::{ORANGE, RED, Theme, WHITE, rgba},
     win::window,
@@ -291,13 +292,17 @@ impl App {
         }
     }
 
-    fn slot(&self, s: IdleSlot, local: i64) -> String {
-        match s {
+    fn slot(&self, slot: IdleSlot, local: i64) -> String {
+        match slot {
             IdleSlot::Clock => clock::hm(local),
             IdleSlot::Date => clock::short_date(local),
             IdleSlot::Battery => self.stats.battery.map_or(String::new(), |b| format!("{b}%")),
             IdleSlot::Cpu => self.stats.cpu.map_or(String::new(), |c| format!("CPU {c}%")),
             IdleSlot::Ram => format!("RAM {}%", self.stats.ram),
+            IdleSlot::Temperature | IdleSlot::Gpu | IdleSlot::GpuTemperature => self.part::<Sensors>().map_or(String::new(), |s| {
+                s.want();
+                s.hardware().slot(slot)
+            }),
             IdleSlot::Tasks => format!("{} tugas", self.tasks.left_today(local)),
             _ => String::new(),
         }

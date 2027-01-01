@@ -287,6 +287,21 @@ impl Gfx {
         );
     }
 
+    /// Bidang bersudut banyak, misalnya daerah di bawah garis grafik.
+    pub fn shape(&self, points: &[(f32, f32)], c: Color) {
+        let [first, rest @ ..] = points else { return };
+        let _ = self.path(
+            |p| unsafe {
+                p.BeginFigure(v(first.0, first.1), D2D1_FIGURE_BEGIN_FILLED);
+                for q in rest {
+                    p.AddLine(v(q.0, q.1));
+                }
+                p.EndFigure(D2D1_FIGURE_END_CLOSED);
+            },
+            |path| unsafe { self.target.FillGeometry(path, self.ink(c), None) },
+        );
+    }
+
     fn path(&self, build: impl FnOnce(&ID2D1GeometrySink), draw: impl FnOnce(&ID2D1PathGeometry)) -> Result<()> {
         unsafe {
             let path = self.factory.CreatePathGeometry()?;

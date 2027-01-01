@@ -146,7 +146,7 @@ pub fn build(a: &App, section: usize) -> Vec<Row> {
     let mut r = Rows(vec![]);
     let s = &a.set;
     match SECTIONS[section].title {
-        "Umum" => general(&mut r, s),
+        "Umum" => general(&mut r, a),
         "Tampilan" => look(&mut r, a),
         "Bilah tertutup" => bar(&mut r, s),
         "Halaman" => pages(&mut r, a),
@@ -169,7 +169,8 @@ pub fn build(a: &App, section: usize) -> Vec<Row> {
     r.0
 }
 
-fn general(r: &mut Rows, s: &Settings) {
+fn general(r: &mut Rows, a: &App) {
+    let s = &a.set;
     r.head("Umum");
     r.item("Mulai saat masuk Windows", Editor::Startup(shell::starts()));
     r.toggle("Sapaan saat HanzDeck dimulai", s.greeting, |s, v| s.greeting = v);
@@ -182,6 +183,7 @@ fn general(r: &mut Rows, s: &Settings) {
         let x = r.item(p.name, Editor::Buttons(vec![("Pakai", Action::Do(Cmd::Preset(i)))]));
         (x.note, x.icon) = (Some(p.note), Some(p.icon));
     }
+    crate::parts::sensor::rows(r, a);
     r.head("Pindahkan tata letak");
     r.action("Simpan tata letak ini ke berkas", "Ekspor", Cmd::Export);
     r.action("Pakai tata letak dari berkas", "Impor", Cmd::Import);
@@ -241,7 +243,7 @@ fn look(r: &mut Rows, a: &App) {
 }
 
 fn bar(r: &mut Rows, s: &Settings) {
-    let slots = [("Kosong", IdleSlot::Empty), ("Jam", IdleSlot::Clock), ("Tanggal", IdleSlot::Date), ("Baterai", IdleSlot::Battery), ("CPU", IdleSlot::Cpu), ("RAM", IdleSlot::Ram), ("Tugas hari ini", IdleSlot::Tasks)];
+    let slots = [("Kosong", IdleSlot::Empty), ("Jam", IdleSlot::Clock), ("Tanggal", IdleSlot::Date), ("Baterai", IdleSlot::Battery), ("CPU", IdleSlot::Cpu), ("RAM", IdleSlot::Ram), ("Suhu", IdleSlot::Temperature), ("GPU", IdleSlot::Gpu), ("Suhu GPU", IdleSlot::GpuTemperature), ("Tugas hari ini", IdleSlot::Tasks)];
     r.0.push(Row::Preview);
     r.head("Bilah tertutup");
     r.choice("Kiri", &slots, s.left_slot, |s, v| s.left_slot = v);

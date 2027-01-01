@@ -2022,6 +2022,7 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
         a.page = page;
         shot(&mut a, name);
     }
+    sensor_photos(&mut a, to, &shot);
     for (page, name) in [(Page::Control, "samping-kontrol"), (Page::Weather, "samping-cuaca")] {
         if let Some(s) = a.shade_photo(page) {
             let _ = std::fs::write(to.join(format!("{name}.bmp")), bmp(&s));
@@ -2097,12 +2098,42 @@ fn sample_tools(a: &mut App) {
     });
 }
 
+/// Halaman Sistem dalam keadaan lain, ajakan membaca kipas, dan panel beban dari bar atas.
+#[cfg(test)]
+fn sensor_photos(a: &mut App, to: &Path, shot: &dyn Fn(&mut App, &str)) {
+    use crate::core::hardware::HardwareState;
+    let states: [(&str, fn(&mut HardwareState)); 3] = [
+        ("sistem-tanpa-kipas", |h| h.own_fans.clear()),
+        ("sistem-panas", |h| (h.temperature, h.gpus[0].temperature, h.gpus[0].load) = (Some(97), Some(95), Some(100))),
+        ("sistem-tanpa-sensor", |h| *h = HardwareState::default()),
+    ];
+    a.page = Page::System;
+    for (name, change) in states {
+        a.sample();
+        if let Some(s) = a.part_mut::<parts::sensor::Sensors>() {
+            s.with_hardware(change);
+        }
+        shot(a, name);
+    }
+    a.sample();
+    a.with_part("sensor", |p, a| {
+        if let Some(s) = (p as &mut dyn std::any::Any).downcast_mut::<parts::sensor::Sensors>() {
+            s.offer(a, f64::from(1u32 << 20));
+        }
+    });
+    shot(a, "ajakan-kipas");
+    a.alert = None;
+    for (name, s) in parts::load::photos(a) {
+        let _ = std::fs::write(to.join(format!("{name}.bmp")), bmp(&s));
+    }
+}
+
 /// Gaya notch yang hanya muncul setelah pengaturannya diubah.
 #[cfg(test)]
 fn gaya(a: &mut App, to: &Path) {
     use crate::settings::*;
     let base = Settings { place: a.set.place.clone(), ..Default::default() };
-    let changes: [(&str, bool, Page, fn(&mut App)); 13] = [
+    let changes: [(&str, bool, Page, fn(&mut App)); 14] = [
         ("melayang", false, Page::Home, |a| (a.set.style, a.set.ring, a.set.ring_percent) = (NotchStyle::Floating, StatusRing::Battery, true)),
         ("melayang-buka", true, Page::Home, |a| (a.set.style, a.set.home_wide) = (NotchStyle::Floating, true)),
         ("gradasi", true, Page::Timer, |a| (a.set.theme, a.set.surface_fill, a.set.surface_grain, a.set.pomodoro_style, a.kind) = (NotchTheme::Custom, SurfaceFill::Full, 60, PomodoroStyle::Wheel, Clockwork::Pomodoro)),
@@ -2127,6 +2158,7 @@ fn gaya(a: &mut App, to: &Path) {
             (a.alert, a.alert_until) = (Some(Alert::new("\u{E916}", "Fokus selesai", "Sekarang: jeda pendek, 5 menit")), f64::MAX);
         }),
         ("kaset", true, Page::Music, |a| a.set.music_style = MusicStyle::Cassette),
+        ("sensor", false, Page::Home, |a| (a.set.left_slot, a.set.center_slot, a.set.right_slot) = (IdleSlot::Temperature, IdleSlot::Gpu, IdleSlot::GpuTemperature)),
     ];
     for (name, open, page, change) in changes {
         (a.set, a.look, a.hud, a.alert, a.page) = (base.clone(), Look::Full, None, None, page);
@@ -2253,6 +2285,9 @@ impl App {
                 r.at = unix / 1000;
             }
             self.weather = r;
+        }
+        if let Some(s) = self.part_mut::<parts::sensor::Sensors>() {
+            s.sample();
         }
     }
 }

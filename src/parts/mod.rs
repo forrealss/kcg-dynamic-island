@@ -6,9 +6,11 @@
 pub mod color;
 pub mod glass;
 pub mod links;
+pub mod load;
 pub mod menu;
 pub mod prompter;
 pub mod running;
+pub mod sensor;
 pub mod watch;
 
 use crate::{
@@ -105,6 +107,8 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(menu::Menu::default())),
         Some(Box::new(running::Running::default())),
         Some(Box::new(glass::Glass::default())),
+        Some(Box::new(sensor::Sensors::default())),
+        Some(Box::new(load::Load::default())),
         Some(Box::new(links::Links::default())),
         Some(Box::new(watch::Watch::default())),
         Some(Box::new(prompter::Prompter::new(store.0.clone()))),
