@@ -6,12 +6,12 @@ use crate::{
     core::{
         culture::{capital, clock, left, short_day},
         prayer,
-        weather::degrees,
+        weather::{Sky, degrees},
     },
     geom::{Rect, rect},
     gfx::Txt,
     lang::{f, t as tr},
-    pages::system::sky_icon,
+    parts::marks,
     settings::{PrayerStyle, WorshipMode},
     theme::{Color, WHITE, rgb, rgba},
     ui::Ui,
@@ -126,7 +126,7 @@ pub fn weather(a: &App, ui: &mut Ui, r: Rect) {
     let foot = r.cut_bottom(28.0);
     let mut top = r.cut_top(118.0);
     let main = top.cut_left(248.0);
-    ui.glyph(sky_icon(w.sky, w.day), rect(main.x + 10.0, main.y + 2.0, 58.0, 58.0), 42.0, ui.th.accent_text);
+    marks::weather(ui.g, rect(main.x + 10.0, main.y + 2.0, 58.0, 58.0), w.sky, w.day, ui.th.light);
     ui.text(&degrees(w.temp), rect(main.x + 82.0, main.y, 160.0, 62.0), Txt { weight: 600, ..ui.plain(54.0) });
     ui.text(&tr(w.sky.describe(w.day)), rect(main.x + 12.0, main.y + 62.0, 230.0, 20.0), ui.strong(15.0));
     ui.text(&f("Terasa {0}, kelembapan {1}%", &[&degrees(w.feels), &w.humidity]), rect(main.x + 12.0, main.y + 82.0, 236.0, 17.0), ui.dim(12.5));
@@ -136,7 +136,7 @@ pub fn weather(a: &App, ui: &mut Ui, r: Rect) {
     let wide = top.w / 7.0;
     for (i, h) in hours.iter().enumerate() {
         let c = rect(top.x + i as f32 * wide, top.y + 6.0, wide, 100.0);
-        small(ui, c, &if i == 0 { tr("Kini") } else { clock(h.at) }, sky_icon(h.sky, h.day), &degrees(h.temp), h.rain);
+        small(ui, c, &if i == 0 { tr("Kini") } else { clock(h.at) }, (h.sky, h.day), &degrees(h.temp), h.rain);
     }
     r.cut_top(8.0);
     r.cut_bottom(6.0);
@@ -147,7 +147,7 @@ pub fn weather(a: &App, ui: &mut Ui, r: Rect) {
         ui.g.fill(c, 12.0, ui.th.soft);
         let n = day_of(d.at);
         let name = if n == day_of(there) { tr("Hari ini") } else { format!("{} {}", capital(&short_day(d.at)), date(n).2) };
-        small(ui, rect(c.x, c.cy() - 45.0, c.w, 90.0), &name, sky_icon(d.sky, true), &format!("{}  {}", degrees(d.most), degrees(d.least)), d.rain);
+        small(ui, rect(c.x, c.cy() - 45.0, c.w, 90.0), &name, (d.sky, true), &format!("{}  {}", degrees(d.most), degrees(d.least)), d.rain);
     }
     let at = clock(w.at + offset());
     let name = a.weather_city().map_or("", |p| &p.name);
@@ -167,9 +167,11 @@ fn change(ui: &mut Ui, foot: Rect, act: Act) {
     let w = (ui.g.width(&label, ui.plain(12.5)) + 24.0).max(92.0);
     ui.icon_text(rect(foot.right() - w, foot.y, w, 28.0), &label, act);
 }
-fn small(ui: &Ui, r: Rect, title: &str, icon: &str, temp: &str, rain: i64) {
+fn small(ui: &mut Ui, r: Rect, title: &str, (sky, day): (Sky, bool), temp: &str, rain: i64) {
     ui.text(title, rect(r.x, r.y, r.w, 17.0), ui.dim(12.0).center());
-    ui.glyph(icon, rect(r.x, r.y + 20.0, r.w, 28.0), 20.0, ui.th.fg);
+    marks::weather(ui.g, rect(r.cx() - 13.0, r.y + 21.0, 26.0, 26.0), sky, day, ui.th.light);
+    let tip = tr(sky.describe(day));
+    ui.tip(r, if rain >= 10 { f("{0}, kemungkinan hujan {1}", &[&tip, &format!("{rain}%")]) } else { tip }, false);
     ui.text(temp, rect(r.x, r.y + 52.0, r.w, 19.0), ui.strong(13.5).center());
     if rain >= 10 {
         ui.text(&format!("{rain}%"), rect(r.x, r.y + 71.0, r.w, 16.0), ui.dim(11.5).center());

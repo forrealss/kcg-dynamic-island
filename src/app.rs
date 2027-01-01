@@ -2317,6 +2317,7 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     clock::set_style(crate::settings::ClockStyle::Hours24);
     a.sample();
     let shot = |a: &mut App, name: &str| {
+        show_tab(a);
         a.step(f64::from(1u32 << 20));
         a.stats = sample_stats();
         for x in [&mut a.progress, &mut a.closed_h, &mut a.closed_w, &mut a.open_h, &mut a.fade, &mut a.slide, &mut a.glow] {
@@ -2602,6 +2603,12 @@ fn gaya(a: &mut App, to: &Path) {
     (a.set, a.look, a.hud, a.alert, a.glass) = (base, Look::Full, None, None, None);
 }
 
+/// Menggulir baris navigasinya sampai halaman yang dibuka terlihat, seperti saat ikonnya diklik.
+#[cfg(test)]
+fn show_tab(a: &mut App) {
+    let at = a.shown_pages().iter().position(|p| *p == a.page).unwrap_or(0) as f32;
+    a.scrolls.insert(ScrollId::Nav, (at * 34.0 - 240.0).max(0.0));
+}
 /// Rekaman singkat untuk README: notch dibuka, beberapa halaman dilewati, lalu ditutup lagi.
 #[cfg(test)]
 fn film(mut a: App, ffmpeg: &std::ffi::OsStr, to: &Path) {
@@ -2625,19 +2632,20 @@ fn film(mut a: App, ffmpeg: &std::ffi::OsStr, to: &Path) {
     }
     (a.was_open, a.fade, a.slide) = (false, Anim::still(1.0), Anim::still(0.0));
     let start = f64::from(1u32 << 21);
-    let pages = [(3.2, Page::Control), (5.0, Page::Music), (7.2, Page::Tasks), (8.8, Page::Prayer), (10.6, Page::Weather)];
+    let pages = [(3.0, Page::Today), (4.8, Page::Control), (6.4, Page::Music), (8.8, Page::Calendar), (10.8, Page::Prayer), (12.4, Page::Weather), (14.0, Page::System)];
     let (mut next, surface) = (0, Surface::new(w, h).unwrap());
-    for i in 0..(14.0 * FPS) as i32 {
+    for i in 0..(17.0 * FPS) as i32 {
         let t = i as f64 / FPS;
         let now = start + t * 1000.0;
         if let Some(track) = &mut a.track {
             (track.position, track.at) = (58_000 + (t * 1000.0) as i64, unix_ms());
         }
-        if (1.4..12.6).contains(&t) != a.ctl.pinned {
+        if (1.4..15.8).contains(&t) != a.ctl.pinned {
             a.ctl.toggle_pin();
         }
         if pages.get(next).is_some_and(|p| t >= p.0) {
             a.page = pages[next].1;
+            show_tab(&mut a);
             (a.fade, a.slide) = (Anim::from_to(now, 0.0, 1.0, 180.0), Anim::from_to(now, 28.0, 0.0, 240.0));
             next += 1;
         }

@@ -1,9 +1,9 @@
 # HanzDeck versi Rust
 
-Notch kecil di tengah atas layar **Windows 10/11**: jam, baterai, dan lagu yang sedang diputar, yang terbuka menjadi panel saat ditunjuk. Ini penulisan ulang [HanzDeck](https://github.com/hanzhighmekaniq/Lekuk) (C# + WPF) dengan Rust supaya jauh lebih ringan: satu berkas `.exe` sekitar 1 MB, dengan RAM sekitar 31–48 MB (54 MB selama jendela Pengaturan terbuka).
+Notch di tengah atas layar **Windows 10/11** yang terbuka menjadi panel saat ditunjuk, ditambah Dock, bar atas, Menu Mulai, widget, dan perkakas lain. Ini penulisan ulang [HanzDeck](https://github.com/hanzhighmekaniq/Lekuk) (C# + WPF) dengan Rust supaya jauh lebih ringan: satu berkas `.exe` 4,5 MB, dengan RAM sekitar 37 MB saat hanya notch yang tampil, dan sekitar 80 MB dengan Dock, bar atas, dan Stage Manager menyala.
 
 <p align="center">
-  <img src="docs/gambar/demo.gif" width="720" alt="Notch tertutup menampilkan jam, lirik, dan baterai, lalu terbuka dan berpindah ke Beranda, Pusat Kontrol, Musik, Tugas, Salat, dan Cuaca">
+  <img src="docs/gambar/demo.gif" width="720" alt="Notch tertutup menampilkan jam, lirik, dan baterai, lalu terbuka dan berpindah ke Beranda, Hari ini, Pusat Kontrol, Musik, Kalender, Salat, Cuaca, dan Sistem">
 </p>
 
 > Branch `hanzdeck-rust` berisi HanzDeck versi Rust. Kode versi C# ada di branch [`master`](../../tree/master).
@@ -32,48 +32,52 @@ Kalau file `.exe`-nya dipindah, matikan lalu nyalakan lagi **Mulai saat masuk Wi
 
 ## Isinya
 
-**Notch tertutup.** Dua sisinya bisa diisi jam, tanggal, baterai, CPU, RAM, atau jumlah tugas. Tengahnya menampilkan lirik atau judul lagu, timer, dan waktu salat yang sudah dekat.
+**Notch tertutup.** Kedua sisi dan tengahnya bisa diisi jam, tanggal, baterai, CPU, RAM, suhu, GPU, air minum, atau jumlah tugas. Di tengah juga tampil lirik atau judul lagu, timer, dan waktu salat yang sudah dekat.
 
 <p align="center"><img src="docs/gambar/notch.png" width="640" alt="Notch tertutup dengan jam, sampul lagu, baris lirik, dan persen baterai"></p>
 
+### Halaman
+
 | | |
 |---|---|
-| **Beranda**<br><img src="docs/gambar/beranda.png" alt="Beranda: jam besar, tanggal, lagu yang diputar, dan ringkasan hari ini"> | **Pusat Kontrol**<br><img src="docs/gambar/pusat-kontrol.png" alt="Pusat Kontrol: Wi-Fi, Bluetooth, mode gelap, senyap, kecerahan, volume, dan menu daya"> |
-| **Musik** dengan lirik dari [LRCLIB](https://lrclib.net)<br><img src="docs/gambar/musik.png" alt="Halaman Musik: sampul, lirik yang mengikuti lagu, tombol putar, dan posisi lagu"> | **Waktu**: timer, Pomodoro, stopwatch<br><img src="docs/gambar/waktu.png" alt="Pomodoro dengan satu kotak untuk tiap menit"> |
-| **Tugas** dari kalimat biasa, misalnya `rapat besok jam 10` atau `buang sampah setiap senin`<br><img src="docs/gambar/tugas.png" alt="Daftar tugas yang dikelompokkan menurut harinya"> | **Catatan**<br><img src="docs/gambar/catatan.png" alt="Daftar catatan di kiri dan isinya di kanan"> |
-| **Salat** dengan jadwal metode Kemenag dan pengingat<br><img src="docs/gambar/salat.png" alt="Jadwal salat hari ini dengan lintasan matahari"> | **Cuaca** dari [Open-Meteo](https://open-meteo.com)<br><img src="docs/gambar/cuaca.png" alt="Cuaca sekarang, per jam, dan tujuh hari"> |
-| **Sistem**<br><img src="docs/gambar/sistem.png" alt="Beban CPU, RAM, dan baterai"> | **Gaya kaca** dengan jadwal salat bergaya cincin<br><img src="docs/gambar/kaca.png" alt="Notch dengan latar kaca buram dan hitung mundur salat dalam cincin"> |
+| **Beranda**<br><img src="docs/gambar/beranda.png" alt="Beranda: jam besar, tanggal, dan lagu yang diputar"> | **Hari ini**: acara, tugas, notifikasi, dan dua widget pilihan<br><img src="docs/gambar/hari-ini.png" alt="Hari ini: cuaca, jadwal salat, acara pekan ini, dan notifikasi terbaru"> |
+| **Pusat Kontrol**, dengan daftar Wi-Fi, Bluetooth, suara, dan proyeksi<br><img src="docs/gambar/pusat-kontrol.png" alt="Pusat Kontrol: Wi-Fi, Bluetooth, mode gelap, kecerahan, volume, dan lainnya"> | **Cari** aplikasi, berkas, hitungan, kurs mata uang, dan setelan<br><img src="docs/gambar/cari.png" alt="Hasil pencarian aplikasi, halaman, berkas, dan web"> |
+| **Musik** dengan lirik yang menyala mengikuti lagu, dari [LRCLIB](https://lrclib.net)<br><img src="docs/gambar/musik.png" alt="Halaman Musik: sampul, lirik karaoke, tombol putar, dan posisi lagu"> | **Waktu**: timer, Pomodoro, stopwatch<br><img src="docs/gambar/waktu.png" alt="Pomodoro dengan kotak-kotak yang terisi tiap menit"> |
+| **Tugas** dari kalimat biasa, misalnya `rapat besok jam 10`<br><img src="docs/gambar/tugas.png" alt="Daftar tugas yang dikelompokkan menurut harinya"> | **Catatan**, yang bisa ditempel di desktop<br><img src="docs/gambar/catatan.png" alt="Daftar catatan di kiri dan isinya di kanan"> |
+| **Kalender** dengan hari libur, langganan, dan impor `.ics`<br><img src="docs/gambar/kalender.png" alt="Kalender sebulan dengan acara hari yang dipilih"> | **Rak**: berkas sementara dan riwayat yang disalin<br><img src="docs/gambar/rak.png" alt="Teks dan gambar yang pernah disalin, serta berkas di rak"> |
+| **Tanya AI** dan **Terjemahan**, dengan kunci API-mu sendiri<br><img src="docs/gambar/tanya-ai.png" alt="Jawaban AI dengan potongan kode dan daftar"> | **Salat** dengan jadwal metode Kemenag dan pengingat<br><img src="docs/gambar/salat.png" alt="Jadwal salat hari ini dengan lintasan matahari"> |
+| **Cuaca** dari [Open-Meteo](https://open-meteo.com)<br><img src="docs/gambar/cuaca.png" alt="Cuaca sekarang, per jam, dan sepekan"> | **Air minum**<br><img src="docs/gambar/air-minum.png" alt="Target minum harian dan grafik sepekan"> |
+| **Pengingat** berulang dari kalimat biasa<br><img src="docs/gambar/pengingat.png" alt="Daftar pengingat berulang"> | **Keuangan**, dengan ekspor CSV<br><img src="docs/gambar/keuangan.png" alt="Pemasukan dan pengeluaran bulan ini"> |
+| **Sistem**: beban, suhu, GPU, dan kipas<br><img src="docs/gambar/sistem.png" alt="Beban dan suhu CPU, GPU, RAM, serta baterai"> | **Gaya kaca** dengan jadwal salat bergaya cincin<br><img src="docs/gambar/kaca.png" alt="Notch dengan latar kaca buram dan hitung mundur salat"> |
+
+Ada juga **Notifikasi** Windows, **Ngoding** (status Claude Code, termasuk saat ia menunggu izin), **Prompter** naskah berjalan, dan **Kamera warna** yang menyebut nama warna di depan kamera.
+
+### Di desktop
+
+Semuanya mati sampai dinyalakan di Pengaturan.
+
+| | |
+|---|---|
+| **Dock** seperti macOS: pembesaran, grup, pratinjau jendela, dan paket ikon<br><img src="docs/gambar/dock.png" alt="Dock dengan ikon aplikasi, folder, dan deretan status"> | **Widget**: 17 jenis dalam beberapa ukuran dan warna<br><img src="docs/gambar/widget.png" alt="Widget catatan, tugas, tanggal, jam, dan musik"> |
+| **Menu Mulai**, klasik atau selayar penuh<br><img src="docs/gambar/menu-mulai.png" alt="Menu Mulai dengan aplikasi yang disematkan dan semua aplikasi"> | **Stage Manager**: jendela lain berjajar di tepi layar<br><img src="docs/gambar/stage-manager.png" width="220" alt="Pratinjau jendela yang berjajar di tepi kiri layar"> |
+| **Wallpaper** gradasi, abstrak, foto, atau pola; yang asli selalu bisa dipulihkan<br><img src="docs/gambar/wallpaper.png" alt="Pembuat wallpaper dengan pratinjau dan pilihan palet"> | **Layar siaga** saat laptop didiamkan<br><img src="docs/gambar/layar-siaga.png" alt="Jam besar, cuaca, dan jadwal salat di layar hitam"> |
+| **Lirik melayang**, juga sepenuh layar<br><img src="docs/gambar/lirik.png" alt="Lirik melayang dengan latar warna lagu"> | **Bar atas** dengan nama dan menu aplikasi, ikon sistem, serta jam |
+
+Lainnya: tangkapan layar (daerah, layar penuh, atau menyalin teksnya), pratinjau berkas dengan tombol spasi, indikator volume dan kecerahan, serta pintasan keyboard yang bisa direkam ulang.
 
 ### Pengaturan
 
-Susunan, nama, dan perilakunya mengikuti HanzDeck versi C#: tema dan warna, gaya klasik, melayang, atau kaca buram, isi tiap sisi notch, mata yang berkedip, urutan halaman dan modul Pusat Kontrol, indikator, peringatan, Pomodoro, sembilan metode jadwal salat, jadwal ibadah kustom, dan lainnya. Ada pencarian, susunan siap pakai, ekspor dan impor, serta tombol urungkan. Berkas setelannya memakai format yang sama dengan versi C#.
+Susunan, nama, dan perilakunya mengikuti HanzDeck versi C#. Tampilannya tersedia dalam bahasa Indonesia, Inggris, Melayu, Rusia, dan Spanyol, mengikuti bahasa Windows atau dipilih sendiri.
 
 <p align="center"><img src="docs/gambar/pengaturan.png" width="720" alt="Jendela Pengaturan, bagian Tampilan, dengan pratinjau notch"></p>
 
-Semua gambar memakai data contoh.
+Semua gambar memakai data dan ikon contoh.
 
-### Halaman lain
+### Yang belum sama dengan versi C#
 
-| Halaman | Isinya |
-|---|---|
-| **Hari ini** | acara dan tugas hari ini, notifikasi terbaru, dan dua widget pilihan |
-| **Cari** | aplikasi, berkas, hitungan, kurs mata uang, dan setelan dari satu kolom |
-| **Rak** | berkas yang ditaruh sementara, serta riwayat teks dan gambar yang disalin |
-| **Notifikasi** | notifikasi Windows dan peringatan HanzDeck hari ini |
-| **Kalender** | tampilan bulan dan pekan, hari libur, serta langganan dan impor `.ics` |
-| **Pengingat** | pengingat berulang dari kalimat biasa, dengan gambar dan tombol tunda |
-| **Air minum** | target harian, grafik sepekan, dan pengingat minum |
-| **Keuangan** | catatan pemasukan dan pengeluaran per bulan, dengan ekspor CSV |
-| **Tanya AI** dan **Terjemahan** | memakai kunci API milikmu sendiri |
-| **Ngoding** | status Claude Code, termasuk saat ia menunggu izin |
-| **Prompter** | naskah berjalan di dekat kamera |
-| **Kamera warna** | nama warna yang sedang disorot kamera |
-
-Ada juga tangkapan layar (daerah, layar penuh, atau menyalin teksnya) dan pratinjau berkas dengan tombol spasi.
-
-### Yang belum ada
-
-Dibanding HanzDeck 1.6.0, versi ini belum punya Dock, bar atas, Menu Mulai, Stage Manager, widget, wallpaper, layar siaga, lirik melayang, pintasan keyboard, cadangan data, bahasa selain Indonesia, dan pembaruan otomatis. Setelan untuk fitur itu belum ditampilkan di Pengaturan.
+- Cadangan data, pembaruan otomatis, layar perkenalan, dan tur belum ada.
+- Nama tombol belum dikabarkan ke pembaca layar.
+- Kunci API, kalender langganan, dan sambungan Claude Code dari versi C# perlu dimasukkan lagi, karena kedua versi menyimpan datanya terpisah.
 
 ## Data dan privasi
 
@@ -105,6 +109,7 @@ Hasilnya `target\release\hanzdeck.exe`.
 | `src/app.rs` | keadaan aplikasi, lingkaran utama, penggambaran notch, perintah |
 | `src/pages/` | tampilan tiap halaman |
 | `src/options/` | jendela Pengaturan |
+| `src/parts/` | fitur yang berdiri sendiri: halaman tambahan, Dock, bar, Menu Mulai, widget, lirik, dan lainnya |
 | `src/core/` | logika tanpa tampilan: salat, cuaca, lirik, tugas, timer, catatan |
 | `src/win/` | hubungan ke Windows: jendela, suara, kecerahan, musik, jaringan, tray |
 | `src/gfx.rs`, `src/ui.rs` | Direct2D dan blok bangun tampilan |
