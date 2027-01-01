@@ -1,0 +1,220 @@
+//! Ikon di dekat jam, mulai bersama Windows, papan klip, dan perintah daya.
+use super::window::WM_TRAY;
+use windows::{
+    Win32::{
+        Foundation::*,
+        Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT},
+        System::{
+            DataExchange::*,
+            LibraryLoader::GetModuleHandleW,
+            Memory::*,
+            Ole::CF_UNICODETEXT,
+            Power::SetSuspendState,
+            Registry::*,
+            Shutdown::{EWX_LOGOFF, ExitWindowsEx, LockWorkStation, SHTDN_REASON_FLAG_PLANNED},
+        },
+        UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
+    },
+    core::*,
+};
+
+const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
+const PERSONAL: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+const NAME: PCWSTR = w!("HanzDeck Rust");
+
+pub struct Tray(NOTIFYICONDATAW);
+
+#[derive(PartialEq, Clone, Copy, Debug)]
+pub enum Choice {
+    Open,
+    Settings,
+    Startup,
+    Exit,
+}
+
+impl Tray {
+    pub fn new(hwnd: HWND) -> Tray {
+        let mut d = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP, uCallbackMessage: WM_TRAY, ..Default::default() };
+        for (to, from) in d.szTip.iter_mut().zip("HanzDeck".encode_utf16()) {
+            *to = from;
+        }
+        unsafe {
+            let side = GetSystemMetrics(SM_CXSMICON);
+            if let Ok(m) = GetModuleHandleW(None)
+                && let Ok(icon) = LoadImageW(Some(m.into()), PCWSTR(1 as _), IMAGE_ICON, side, side, LR_DEFAULTCOLOR)
+            {
+                d.hIcon = HICON(icon.0);
+            }
+            let _ = Shell_NotifyIconW(NIM_ADD, &d);
+        }
+        Tray(d)
+    }
+
+    /// Ikonnya dipasang lagi setelah Explorer dimulai ulang.
+    pub fn again(&self) {
+        let _ = unsafe { Shell_NotifyIconW(NIM_ADD, &self.0) };
+    }
+
+    pub fn menu(&self) -> Option<Choice> {
+        let items = [(Choice::Open, w!("Buka HanzDeck")), (Choice::Settings, w!("Pengaturan")), (Choice::Startup, w!("Mulai bersama Windows")), (Choice::Exit, w!("Keluar"))];
+        unsafe {
+            let menu = CreatePopupMenu().ok()?;
+            for (i, (choice, label)) in items.iter().enumerate() {
+                let tick = if *choice == Choice::Startup && starts() { MF_CHECKED } else { MF_STRING };
+                let _ = AppendMenuW(menu, tick, i + 1, *label);
+            }
+            let mut p = POINT::default();
+            let _ = GetCursorPos(&mut p);
+            // Tanpa ini menunya tidak menutup saat pengguna mengeklik tempat lain.
+            let _ = SetForegroundWindow(self.0.hWnd);
+            let picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, None, self.0.hWnd, None).0;
+            let _ = DestroyMenu(menu);
+            (picked > 0).then(|| items[picked as usize - 1].0)
+        }
+    }
+}
+
+impl Drop for Tray {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = Shell_NotifyIconW(NIM_DELETE, &self.0);
+            let _ = DestroyIcon(self.0.hIcon);
+        }
+    }
+}
+
+fn command() -> HSTRING {
+    HSTRING::from(format!("\"{}\"", std::env::current_exe().unwrap_or_default().display()))
+}
+/// Perintah yang sekarang terdaftar untuk dijalankan saat masuk Windows.
+fn entry() -> Option<String> {
+    let (mut text, mut size) = ([0u16; 1024], 2048);
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, NAME, RRF_RT_REG_SZ, None, Some(text.as_mut_ptr().cast()), Some(&mut size)) };
+    r.is_ok().then(|| String::from_utf16_lossy(&text[..(size as usize / 2).saturating_sub(1)]))
+}
+pub fn starts() -> bool {
+    entry().is_some_and(|e| e.eq_ignore_ascii_case(&command().to_string_lossy()))
+}
+pub fn set_starts(on: bool) {
+    unsafe {
+        if on {
+            let wide: Vec<u16> = command().iter().copied().chain([0]).collect();
+            let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN, NAME, REG_SZ.0, Some(wide.as_ptr().cast()), wide.len() as u32 * 2);
+        } else {
+            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, NAME);
+        }
+    }
+}
+
+/// Tema terang untuk aplikasi di Pengaturan Windows.
+pub fn light() -> bool {
+    let (mut v, mut size) = (0u32, 4);
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, PERSONAL, w!("AppsUseLightTheme"), RRF_RT_REG_DWORD, None, Some((&raw mut v).cast()), Some(&mut size)) };
+    r.is_ok() && v != 0
+}
+pub fn set_light(on: bool) {
+    unsafe {
+        let v = u32::from(on);
+        for name in [w!("AppsUseLightTheme"), w!("SystemUsesLightTheme")] {
+            let _ = RegSetKeyValueW(HKEY_CURRENT_USER, PERSONAL, name, REG_DWORD.0, Some((&raw const v).cast()), 4);
+        }
+        let _ = SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("ImmersiveColorSet").0 as isize));
+    }
+}
+
+pub fn open(target: &str) {
+    unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(target), None, None, SW_SHOWNORMAL) };
+}
+fn run(program: PCWSTR, args: PCWSTR) {
+    unsafe { ShellExecuteW(None, w!("open"), program, args, None, SW_HIDE) };
+}
+pub fn lock() {
+    let _ = unsafe { LockWorkStation() };
+}
+pub fn sleep() {
+    // Panggilannya baru kembali setelah komputernya bangun.
+    std::thread::spawn(|| unsafe {
+        let _ = SetSuspendState(0, 0, 0);
+    });
+}
+pub fn sign_out() {
+    let _ = unsafe { ExitWindowsEx(EWX_LOGOFF, SHTDN_REASON_FLAG_PLANNED) };
+}
+pub fn restart() {
+    run(w!("shutdown.exe"), w!("/r /t 0"));
+}
+pub fn shut_down() {
+    run(w!("shutdown.exe"), w!("/s /t 0"));
+}
+
+/// Menekan Windows + satu tombol, misalnya K untuk Cast.
+pub fn win_key(key: u16) {
+    let press = |k: u16, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(k), dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } },
+    };
+    let win = VK_LWIN.0;
+    unsafe { SendInput(&[press(win, false), press(key, false), press(key, true), press(win, true)], size_of::<INPUT>() as i32) };
+}
+
+pub fn ding() {
+    let _ = unsafe { PlaySoundW(w!("SystemNotification"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT) };
+}
+
+pub fn copy(hwnd: HWND, text: &str) {
+    let wide: Vec<u16> = text.replace('\n', "\r\n").encode_utf16().chain([0]).collect();
+    unsafe {
+        if OpenClipboard(Some(hwnd)).is_err() {
+            return;
+        }
+        let _ = EmptyClipboard();
+        if let Ok(memory) = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2) {
+            let to = GlobalLock(memory) as *mut u16;
+            if !to.is_null() {
+                to.copy_from_nonoverlapping(wide.as_ptr(), wide.len());
+                let _ = GlobalUnlock(memory);
+                // Setelah berhasil, memorinya milik Windows.
+                if SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(memory.0))).is_err() {
+                    let _ = GlobalFree(Some(memory));
+                }
+            }
+        }
+        let _ = CloseClipboard();
+    }
+}
+pub fn paste(hwnd: HWND) -> String {
+    unsafe {
+        if OpenClipboard(Some(hwnd)).is_err() {
+            return String::new();
+        }
+        let mut text = String::new();
+        if let Ok(h) = GetClipboardData(CF_UNICODETEXT.0 as u32) {
+            let memory = HGLOBAL(h.0);
+            let from = GlobalLock(memory) as *const u16;
+            if !from.is_null() {
+                let all = std::slice::from_raw_parts(from, GlobalSize(memory) / 2);
+                text = String::from_utf16_lossy(all.split(|c| *c == 0).next().unwrap_or_default()).replace("\r\n", "\n");
+                let _ = GlobalUnlock(memory);
+            }
+        }
+        let _ = CloseClipboard();
+        text
+    }
+}
+
+#[cfg(test)]
+mod laptop {
+    use super::*;
+
+    #[test]
+    #[ignore = "menulis ke registri sebentar"]
+    fn mulai_bersama_windows() {
+        if entry().is_some() {
+            return; // sudah dipakai pengguna; jangan disentuh
+        }
+        set_starts(true);
+        let on = starts();
+        set_starts(false);
+        assert!(on && entry().is_none());
+    }
+}

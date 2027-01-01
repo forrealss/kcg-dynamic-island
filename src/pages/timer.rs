@@ -1,0 +1,121 @@
+use crate::{
+    Act, Clockwork,
+    app::App,
+    clock::{hm, offset, unix_ms},
+    core::timers::{Phase, ROUND, countdown, precise},
+    geom::{Rect, rect},
+    gfx::Txt,
+    theme::{BLUE, Color},
+    ui::Ui,
+};
+
+const PRESETS: [i64; 8] = [1, 3, 5, 10, 15, 25, 45, 60];
+
+pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
+    let (now, t, kind) = (unix_ms(), &a.timers, a.kind);
+    let mut r = rect(r.x + 24.0, r.y + 8.0, r.w - 48.0, r.h - 24.0);
+    let tabs = r.cut_top(30.0);
+    let mut x = tabs.x;
+    for (k, name) in [(Clockwork::Timer, "Timer"), (Clockwork::Pomodoro, "Pomodoro"), (Clockwork::Stopwatch, "Stopwatch")] {
+        x = ui.chip(x, tabs.y, name, k == kind, Act::Kind(k), true);
+    }
+    let foot = r.cut_bottom(30.0);
+    let until = |ends: i64| hm(ends / 1000 + offset());
+
+    let (running, active) = match kind {
+        Clockwork::Timer => (t.timer.running(), t.timer.active()),
+        Clockwork::Pomodoro => (t.pomodoro.clock.running(), t.pomodoro.clock.active() || t.pomodoro.done > 0),
+        Clockwork::Stopwatch => (t.stopwatch.running(), t.stopwatch.active()),
+    };
+    let mut body = rect(r.x + 12.0, r.y, r.w - 18.0, r.h);
+    let run = body.cut_right(96.0).center(92.0, 32.0);
+    ui.primary_button(run, if running { "Jeda" } else if active { "Lanjutkan" } else { "Mulai" }, Act::Run);
+    let mut key = |ui: &mut Ui, icon, act, on| {
+        let b = body.cut_right(36.0).center(34.0, 30.0);
+        ui.icon_button(b, icon, 15.0, ui.th.fg, act, on);
+    };
+    key(ui, "\u{E777}", Act::Reset, active);
+    match kind {
+        Clockwork::Timer => {
+            key(ui, "\u{E710}", Act::AddMinutes(1), true);
+            key(ui, "\u{E738}", Act::AddMinutes(-1), true);
+        }
+        Clockwork::Pomodoro => key(ui, "\u{E893}", Act::Extra, true),
+        Clockwork::Stopwatch => key(ui, "\u{E7C1}", Act::Extra, running),
+    }
+
+    let big = |ui: &Ui, text: &str, caption: &str, body: Rect| {
+        ui.text(text, rect(body.x, body.cy() - 44.0, body.w, 62.0), Txt { weight: 600, ..ui.plain(58.0) });
+        ui.text(caption, rect(body.x + 2.0, body.cy() + 21.0, body.w, 18.0), ui.dim(13.0));
+    };
+    match kind {
+        Clockwork::Timer => {
+            let caption = match t.timer.ends {
+                Some(e) => format!("Selesai pukul {}", until(e)),
+                None if t.timer.active() => "Dijeda".into(),
+                None => "Pilih durasi, lalu mulai".into(),
+            };
+            big(ui, &countdown(t.timer.remaining(now)), &caption, body);
+            let mut x = foot.x + 4.0;
+            for m in PRESETS {
+                x = ui.chip(x, foot.y, &if m == 60 { "1 jam".into() } else { format!("{m} mnt") }, t.timer.length == m * 60_000, Act::Preset(m), !t.timer.active());
+            }
+        }
+        Clockwork::Pomodoro => {
+            let p = &t.pomodoro;
+            let left = p.clock.remaining(now);
+            let c = if p.phase == Phase::Focus { ui.th.accent } else { BLUE };
+            let gone = if p.clock.active() { 1.0 - left as f32 / p.clock.length as f32 } else { 0.0 };
+            blocks(ui, rect(body.x, body.cy() - 52.0, 104.0, 104.0), gone, (p.clock.length / 60_000) as usize, c);
+            body.cut_left(126.0);
+            ui.text(&countdown(left), rect(body.x, body.cy() - 50.0, body.w, 52.0), Txt { weight: 600, ..ui.plain(46.0) });
+            ui.text(p.phase.name(), rect(body.x + 2.0, body.cy() + 3.0, body.w, 23.0), ui.strong(17.0));
+            let caption = match p.clock.ends {
+                Some(e) => format!("Sampai pukul {}", until(e)),
+                None if p.clock.active() => "Dijeda".into(),
+                None => "Siap dimulai".into(),
+            };
+            ui.text(&caption, rect(body.x + 2.0, body.cy() + 28.0, body.w, 18.0), ui.dim(13.0));
+            let done = p.done_shown();
+            for i in 0..ROUND {
+                ui.g.fill(rect(foot.x + 12.0 + i as f32 * 40.0, foot.cy() - 3.0, 34.0, 6.0), 3.0, if i < done { ui.th.accent } else { ui.th.track });
+            }
+            ui.text(&format!("{done} dari {ROUND} sesi fokus"), rect(foot.x + 12.0 + ROUND as f32 * 40.0 + 6.0, foot.y, 200.0, foot.h), ui.dim(13.0));
+        }
+        Clockwork::Stopwatch => {
+            let (s, n) = (&t.stopwatch, t.stopwatch.laps.len());
+            let caption = if n > 0 { format!("{n} putaran") } else if s.active() && !running { "Dijeda".into() } else { String::new() };
+            big(ui, &precise(s.elapsed(now)), &caption, body);
+            let mut x = foot.x + 12.0;
+            for i in (0..n).rev().take(4) {
+                let text = format!("{}.  {}", i + 1, precise(s.laps[i] - if i > 0 { s.laps[i - 1] } else { 0 }));
+                let w = ui.g.width(&text, ui.dim(13.0));
+                ui.text(&text, rect(x, foot.y, w + 2.0, foot.h), ui.dim(13.0));
+                x += w + 20.0;
+            }
+        }
+    }
+}
+
+/// Satu kotak kecil untuk tiap menit, terisi satu per satu dari bawah.
+fn blocks(ui: &Ui, r: Rect, done: f32, minutes: usize, c: Color) {
+    let mut count = minutes.max(1);
+    while count > 64 {
+        count = count.div_ceil(2);
+    }
+    let columns = (count as f32).sqrt().ceil();
+    let gap = (r.w / columns * 0.2).max(2.0);
+    let size = (r.w - gap * (columns - 1.0)) / columns;
+    let rows = (count as f32 / columns).ceil();
+    let top = r.cy() - (rows * (size + gap) - gap) / 2.0;
+    for i in 0..count {
+        let b = rect(r.x + (i % columns as usize) as f32 * (size + gap), top + (i / columns as usize) as f32 * (size + gap), size, size);
+        ui.g.fill(b, size * 0.24, ui.th.track);
+        let filled = (done * count as f32 - i as f32).clamp(0.0, 1.0);
+        if filled > 0.0 {
+            ui.g.clip(rect(b.x, b.bottom() - size * filled, size, size * filled));
+            ui.g.fill(b, size * 0.24, c);
+            ui.g.unclip();
+        }
+    }
+}

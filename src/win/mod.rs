@@ -1,0 +1,66 @@
+//! Hubungan ke Windows.
+pub mod audio;
+pub mod brightness;
+pub mod http;
+pub mod media;
+pub mod radio;
+pub mod shell;
+pub mod system;
+pub mod window;
+
+/// Mengubah volume dan kecerahan laptop ini sekejap, lalu mengembalikannya: `cargo test laptop -- --ignored`.
+#[cfg(test)]
+mod laptop {
+    use super::*;
+    use crate::news::{Link, News};
+    use std::{sync::mpsc::channel, thread::sleep, time::Duration};
+    use windows::Win32::Foundation::HWND;
+
+    const WAIT: Duration = Duration::from_secs(4);
+
+    #[test]
+    #[ignore = "mengubah volume sebentar"]
+    fn volume() {
+        let (to, from) = channel();
+        let ask = audio::start(Link::new(to, HWND::default()));
+        let next = || match from.recv_timeout(WAIT) {
+            Ok(News::Volume { level: Some(v), muted, by_user }) => (v, muted, by_user),
+            _ => panic!("tidak ada kabar volume"),
+        };
+        let (before, muted, _) = next();
+        let wanted = if before > 0.5 { before - 0.02 } else { before + 0.02 };
+        ask.send(audio::Ask::Level(wanted)).unwrap();
+        let (now, _, by_user) = next();
+        ask.send(audio::Ask::Level(before)).unwrap();
+        let (after, ..) = next();
+        ask.send(audio::Ask::Mute(!muted)).unwrap();
+        let toggled = next().1;
+        ask.send(audio::Ask::Mute(muted)).unwrap();
+        let back = next().1;
+        assert!((now - wanted).abs() < 0.006 && by_user, "{before} -> {now}");
+        assert!((after - before).abs() < 0.006, "{before} -> {after}");
+        assert_eq!((toggled, back), (!muted, muted));
+    }
+
+    #[test]
+    #[ignore = "mengubah kecerahan sebentar"]
+    fn kecerahan() {
+        let (to, from) = channel();
+        let ask = brightness::start(Link::new(to, HWND::default()));
+        let next = || match from.recv_timeout(WAIT) {
+            Ok(News::Brightness(Some(b))) => b,
+            _ => panic!("kecerahan tidak terbaca"),
+        };
+        let before = next();
+        let wanted = if before > 50 { before - 4 } else { before + 4 };
+        ask.send(Some(wanted)).unwrap();
+        sleep(Duration::from_millis(700));
+        ask.send(None).unwrap();
+        let now = next();
+        ask.send(Some(before)).unwrap();
+        sleep(Duration::from_millis(700));
+        ask.send(None).unwrap();
+        let after = next();
+        assert!(now.abs_diff(wanted) <= 2 && after.abs_diff(before) <= 2, "{before} -> {now} -> {after}");
+    }
+}
