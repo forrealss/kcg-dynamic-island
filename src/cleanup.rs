@@ -160,7 +160,7 @@ mod tests {
     fn proses_dari_berkas_yang_sama_ketahuan() {
         let mut copy = std::process::Command::new(std::env::current_exe().unwrap()).args(["--list"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
         // Salinannya tertahan selama keluarannya belum dibaca.
-        assert!(others() > 0);
+        assert!((0..250).any(|_| others() > 0 || { std::thread::sleep(std::time::Duration::from_millis(20)); false }));
         drop(copy.stdout.take());
         let _ = copy.wait();
     }

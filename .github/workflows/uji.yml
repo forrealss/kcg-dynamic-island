@@ -18,13 +18,17 @@ jobs:
           persist-credentials: false
       - name: Pasang Rust
         run: rustup toolchain install
-      # Yang gagal juga ditulis sebagai anotasi, jadi sebabnya terbaca tanpa membuka log lengkapnya.
+      # Bila gagal, tiap tes diulang di prosesnya sendiri, lalu hasilnya ditulis sebagai anotasi: sebabnya terbaca tanpa membuka
+      # log lengkapnya, juga bila satu tes menghentikan seluruh programnya.
       - name: Tes
         shell: bash
         run: |
-          set -o pipefail
-          cargo test --locked --no-fail-fast 2>&1 | tee hasil.txt && exit 0
-          text=$(grep -E -A6 'panicked at|^error(\[|:)|FAILED$|STATUS_|^test result' hasil.txt | head -c 30000 || true)
+          cargo test --locked 2>&1 | tee hasil.txt && exit 0
+          exe=$(sed -n 's/.*Running unittests .*(\(.*\.exe\)).*/\1/p' hasil.txt | tr '\\' /)
+          "$exe" --list | sed -n 's/: test$//p' | while read -r tes; do
+            timeout 60 "$exe" --exact "$tes" < /dev/null > satu.txt 2>&1 || { echo "== $tes: kode $?"; grep -A6 'panicked at' satu.txt || true; }
+          done > sendiri.txt || true
+          text=$(echo "BERSAMA-SAMA"; grep -E -A6 'panicked at|^error(\[|:)|FAILED$|STATUS_|^test result' hasil.txt | head -c 20000; echo; echo "SENDIRI-SENDIRI"; head -c 30000 sendiri.txt)
           text="${text//'%'/'%25'}"; text="${text//$'\r'/}"; text="${text//$'\n'/'%0A'}"
           echo "::error title=Tes yang gagal::$text"
           exit 1

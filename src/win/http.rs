@@ -226,6 +226,10 @@ pub mod fake {
                         break (String::new(), String::new());
                     }
                 };
+                // Ditutup lagi sebelum meminta apa pun.
+                if head.is_empty() {
+                    continue;
+                }
                 let n = notes.lock().map(|mut l| {
                     l.push((head.clone(), body));
                     l.len() - 1
@@ -294,17 +298,18 @@ mod tests {
 
     #[test]
     fn status_kepala_dan_batas_waktu() {
-        let (server, _) = fake::serve(|n, _, s| match n {
-            0 => fake::answer(s, 429, "Retry-After: 3\r\n", "sibuk"),
-            1 => {} // langsung putus
+        // Dijawab menurut alamatnya, bukan urutannya: sambungan yang gagal sebelum sampai tidak menggeser yang lain.
+        let (server, _) = fake::serve(|_, head, s| match head.split(' ').nth(1) {
+            Some("/sibuk") => fake::answer(s, 429, "Retry-After: 3\r\n", "sibuk"),
+            Some("/putus") => {}
             _ => sleep(Duration::from_secs(5)),
         });
-        let o = open(&server, "GET", "/", "", &[], 5, &Halt::default()).unwrap();
+        let o = open(&server, "GET", "/sibuk", "", &[], 5, &Halt::default()).unwrap();
         assert_eq!((o.status, o.header("retry-after").as_deref(), o.header("tidak-ada")), (429, Some("3"), None));
         assert_eq!(o.rest().unwrap(), b"sibuk");
-        let gone = open(&server, "POST", "/", "", b"x", 5, &Halt::default()).err().unwrap();
+        let gone = open(&server, "POST", "/putus", "", b"x", 5, &Halt::default()).err().unwrap();
         assert!(!timed_out(&gone), "{gone:?}");
-        let slow = open(&server, "GET", "/", "", &[], 1, &Halt::default()).err().unwrap();
+        let slow = open(&server, "GET", "/lambat", "", &[], 1, &Halt::default()).err().unwrap();
         assert!(timed_out(&slow), "{slow:?}");
     }
 }
