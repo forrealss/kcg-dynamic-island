@@ -4,7 +4,10 @@ use windows::{
     Win32::{
         Foundation::{HWND, RECT},
         Media::MediaFoundation::*,
-        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+        System::{
+            Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+            LibraryLoader::LoadLibraryW,
+        },
         UI::WindowsAndMessaging::*,
     },
     core::{BSTR, Interface, PCWSTR, Result, implement, w},
@@ -58,6 +61,8 @@ impl Film {
     /// Langsung diputar. `parent` jendela yang memuat gambarnya.
     pub fn open(path: &str, parent: Option<HWND>, link: Link, owner: &'static str, serial: u64) -> Result<Film> {
         unsafe {
+            // Tidak ada di Windows N tanpa Media Feature Pack.
+            LoadLibraryW(w!("mfplat.dll"))?;
             MFStartup(MF_VERSION, MFSTARTUP_LITE)?;
             let open = || -> Result<Film> {
                 // Jendela STATIC meneruskan klik ke induknya.
