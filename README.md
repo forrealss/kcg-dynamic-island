@@ -75,7 +75,7 @@ Semua gambar memakai data dan ikon contoh.
 
 ### Yang belum sama dengan versi C#
 
-- Cadangan data, pembaruan otomatis, layar perkenalan, dan tur belum ada.
+- Layar perkenalan dan tur belum ada.
 - Nama tombol belum dikabarkan ke pembaca layar.
 - Kunci API, kalender langganan, dan sambungan Claude Code dari versi C# perlu dimasukkan lagi, karena kedua versi menyimpan datanya terpisah.
 
@@ -84,6 +84,8 @@ Semua gambar memakai data dan ikon contoh.
 - Tugas, catatan, dan pengaturan disimpan di `%LOCALAPPDATA%\HanzDeck Rust`, terpisah dari versi C#. Folder lain bisa dipilih dengan `hanzdeck.exe --data <folder>`.
 - Jadwal salat dihitung di komputer, tanpa internet.
 - Kunci API dan alamat langganan kalender disimpan di Credential Manager Windows, tidak di berkas pengaturan.
+- Datanya dicadangkan sekali sehari ke satu berkas ZIP, dan 14 yang terakhir disimpan. Kunci API dan alamat langganan kalender tidak ikut. Memulihkan dan mengganti foldernya ada di **Pengaturan → Umum**.
+- Pembaruan hanya dipasang bila kamu menekan **Perbarui**, dan hanya bila sidik SHA-256 berkasnya sama dengan yang tercatat di GitHub.
 - Yang dikirim ke internet:
 
 | Fitur | Yang dikirim |
@@ -93,6 +95,7 @@ Semua gambar memakai data dan ikon contoh.
 | Konversi mata uang | permintaan kurs harian ke exchangerate-api.com; angkanya tidak ikut dikirim |
 | Kalender | permintaan ke alamat langganan yang kamu tambahkan, tiap 30 menit |
 | Tanya AI dan Terjemahan | pertanyaan atau teksnya, ke penyedia AI yang kamu pilih dengan kuncimu sendiri |
+| Pembaruan | permintaan daftar rilis ke GitHub sekali sehari, tanpa data kamu; bisa dimatikan |
 
 ## Membangun sendiri
 
