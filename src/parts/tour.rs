@@ -1,5 +1,5 @@
 //! Tur singkat: kartu petunjuk di bawah notch yang asli, satu per satu. Esc atau Lewati menutupnya kapan saja.
-use super::{Part, intro::Intro};
+use super::{Part, hotkeys, intro::Intro};
 use crate::{
     Act, Page, ScrollId,
     app::{App, Board, View},
@@ -196,8 +196,7 @@ fn spot(a: &App, ui: Option<&Ui>, at: Spot) -> Option<Rect> {
 
 /// Pintasan yang sedang dipakai untuk tindakan ini; kosong bila belum diatur atau dimatikan.
 fn keys(a: &App, action: HotkeyAction) -> String {
-    let found = a.set.hotkeys.iter().find(|k| k.action == action && k.enabled).map(|k| k.keys.clone()).unwrap_or_default();
-    found.split('+').map(|k| if k == "Space" { t("Spasi") } else { k.to_owned() }).collect::<Vec<_>>().join("+")
+    a.set.hotkeys.iter().find(|k| k.action == action && k.enabled).and_then(hotkeys::combo).map(|c| c.shown()).unwrap_or_default()
 }
 fn steps(a: &App) -> Vec<Step> {
     let step = |at: Spot, title: &str, text: String| Step { at, title: t(title), text };

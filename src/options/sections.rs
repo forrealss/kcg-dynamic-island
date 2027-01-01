@@ -217,8 +217,8 @@ fn general(r: &mut Rows, a: &App) {
     r.action("Simpan tata letak ini ke berkas", "Ekspor", Cmd::Export);
     r.action("Pakai tata letak dari berkas", "Impor", Cmd::Import);
     r.note("Berkasnya tidak memuat kalender, lokasi, catatan, API key, atau data pribadi lain.");
-    crate::parts::intro::rows(r);
     crate::parts::backup::rows(r, a);
+    crate::parts::intro::rows(r);
 }
 
 /// Folder pengguna, yang namanya tidak ikut tersimpan di berkas tata letak.

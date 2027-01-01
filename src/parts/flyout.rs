@@ -604,6 +604,11 @@ impl Flyouts {
         }
         self.tip_next = Some((text, near, now + wait));
     }
+    /// Keterangan yang sedang ditunggu tampil.
+    #[cfg(test)]
+    pub fn tip_waiting(&self) -> Option<&str> {
+        self.tip_next.as_ref().map(|t| t.0.as_str())
+    }
     /// Menghilangkan keterangan ini; None menghilangkan apa pun yang tampil.
     fn drop_tip(&mut self, text: Option<&str>) {
         let mine = |t: &str| text.is_none_or(|x| x == t);

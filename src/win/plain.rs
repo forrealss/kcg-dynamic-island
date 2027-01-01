@@ -1,6 +1,6 @@
 //! Jendela biasa dengan judul, tombol perkecil, dan tombol tutup; isinya digambar sendiri.
 //! Masukannya sampai ke fitur pemiliknya lewat `Part::layer`, sama seperti jendela `Layer`.
-use super::window::{Input, Pane, cursor, monitors, push};
+use super::window::{Input, Pane, cursor, keep_cursor, monitor_at, push};
 use crate::{geom::Rect, gfx::Surface, theme::Color};
 use windows::{
     Win32::{
@@ -32,8 +32,7 @@ impl Plain {
             let icon = LoadIconW(Some(instance), PCWSTR(1 as _)).unwrap_or_default();
             let class = WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(procedure), hInstance: instance, hCursor: LoadCursorW(None, IDC_ARROW)?, hIcon: icon, lpszClassName: name, ..Default::default() };
             RegisterClassExW(&class);
-            let (all, (x, y)) = (monitors(), cursor());
-            let work = all.iter().find(|m| x >= m.left && x < m.left + m.w && y >= m.top && y < m.top + m.h).or(all.first()).map_or((0, 0, 1920, 1080), |m| m.work);
+            let work = monitor_at(cursor()).work;
             let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), name, &HSTRING::from(title), STYLE, work.0, work.1, 100, 100, None, None, Some(instance), None)?;
             let plain = Plain { hwnd, surface: None };
             let k = plain.scale();
@@ -78,10 +77,6 @@ impl Plain {
     pub fn track(&self) {
         let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: self.hwnd, dwHoverTime: 0 };
         let _ = unsafe { TrackMouseEvent(&mut t) };
-    }
-    /// Kursornya berbentuk tangan, misalnya di atas ubin yang bisa dipilih.
-    pub fn hand(&self, on: bool) {
-        unsafe { SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, isize::from(on)) };
     }
     /// Bitmap seukuran isinya, dipakai ulang selama ukurannya tetap. Kembalikan lewat `present`.
     pub fn take(&mut self) -> Option<Surface> {
@@ -143,10 +138,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
             Pane::Paint
         }
         WM_ERASEBKGND => return LRESULT(1),
-        WM_SETCURSOR if l.0 as u32 & 0xFFFF == HTCLIENT && unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } == 1 => {
-            unsafe { SetCursor(LoadCursorW(None, IDC_HAND).ok()) };
-            return LRESULT(1);
-        }
+        WM_SETCURSOR if keep_cursor(hwnd, l) => return LRESULT(1),
         WM_CLOSE => Pane::Close,
         _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },
     };

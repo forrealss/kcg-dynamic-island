@@ -12,8 +12,9 @@ pub struct Launch {
     pub language: Option<String>,
 }
 
-/// Fitur yang hidup selama pengenalan pertama. Yang lain baru mulai sesudahnya, jadi pilihan di sana belum mengubah apa pun di layar.
-const AWAKE: [&str; 2] = ["perkenalan", "kota"];
+/// Fitur yang hidup selama pengenalan pertama: jendelanya, pemilih kota, dan petunjuk kecil di dekat mouse.
+/// Yang lain baru mulai sesudahnya, jadi pilihan di sana belum mengubah apa pun di layar.
+const AWAKE: [&str; 3] = ["perkenalan", "kota", "panel"];
 
 impl App {
     /// Pemasangan baru: bahasa dan tampilan dipilih dulu, baru notch-nya muncul.

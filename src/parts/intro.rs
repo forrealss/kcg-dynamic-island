@@ -18,7 +18,7 @@ use crate::{
     win::{
         plain::Plain,
         shell,
-        window::{Pane, held},
+        window::{Pane, Shape, cursor_over, held},
     },
 };
 use std::{any::Any, cell::RefCell};
@@ -42,8 +42,6 @@ const LINE: f32 = 46.0;
 const GREETINGS: [&str; 8] = ["Halo", "Hello", "Hola", "Olá", "Привет", "Merhaba", "Cześć", "مرحبًا"];
 const GREET: f64 = 2200.0;
 const WRITE: f64 = 900.0;
-/// Selama ini mouse harus diam sebelum nama warnanya muncul.
-const TIP: f64 = 400.0;
 const STEPS: [(&str, &str); 4] = [
     ("Selamat datang di HanzDeck", "Notch di tepi atas layar, berisi jam, musik, tugas, dan alat lain yang sering dipakai. Mulai dengan memilih bahasa."),
     ("Pilih titik awalnya", "Setiap susunan bisa diubah lagi kapan saja di Pengaturan."),
@@ -195,8 +193,6 @@ pub struct Intro {
     /// Pilihan yang disorot selama memakai keyboard, dan semua pilihan yang terakhir digambar.
     focus: Option<usize>,
     places: RefCell<Vec<(&'static str, i64)>>,
-    /// Nama warna yang sedang ditunjuk, dan sejak kapan.
-    tip: RefCell<Option<(String, f64)>>,
     glass: u64,
     stale: bool,
     /// Kapan gambarnya terakhir diperbarui, dan kapan terakhir digambar seluruhnya.
@@ -388,15 +384,6 @@ impl Intro {
             self.button(ui, &look, rect(b.x - GAP - w, y, w, 32.0), &back, ("kembali", 0), true, false);
         }
         self.button(ui, &look, b, &next, ("lanjut", 0), true, true);
-
-        let mut tip = self.tip.borrow_mut();
-        *tip = ui.tip.take().map(|(_, text, _)| {
-            let since = tip.as_ref().filter(|t| t.0 == text).map_or(now, |t| t.1);
-            (text, since)
-        });
-        if let (Some((text, _)), Some(m)) = (tip.as_ref().filter(|t| now - t.1 >= TIP), ui.mouse) {
-            pages::tip(ui, text, m, rect(0.0, 0.0, SIZE.0, SIZE.1));
-        }
     }
 
     fn act(what: &'static str, n: i64) -> Act {
@@ -643,7 +630,8 @@ impl Part for Intro {
                 if let Pane::Move(x, y) = pane {
                     // Ubin dan warna memakai kursor tangan, tombol tidak.
                     let over = self.board.act_at(view, x, y);
-                    window.hand(matches!(over, Some(Act::Part(NAME, what, _)) if !["kembali", "lanjut", "kota", "ai", "mulai"].contains(&what)));
+                    let hand = matches!(over, Some(Act::Part(NAME, what, _)) if !["kembali", "lanjut", "kota", "ai", "mulai"].contains(&what));
+                    cursor_over(window.hwnd, if hand { Shape::Hand } else { Shape::Arrow });
                 }
                 if free {
                     self.demo.ctl.clicked(now);
@@ -669,7 +657,6 @@ impl Part for Intro {
         if self.glass != a.glass_id() {
             (self.glass, self.stale) = (a.glass_id(), true);
         }
-        self.stale |= self.tip.borrow().as_ref().is_some_and(|t| now - t.1 >= TIP && self.whole - t.1 < TIP);
         if now - self.whole >= 1000.0 {
             // Jam dan statusnya berganti tiap detik.
             self.demo.refresh(a, now);
@@ -690,8 +677,7 @@ impl Part for Intro {
     fn wake(&self, _a: &App, now: f64) -> Option<f64> {
         self.window.as_ref().filter(|_| self.awake())?;
         let greet = (self.step == 0).then_some(self.greet);
-        let tip = self.tip.borrow().as_ref().map(|t| t.1 + TIP).filter(|t| *t > self.whole);
-        [Some(if self.stale { now } else { self.whole + 1000.0 }), greet, tip, self.demo.ctl.due()].into_iter().flatten().reduce(f64::min)
+        [Some(if self.stale { now } else { self.whole + 1000.0 }), greet, self.demo.ctl.due()].into_iter().flatten().reduce(f64::min)
     }
     fn settings_changed(&mut self, a: &mut App, _before: &Settings, now: f64) {
         if self.window.is_some() {
@@ -762,7 +748,7 @@ pub fn photos(a: &mut App, save: &dyn Fn(&Surface, &str)) {
 
 #[cfg(test)]
 mod tests {
-    use super::{super::{places::Places, trial}, *};
+    use super::{super::{flyout::Flyouts, places::Places, trial}, *};
     use crate::{Page, settings::{DockItem, DockKind}};
 
     fn open(a: &mut App, first: bool) {
@@ -898,7 +884,7 @@ mod tests {
     }
 
     #[test]
-    fn nama_warna_muncul_setelah_ditunjuk_sebentar() {
+    fn warna_yang_ditunjuk_disebut_namanya_dan_bisa_diklik() {
         trial("kenalan-warna", |a| {
             open(a, false);
             (0..2).for_each(|_| press(a, "lanjut", 0));
@@ -909,11 +895,8 @@ mod tests {
                 let (x, y) = (CHOICES.x + LABEL + 48.0 + 20.0, CHOICES.y + TILE + GAP + 20.0);
                 i.layer(a, id, Pane::Move((x * k) as i32, (y * k) as i32), 10.0);
                 i.step(a, 20.0);
-                assert_eq!(i.tip.borrow().as_ref().map(|t| t.0.clone()).as_deref(), Some("Biru"));
-                assert!(i.wake(a, 20.0).unwrap() <= 420.0);
-                let before = i.drawn;
-                i.step(a, 430.0);
-                assert!(i.drawn > before, "digambar lagi bersama namanya");
+                a.run_soon();
+                assert_eq!(a.part::<Flyouts>().unwrap().tip_waiting(), Some("Biru"));
                 i.layer(a, id, Pane::Down((x * k) as i32, (y * k) as i32), 500.0);
                 i.layer(a, id, Pane::Up((x * k) as i32, (y * k) as i32), 510.0);
             });
