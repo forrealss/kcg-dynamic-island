@@ -247,6 +247,11 @@ pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str), save: &dyn Fn(&crate::
     a.page = Page::Notifications;
     a.set.windows_notifications = true;
     shot(a, "notifikasi-menyala");
+    a.set.muted_apps = vec!["Permainan".into()];
+    if let Some(s) = crate::options::SECTIONS.iter().position(|s| s.title == "Notifikasi").and_then(|i| a.option_photo(i)) {
+        save(&s, "atur-notifikasi-menyala");
+    }
+    a.options = None;
     a.set.notification_preview = false;
     shot(a, "notifikasi-tanpa-isi");
     (a.set.windows_notifications, a.set.notification_preview) = (false, true);

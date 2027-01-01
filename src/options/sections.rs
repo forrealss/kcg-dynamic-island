@@ -367,6 +367,8 @@ fn time(r: &mut Rows, s: &Settings) {
     r.toggle("Lanjut ke sesi berikutnya otomatis", s.pomodoro_auto_next, |s, v| s.pomodoro_auto_next = v);
     r.head("Saat waktunya habis");
     r.toggle("Bunyikan nada setelah sesi pomodoro", s.pomodoro_sound, |s, v| s.pomodoro_sound = v);
+    r.toggle("Kirim juga sebagai notifikasi Windows", s.pomodoro_desktop, |s, v| s.pomodoro_desktop = v);
+    r.note("Notifikasi Windows berlaku untuk timer dan pomodoro, dan tetap tersimpan di pusat notifikasi.");
 }
 
 fn daily(r: &mut Rows, s: &Settings) {
@@ -475,6 +477,7 @@ fn about(r: &mut Rows) {
         ("Cuaca", "Koordinat kota yang Anda pilih dikirim ke Open-Meteo, paling sering tiap 30 menit."),
         ("Pencarian kota", "Nama kota yang diketik dikirim ke Open-Meteo."),
         ("Lirik", "Judul, artis, album, dan durasi lagu dikirim ke lrclib.net. Bisa dimatikan di Musik dan lirik."),
+        ("Konversi mata uang", "Kurs harian diambil dari exchangerate-api.com setelah Anda mengetik konversi. Angkanya tidak ikut dikirim."),
     ] {
         r.item(name, Editor::None).note = Some(note);
     }
