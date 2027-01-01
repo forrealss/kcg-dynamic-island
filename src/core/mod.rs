@@ -18,6 +18,7 @@ pub mod script;
 pub mod search;
 pub mod shelf;
 pub mod start;
+pub mod svg;
 pub mod tasks;
 pub mod timers;
 pub mod water;

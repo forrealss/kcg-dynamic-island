@@ -1,0 +1,843 @@
+//! Deretan ikon sistem, nama aplikasi, dan jam; dipakai di bar atas dan di ujung Dock.
+//!
+//! Pemiliknya menyimpan sebuah `Strip` untuk tiap deretan:
+//! - `set` menentukan isi dan tingginya, `arrange` menyusunnya dari keadaan terbaru dan mengabarkan bila perlu digambar ulang.
+//!   Panggil `arrange` setiap kali `Status::version` atau `Running::version` berubah.
+//! - `width` lebarnya, `paint` menggambarnya, dan `input` mengolah mouse, termasuk membuka panel dan menunya.
+//!
+//! Selama deretannya tampil, pemiliknya memanggil `App::use_status(nama, true)` supaya jaringan dan kecepatannya dipantau.
+use super::{
+    Part, dock_icons,
+    flyout::{Beside, Sheet},
+    links::Links,
+    marks,
+    running::Running,
+    start,
+};
+use crate::{
+    Act, Page,
+    app::{Alert, App, Hud},
+    clock,
+    core::{culture, weather::{Sky, degrees}},
+    geom::{Rect, rect},
+    gfx::{Gfx, Txt},
+    lang::{f, t},
+    pages::volume_icon,
+    settings::{BarItem, ControlModule, StartLogo},
+    theme::{RED, Theme},
+    win::{
+        appmenus::{self, Entry},
+        apps, appwindows,
+        keyboards,
+        net::{self, Net},
+        outputs::{self, Output},
+        places, tray,
+        window::{Monitor, Pane},
+    },
+};
+use std::sync::{Arc, Mutex};
+
+/// Suhu, kartu grafis, dan kipas. Kosong sampai ada yang membacanya; yang kosong tidak ditampilkan.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Sensors {
+    /// Suhu dari sensor bawaan komputernya, biasanya di dekat prosesor.
+    pub temperature: Option<i32>,
+    /// Kartu tersendiri lebih dulu.
+    pub gpus: Vec<Gpu>,
+    /// Putaran setiap kipas.
+    pub fans: Vec<i32>,
+}
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Gpu {
+    pub name: String,
+    pub load: Option<i32>,
+    pub temperature: Option<i32>,
+}
+/// Mendekati batas aman laptop dan kartu grafis pada umumnya.
+pub fn is_hot(temperature: Option<i32>) -> bool {
+    temperature.is_some_and(|t| t >= 95)
+}
+
+/// Yang dipantau bersama untuk semua deretan.
+#[derive(Default)]
+pub struct Status {
+    users: Vec<&'static str>,
+    pub net: Net,
+    /// Byte per detik yang diterima dan dikirim; hanya diukur selama ada yang memintanya lewat `want_speed`.
+    pub speed: Option<(f64, f64)>,
+    pub sensors: Sensors,
+    /// Berubah setiap kali ada isi deretan yang mungkin berubah.
+    pub version: u64,
+    meter: net::Speed,
+    wants_speed: u8,
+    signal_at: f64,
+    watching: bool,
+    seen: String,
+}
+
+#[allow(dead_code)]
+impl App {
+    /// Mulai atau berhenti memantau keadaan untuk deretan ini; `who` nama pemakainya.
+    pub fn use_status(&mut self, who: &'static str, on: bool) {
+        let link = self.link();
+        let Some(s) = self.part_mut::<Status>() else { return };
+        s.users.retain(|u| *u != who);
+        if on {
+            s.users.push(who);
+        }
+        if on && !s.watching && !cfg!(test) {
+            s.watching = true;
+            net::watch(link, |a, now| {
+                if let Some(s) = a.part_mut::<Status>() {
+                    (s.net, s.version) = (now, s.version + 1);
+                }
+                a.read_radios();
+            });
+        }
+    }
+    /// Dipanggil setiap kali kecepatan internetnya digambar.
+    pub fn want_speed(&mut self) {
+        if let Some(s) = self.part_mut::<Status>() {
+            s.wants_speed = 3;
+        }
+    }
+}
+
+impl Part for Status {
+    fn name(&self) -> &'static str {
+        "status"
+    }
+    fn second(&mut self, a: &mut App, now: f64) {
+        if self.users.is_empty() {
+            return;
+        }
+        if self.wants_speed > 0 {
+            self.wants_speed -= 1;
+            self.speed = self.meter.sample().or(self.speed);
+            self.version += 1;
+        }
+        // Kekuatan sinyal tidak dikabarkan Windows, jadi dibaca ulang tiap beberapa detik.
+        if self.net.wifi && now > self.signal_at + 10_000.0 {
+            self.signal_at = now;
+            a.background(net::read, |a, now| {
+                if let Some(s) = a.part_mut::<Status>()
+                    && (s.net.online, &s.net.name) == (now.online, &now.name)
+                    && s.net.bars != now.bars
+                {
+                    (s.net, s.version) = (now, s.version + 1);
+                }
+            });
+        }
+    }
+    fn step(&mut self, a: &mut App, _now: f64) {
+        if self.users.is_empty() {
+            return;
+        }
+        let (s, local) = (&a.set, clock::local());
+        let time = if s.bar_seconds { local } else { local / 60 };
+        let sky = a.weather.as_ref().map(|w| (w.sky, w.day, w.temp.round()));
+        let now = format!("{time}|{:?}{}|{:?}{:?}|{:?}|{sky:?}|{}{}{:?}{}{}", a.volume, a.muted, a.wifi, a.bluetooth, a.stats, s.bar_date, s.bar_battery_percent, s.clock, s.start_image, s.fahrenheit);
+        if now != self.seen {
+            (self.seen, self.version) = (now, self.version + 1);
+        }
+    }
+}
+
+pub fn name(item: BarItem) -> &'static str {
+    match item {
+        BarItem::Logo => "Menu Mulai",
+        BarItem::AppName => "Nama dan menu aplikasi",
+        BarItem::Search => "Cari",
+        BarItem::Assistant => "Tanya AI",
+        BarItem::Weather => "Cuaca",
+        BarItem::Cpu => "CPU",
+        BarItem::Ram => "RAM",
+        BarItem::Network => "Kecepatan internet",
+        BarItem::Tray => "Ikon tersembunyi",
+        BarItem::Language => "Bahasa input",
+        BarItem::Bluetooth => "Bluetooth",
+        BarItem::Wifi => "Wi-Fi",
+        BarItem::Volume => "Volume",
+        BarItem::Battery => "Baterai",
+        BarItem::Notifications => "Notifikasi",
+        BarItem::Control => "Pusat Kontrol",
+        BarItem::Temperature => "Suhu",
+        BarItem::Gpu => "GPU",
+        BarItem::Fan => "Kipas",
+        BarItem::Clock => "Jam",
+    }
+}
+/// Halaman Pengaturan Windows untuk menu klik kanannya.
+fn windows_page(item: BarItem) -> &'static str {
+    match item {
+        BarItem::Wifi => "ms-settings:network",
+        BarItem::Bluetooth => "ms-settings:bluetooth",
+        BarItem::Volume => "ms-settings:sound",
+        BarItem::Battery => "ms-settings:batterysaver",
+        BarItem::Language => "ms-settings:regionlanguage",
+        BarItem::Clock => "ms-settings:dateandtime",
+        _ => "",
+    }
+}
+pub fn speed_text(bytes: Option<f64>) -> String {
+    match bytes {
+        None => "…".into(),
+        Some(b) if b >= 1e6 => format!("{:.1} {}", b / 1e6, t("MB/s")).replace('.', &culture::habits().decimal.to_string()),
+        Some(b) => format!("{:.0} {}", b / 1e3, t("KB/s")),
+    }
+}
+fn percent(v: impl std::fmt::Display) -> String {
+    format!("{v}%")
+}
+fn clock_text(a: &App, now: i64) -> String {
+    let (time, half) = culture::big_clock(now);
+    let mut text = if a.set.bar_date { culture::capital(&culture::day_text(now, "ddd d MMM")) + "  " } else { String::new() };
+    text += &time;
+    if a.set.bar_seconds {
+        text += &format!("{}{:02}", if crate::lang::code() == "id" { '.' } else { ':' }, now.rem_euclid(60));
+    }
+    if half.is_empty() { text } else { format!("{text} {half}") }
+}
+
+#[derive(Clone, PartialEq, Debug)]
+enum Mark {
+    Glyph(String, f32),
+    /// Teks, ukuran huruf, tebal, dan lebar tetapnya bila ada.
+    Text(String, f32, bool, Option<f32>),
+    Gap(f32),
+    Logo(StartLogo),
+    Sky(Sky, bool),
+}
+
+/// Satu tombol di deretannya.
+#[derive(Clone, PartialEq, Debug)]
+struct Cell {
+    item: BarItem,
+    /// Menu klasik aplikasi aktif, dan urutannya di jendelanya.
+    menu: Option<(usize, Entry)>,
+    marks: Vec<Mark>,
+    tip: String,
+    alarm: bool,
+    faded: bool,
+    x: f32,
+    w: f32,
+}
+
+/// Tempat deretannya di layar saat ini.
+#[derive(Clone)]
+pub struct Here {
+    pub monitor: Monitor,
+    /// Sudut kiri atas deretannya di layar, dalam piksel.
+    pub left: i32,
+    pub top: i32,
+    pub theme: Theme,
+    /// Tinggi bar, tempat panelnya turun; tidak dipakai di Dock.
+    pub bar: f32,
+}
+
+pub struct Strip {
+    part: &'static str,
+    above: bool,
+    items: Vec<BarItem>,
+    /// Tinggi barisnya, dan tinggi tombol di tengahnya.
+    tall: f32,
+    button: f32,
+    cells: Vec<Cell>,
+    over: Option<usize>,
+    down: Option<usize>,
+    press: Option<(f32, f32)>,
+    pulling: bool,
+}
+
+impl Strip {
+    /// `part` nama fitur pemiliknya. `above` berarti panelnya muncul ke atas, untuk Dock; selain itu turun dari bar atas.
+    pub fn new(part: &'static str, above: bool) -> Strip {
+        Strip { part, above, items: vec![], tall: 0.0, button: 0.0, cells: vec![], over: None, down: None, press: None, pulling: false }
+    }
+    /// `height` tinggi untuk tombolnya, di tengah baris setinggi `tall`.
+    pub fn set(&mut self, items: Vec<BarItem>, height: f32, tall: f32) {
+        (self.items, self.button, self.tall) = (items, height - 4.0, tall);
+    }
+    pub fn width(&self) -> f32 {
+        self.cells.last().map_or(0.0, |c| c.x + c.w)
+    }
+    pub fn is_empty(&self) -> bool {
+        self.cells.is_empty()
+    }
+
+    /// Menyusun isinya dari keadaan terbaru; benar bila ada yang berubah.
+    pub fn arrange(&mut self, a: &mut App) -> bool {
+        let mut cells = vec![];
+        for item in self.items.clone() {
+            self.add(a, item, &mut cells);
+        }
+        let (g, mut x) = (a.gfx(), 0.0);
+        for c in &mut cells {
+            let inside: f32 = c.marks.iter().map(|m| measure(g, m)).sum();
+            (c.x, c.w) = (x, (inside + 14.0).max(30.0).ceil());
+            x += c.w;
+        }
+        if cells == self.cells {
+            return false;
+        }
+        self.cells = cells;
+        let n = self.cells.len();
+        (self.over, self.down) = (self.over.filter(|i| *i < n), self.down.filter(|i| *i < n));
+        true
+    }
+
+    fn add(&self, a: &mut App, item: BarItem, out: &mut Vec<Cell>) {
+        let plain = |marks: Vec<Mark>, tip: String| Cell { item, menu: None, marks, tip, alarm: false, faded: false, x: 0.0, w: 0.0 };
+        let icon = |glyph: &str, tip: String| plain(vec![Mark::Glyph(glyph.into(), 15.0)], tip);
+        let number = |glyph: &str, text: Option<String>, width: f32, tip: String, alarm: bool| {
+            text.map(|text| Cell { alarm, ..plain(vec![Mark::Glyph(glyph.into(), 13.0), Mark::Gap(5.0), Mark::Text(text, 12.5, false, Some(width))], tip) })
+        };
+        let own = t(name(item));
+        let status = a.part::<Status>();
+        let cell = match item {
+            BarItem::Logo => Some(plain(vec![Mark::Logo(a.set.start_logo)], String::new())),
+            BarItem::AppName => return self.add_app(a, out),
+            BarItem::Search => Some(icon("\u{E721}", own)),
+            BarItem::Assistant => Some(icon("\u{E8F2}", own)),
+            BarItem::Notifications => Some(icon("\u{EA8F}", own)),
+            BarItem::Control => Some(icon("\u{E9E9}", own)),
+            BarItem::Tray => Some(icon(if self.above { "\u{E70E}" } else { "\u{E70D}" }, own)),
+            BarItem::Wifi => {
+                let n = status.map(|s| s.net.clone()).unwrap_or_default();
+                let glyph = match (n.wifi, n.bars) {
+                    (true, Some(0 | 1)) => "\u{E872}",
+                    (true, Some(2)) => "\u{E873}",
+                    (true, Some(3)) => "\u{E874}",
+                    (true, Some(_)) => "\u{E701}",
+                    _ if n.online => "\u{E839}",
+                    _ => "\u{EB55}",
+                };
+                Some(icon(glyph, if n.online { n.name } else { t("Tidak tersambung") }))
+            }
+            BarItem::Bluetooth => a.bluetooth.map(|on| Cell { faded: !on, ..icon("\u{E702}", t(if on { "Bluetooth aktif" } else { "Bluetooth mati" })) }),
+            BarItem::Volume => {
+                let tip = a.volume.map_or_else(|| t("Tidak ada perangkat suara"), |v| f("Volume {0}%", &[&(v * 100.0).round()]));
+                Some(icon(if a.muted { "\u{E74F}" } else { volume_icon(a.volume.unwrap_or(0.0)) }, tip))
+            }
+            BarItem::Battery => a.stats.battery.map(|p| {
+                let step = (p as u32 + 5) / 10;
+                let glyph = match (a.stats.plugged, step) {
+                    (true, 9) => 0xE83E,
+                    (true, 10) => 0xEA93,
+                    (true, n) => 0xE85A + n,
+                    (false, 10) => 0xE83F,
+                    (false, n) => 0xE850 + n,
+                };
+                let mut marks = vec![Mark::Glyph(char::from_u32(glyph).map(String::from).unwrap_or_default(), 17.0)];
+                if a.set.bar_battery_percent {
+                    marks.extend([Mark::Gap(5.0), Mark::Text(percent(p), 12.5, false, None)]);
+                }
+                let tip = f("Baterai {0}%", &[&p]) + &if a.stats.plugged { format!("  ·  {}", t("Terhubung listrik")) } else { String::new() };
+                Cell { alarm: a.stats.low(), ..plain(marks, tip) }
+            }),
+            // Dengan satu bahasa saja tidak ada yang perlu ditunjukkan.
+            BarItem::Language if keyboards::count() > 1 => {
+                let active = a.part::<Running>().map_or(0, Running::active);
+                let last = self.cells.iter().find(|c| c.item == item).and_then(|c| if let Some(Mark::Text(text, ..)) = c.marks.first() { Some(text.clone()) } else { None });
+                let now = keyboards::current(active).map(|k| k.short).or(last).or_else(|| keyboards::all().first().map(|k| k.short.clone()));
+                now.map(|now| plain(vec![Mark::Text(now, 12.5, true, None)], own))
+            }
+            BarItem::Language => None,
+            BarItem::Weather => {
+                a.ensure_weather(false);
+                a.weather.as_ref().map(|w| plain(vec![Mark::Sky(w.sky, w.day), Mark::Gap(5.0), Mark::Text(degrees(w.temp, a.set.fahrenheit), 12.5, false, None)], own))
+            }
+            BarItem::Clock => {
+                let now = clock::local();
+                Some(plain(vec![Mark::Text(clock_text(a, now), 13.0, true, None)], culture::day_text(now, "dddd, d MMMM yyyy")))
+            }
+            BarItem::Cpu => number("\u{E950}", a.stats.cpu.map(percent), 30.0, own, false),
+            BarItem::Ram => number("\u{E964}", Some(percent(a.stats.ram)), 30.0, own, false),
+            BarItem::Temperature => {
+                let t_ = status.and_then(|s| s.sensors.temperature);
+                number("\u{E9CA}", t_.map(|v| format!("{v}°")), 26.0, t("Suhu dari sensor bawaan komputer"), is_hot(t_))
+            }
+            BarItem::Gpu => {
+                let all = status.map(|s| s.sensors.gpus.clone()).unwrap_or_default();
+                let text = all.first().map(|g| [g.load.map(percent), g.temperature.map(|v| format!("{v}°"))].into_iter().flatten().collect::<Vec<_>>().join("  "));
+                number("\u{E7FC}", text, 60.0, all.iter().map(|g| g.name.clone()).collect::<Vec<_>>().join("\n"), is_hot(all.first().and_then(|g| g.temperature)))
+            }
+            BarItem::Fan => {
+                let all = status.map(|s| s.sensors.fans.clone()).unwrap_or_default();
+                let tip = all.iter().enumerate().map(|(i, rpm)| format!("{} {}: {rpm} RPM", t("Kipas"), i + 1)).collect::<Vec<_>>().join("\n");
+                number("\u{E9F5}", all.iter().max().map(|rpm| format!("{rpm} RPM")), 58.0, tip, false)
+            }
+            BarItem::Network => {
+                let speed = status.and_then(|s| s.speed);
+                a.want_speed();
+                number("\u{E896}", speed.map(|s| speed_text(Some(s.0))), 56.0, own, false)
+            }
+        };
+        out.extend(cell);
+    }
+    /// Nama aplikasi aktif, lalu menu klasiknya.
+    fn add_app(&self, a: &App, out: &mut Vec<Cell>) {
+        let Some(r) = a.part::<Running>() else { return };
+        let active = r.active();
+        let title = if active == 0 { t("Desktop") } else { r.of(active).map(|x| x.app.name.clone()).unwrap_or_default() };
+        let cell = |menu, text: String, bold| Cell { item: BarItem::AppName, menu, marks: vec![Mark::Text(text, 13.0, bold, None)], tip: String::new(), alarm: false, faded: false, x: 0.0, w: 0.0 };
+        if !title.is_empty() {
+            out.push(cell(None, title, true));
+        }
+        if active != 0 {
+            let top = appmenus::top(active).into_iter().filter(|m| m.submenu != 0 && !m.separator).take(9);
+            out.extend(top.enumerate().map(|(i, m)| cell(Some((i, m.clone())), m.text, false)));
+        }
+    }
+
+    /// Letak tombol ke-`i`, dihitung dari sudut kiri atas deretannya.
+    fn area(&self, i: usize) -> Rect {
+        let c = &self.cells[i];
+        rect(c.x, (self.tall - self.button) / 2.0, c.w, self.button)
+    }
+    pub fn paint(&self, a: &App, g: &Gfx, th: &Theme, x: f32, y: f32) {
+        for (i, c) in self.cells.iter().enumerate() {
+            let r = self.area(i).moved(x, y);
+            let share = g.alpha.get();
+            if self.over == Some(i) {
+                if self.down == Some(i) {
+                    g.alpha.set(share * 0.7);
+                }
+                g.fill(r, 7.0, th.hover);
+            }
+            let inside: f32 = c.marks.iter().map(|m| measure(g, m)).sum();
+            let (mut at, ink) = (r.cx() - inside / 2.0, if c.alarm { RED } else { th.fg }.fade(if c.faded { 0.45 } else { 1.0 }));
+            for m in &c.marks {
+                let w = measure(g, m);
+                match m {
+                    // Hanya angkanya yang memerah; baterai sebaliknya, ikonnya.
+                    Mark::Glyph(text, size) => g.text(text, rect(at, r.y, w, r.h), Txt::icon(*size, if c.item == BarItem::Battery { ink } else { th.fg.fade(if c.faded { 0.45 } else { 1.0 }) })),
+                    Mark::Text(text, size, bold, _) => g.text(text, rect(at, r.y, w + 1.0, r.h), Txt { weight: if *bold { 600 } else { 400 }, ..Txt::new(*size, if c.item == BarItem::Battery { th.fg } else { ink }) }),
+                    Mark::Gap(_) => {}
+                    Mark::Logo(logo) => {
+                        let image = (*logo == StartLogo::Image).then(|| dock_icons::file(a, &a.set.start_image, 40)).flatten();
+                        marks::start_logo(g, *logo, image.as_deref(), rect(at + 1.0, r.cy() - 9.0, 18.0, 18.0), th.fg);
+                    }
+                    Mark::Sky(sky, day) => marks::weather(g, rect(at, r.cy() - 8.5, 17.0, 17.0), *sky, *day, th.light),
+                }
+                at += w;
+            }
+            g.alpha.set(share);
+        }
+    }
+
+    fn find(&self, (x, y): (f32, f32)) -> Option<usize> {
+        (y >= 0.0 && y < self.tall).then(|| self.cells.iter().position(|c| x >= c.x && x < c.x + c.w)).flatten()
+    }
+    /// Letak tombolnya di layar, dalam piksel.
+    fn on_screen(&self, here: &Here, i: usize) -> (i32, i32, i32, i32) {
+        let (r, k) = (self.area(i), here.monitor.dpi);
+        (here.left + (r.x * k) as i32, here.top + (r.y * k) as i32, (r.w * k) as i32, (r.h * k) as i32)
+    }
+    fn beside(&self, here: &Here, i: usize) -> Beside {
+        Beside { part: self.part, monitor: here.monitor.clone(), area: self.on_screen(here, i), above: self.above, theme: here.theme }
+    }
+    /// Titik tengah tombolnya dari kiri layar, tanpa skala.
+    fn middle(&self, here: &Here, i: usize) -> f32 {
+        let s = self.on_screen(here, i);
+        (s.0 + s.2 / 2 - here.monitor.left) as f32 / here.monitor.dpi
+    }
+
+    /// Mengolah masukan di deretannya; `at` letak mouse dari sudut kiri atasnya, tanpa skala. Benar bila perlu digambar ulang.
+    pub fn input(&mut self, a: &mut App, here: &Here, pane: Pane, at: (f32, f32), now: f64) -> bool {
+        let found = self.find(at);
+        match pane {
+            Pane::Move(..) => {
+                if self.pull(a, here, at, now) {
+                    return true;
+                }
+                let over = found.filter(|i| self.down.is_none_or(|d| d == *i));
+                if over == self.over {
+                    return false;
+                }
+                self.over = over;
+                match over {
+                    Some(i) => a.show_tip(&self.cells[i].tip.clone(), self.beside(here, i)),
+                    None => a.hide_tip(),
+                }
+                true
+            }
+            Pane::Leave => {
+                a.hide_tip();
+                std::mem::take(&mut self.over).is_some()
+            }
+            Pane::Down(..) | Pane::Double(..) => {
+                a.hide_tip();
+                self.over = found;
+                // Klik pertama di luar panel yang terbuka hanya menutupnya.
+                if a.flyout_open() {
+                    a.close_flyout(true);
+                    return true;
+                }
+                (self.down, self.press) = (found, Some(at));
+                true
+            }
+            Pane::Up(..) => {
+                let (down, from) = (self.down.take(), self.press.take());
+                if std::mem::take(&mut self.pulling) {
+                    a.let_go_shade(at.1 - from.map_or(0.0, |f| f.1), now);
+                } else if let Some(i) = down.filter(|d| Some(*d) == found) {
+                    self.click(a, here, i, now);
+                }
+                true
+            }
+            Pane::Right(..) => {
+                if let Some(i) = found {
+                    self.menu(a, here, i);
+                }
+                true
+            }
+            Pane::Wheel(by) => {
+                let Some(i) = found else { return false };
+                match self.cells[i].item {
+                    // Roda mouse langsung mengubah volume, seperti di taskbar.
+                    BarItem::Volume => a.set_volume(a.volume.unwrap_or(0.0) + if by > 0.0 { 0.02 } else { -0.02 }),
+                    item if !self.above && self.page_of(item).is_some() => {
+                        if by > 0.0 {
+                            a.close_shade(false, now);
+                        } else if let Some(page) = self.page_of(item)
+                            && a.shade_page() != Some(page)
+                        {
+                            a.toggle_shade(page, &here.monitor, here.bar, Some(self.middle(here, i)), now);
+                        }
+                    }
+                    _ => return false,
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Panel yang turun dari ikon ini saat ditarik atau digulir.
+    fn page_of(&self, item: BarItem) -> Option<Page> {
+        match item {
+            BarItem::Search => Some(Page::Search),
+            BarItem::Control | BarItem::Wifi | BarItem::Bluetooth => Some(Page::Control),
+            _ => None,
+        }
+    }
+    /// Ikonnya ditarik ke bawah seperti di ponsel: panelnya mengikuti mouse.
+    fn pull(&mut self, a: &mut App, here: &Here, at: (f32, f32), now: f64) -> bool {
+        let Some(from) = self.press.filter(|_| !self.above) else { return false };
+        let (dx, dy) = (at.0 - from.0, at.1 - from.1);
+        let page = self.down.filter(|i| self.cells[*i].item == BarItem::Search).map_or(Page::Control, |_| Page::Search);
+        if !self.pulling && (dy < 8.0 || dy < dx.abs() || a.shade_page() == Some(page)) {
+            return false;
+        }
+        if !std::mem::replace(&mut self.pulling, true) {
+            a.close_shade(false, now);
+        }
+        // Yang ditarik tidak ikut dihitung sebagai klik.
+        self.down = None;
+        let x = here.left as f32 / here.monitor.dpi - here.monitor.left as f32 / here.monitor.dpi + from.0;
+        a.pull_shade(page, &here.monitor, here.bar, Some(x), dy.max(0.0), now);
+        true
+    }
+
+    fn click(&mut self, a: &mut App, here: &Here, i: usize, now: f64) {
+        let c = self.cells[i].clone();
+        use BarItem::*;
+        if !self.above && !matches!(c.item, Control | Wifi | Bluetooth | Search | Assistant | Notifications | Clock | Weather) {
+            a.close_shade(false, now);
+        }
+        match c.item {
+            Logo => {
+                let center = self.middle(here, i) * here.monitor.dpi / here.monitor.w.max(1) as f32;
+                a.toggle_start(Some(start::Anchor { device: here.monitor.device.clone(), center, from_top: !self.above }));
+            }
+            AppName => match c.menu {
+                Some((at, entry)) => {
+                    let active = a.part::<Running>().map_or(0, Running::active);
+                    a.open_flyout(self.beside(here, i), 280.0, move |_, s| classic(s, active, &entry, at));
+                }
+                None => self.window_menu(a, here, i),
+            },
+            Search => self.show(a, here, i, Page::Search, now),
+            Assistant => self.show(a, here, i, Page::Chat, now),
+            Notifications => self.show(a, here, i, Page::Notifications, now),
+            Weather => self.show(a, here, i, Page::Weather, now),
+            Clock => self.show(a, here, i, Page::Calendar, now),
+            Control => self.control(a, here, i, None, now),
+            Wifi => self.control(a, here, i, Some(ControlModule::Wifi), now),
+            Bluetooth => self.control(a, here, i, Some(ControlModule::Bluetooth), now),
+            Tray => open_tray(a, self.on_screen(here, i), self.above),
+            Volume => self.volume(a, here, i),
+            Battery => self.battery(a, here, i),
+            Language => {
+                let window = a.part::<Running>().map_or(0, Running::active);
+                a.open_flyout(self.beside(here, i), 260.0, move |_, s| {
+                    let now = keyboards::current(window).map(|k| k.layout);
+                    s.title(t("Bahasa input"));
+                    for k in keyboards::all() {
+                        s.item(if Some(k.layout) == now { "\u{E73E}" } else { "" }, k.name, move |_| keyboards::choose(window, k.layout));
+                    }
+                });
+            }
+            Network => self.network(a, here, i),
+            // Panel beban belum ada; halaman Sistem memuat angka yang sama.
+            Cpu | Ram | Temperature | Gpu | Fan => self.show(a, here, i, Page::System, now),
+        }
+    }
+    /// Di bar atas panelnya turun di bawah ikonnya; dari Dock halamannya dibuka di notch.
+    fn show(&self, a: &mut App, here: &Here, i: usize, page: Page, now: f64) {
+        if self.above {
+            a.open_page(page, now);
+        } else {
+            a.toggle_shade(page, &here.monitor, here.bar, Some(self.middle(here, i)), now);
+        }
+    }
+    /// `list` langsung membuka daftarnya, misalnya jaringan Wi-Fi.
+    fn control(&self, a: &mut App, here: &Here, i: usize, list: Option<ControlModule>, now: f64) {
+        if self.above {
+            return a.open_page(Page::Control, now);
+        }
+        let fill = |a: &mut App| {
+            a.order(("daftar", match list {
+                Some(ControlModule::Wifi) => "wifi",
+                Some(ControlModule::Bluetooth) => "bluetooth",
+                _ => "kembali",
+            }, 0));
+        };
+        let (open, shown) = (a.shade_page() == Some(Page::Control), a.part::<Links>().and_then(|l| l.shown));
+        // Diklik dari daftar lain: isinya saja yang berganti.
+        if open && shown != list {
+            return fill(a);
+        }
+        a.toggle_shade(Page::Control, &here.monitor, here.bar, Some(self.middle(here, i)), now);
+        if !open {
+            fill(a);
+        }
+    }
+
+    fn menu(&self, a: &mut App, here: &Here, i: usize) {
+        let (item, above, me, place) = (self.cells[i].item, self.above, self.middle(here, i), here.clone());
+        a.open_flyout(self.beside(here, i), 248.0, move |_, s| {
+            s.title(t(name(item)));
+            let page = windows_page(item);
+            if !page.is_empty() {
+                s.item("\u{E713}", t("Pengaturan Windows"), move |_| apps::open(page, ""));
+            }
+            if item == BarItem::Clock {
+                let place = place.clone();
+                s.item("\u{E787}", t("Buka kalender"), move |a| {
+                    let now = a.now();
+                    if above { a.open_page(Page::Calendar, now) } else { a.toggle_shade(Page::Calendar, &place.monitor, place.bar, Some(me), now) }
+                });
+            }
+            if !above {
+                s.item("\u{ED1A}", t("Sembunyikan dari bar"), move |a| {
+                    a.change(|s| {
+                        s.bar_left.retain(|x| *x != item);
+                        s.bar_right.retain(|x| *x != item);
+                    });
+                });
+            }
+            s.item("\u{E713}", t(if above { "Pengaturan Dock" } else { "Pengaturan bar atas" }), move |a| a.open_options(Some(if above { "Dock" } else { "Bar atas" })));
+        });
+    }
+
+    fn network(&self, a: &mut App, here: &Here, i: usize) {
+        a.open_flyout(self.beside(here, i), 272.0, |a, s| {
+            s.title(t("Kecepatan internet"));
+            a.soon(App::want_speed);
+            let status = a.part::<Status>();
+            let text = match status.filter(|s| s.net.online) {
+                Some(x) => format!("{}\n\n↓  {}   {}\n↑  {}   {}", x.net.name, t("Unduh"), speed_text(x.speed.map(|s| s.0)), t("Unggah"), speed_text(x.speed.map(|s| s.1))),
+                None => t("Tidak tersambung"),
+            };
+            s.note(text);
+            s.line();
+            s.item("\u{E713}", t("Pengaturan Windows"), |_| apps::open("ms-settings:network", ""));
+        });
+    }
+
+    fn battery(&self, a: &mut App, here: &Here, i: usize) {
+        a.open_flyout(self.beside(here, i), 286.0, |a, s| {
+            let p = a.stats;
+            let Some(percent) = p.battery else { return };
+            s.title(f("Baterai {0}%", &[&percent]));
+            s.meter(percent as f32 / 100.0, if p.low() { RED } else { crate::theme::hex(&a.set.accent) });
+            s.note(format!("{}   ·   {}", t(if p.plugged { "Terhubung listrik" } else { "Memakai baterai" }), t(if p.saver { "Hemat daya aktif" } else { "Hemat daya mati" })));
+            if let (false, Some(left)) = (p.plugged, p.minutes_left) {
+                s.note(f("Perkiraan sisa waktu {0}", &[&format!("{} {} {} {}", left / 60, t("jam"), left % 60, t("mnt"))]));
+            }
+            s.line();
+            s.item("\u{E713}", format!("{}  ·  {}", t("Daya"), t("Pengaturan Windows")), |_| apps::open("ms-settings:powersleep", ""));
+        });
+    }
+
+    fn volume(&self, a: &mut App, here: &Here, i: usize) {
+        let found: Arc<Mutex<Devices>> = Arc::default();
+        #[cfg(test)]
+        found.lock().unwrap().sample();
+        let to = found.clone();
+        a.background(outputs::outputs, move |a, (all, now)| {
+            if let Ok(mut d) = to.lock() {
+                (d.all, d.now) = (Some(all), now);
+            }
+            a.touch_flyout();
+        });
+        a.open_flyout(self.beside(here, i), 320.0, move |a, s| {
+            s.title(t("Volume"));
+            s.slider(a.volume.unwrap_or(0.0), App::set_volume);
+            s.item(if a.muted { "\u{E995}" } else { "\u{E74F}" }, t(if a.muted { "Bunyikan" } else { "Senyapkan" }), |a| a.act(Act::Mute));
+            s.line();
+            s.title(t("Pilih perangkat suara"));
+            let Ok(d) = found.lock() else { return };
+            let all = d.all.as_deref().unwrap_or_default();
+            s.list(204.0, |s| {
+                for o in all {
+                    let (on, id, found) = (o.id == d.now, o.id.clone(), found.clone());
+                    let row = s.keep(if o.headset { "\u{E7F6}" } else { "\u{E7F5}" }, &o.name, move |a| choose_output(a, id.clone(), on, found.clone()));
+                    if on {
+                        row.on(true).hint("✓");
+                    }
+                }
+            });
+            if !d.problem.is_empty() {
+                s.note(&d.problem);
+            } else if d.all.is_none() {
+                s.note("…");
+            } else if all.is_empty() {
+                s.note(t("Tidak ada perangkat suara"));
+            }
+            s.line();
+            s.item("\u{E713}", t("Pengaturan Windows"), |_| apps::open("ms-settings:sound", ""));
+        });
+    }
+
+    fn window_menu(&self, a: &mut App, here: &Here, i: usize) {
+        let now = a.part::<Running>().and_then(|r| r.of(r.active()).map(|x| (r.active(), x.clone())));
+        let Some((active, running)) = now else {
+            return a.open_flyout(self.beside(here, i), 264.0, |_, s| {
+                s.title(t("Desktop"));
+                s.item("\u{E8FC}", t("Tampilkan desktop"), |_| places::toggle_desktop());
+                s.item("\u{E8B7}", t("Buka File Explorer"), |_| apps::open("explorer.exe", ""));
+            });
+        };
+        a.open_flyout(self.beside(here, i), 264.0, move |_, s| {
+            let target = running.app.target.clone();
+            s.title(&running.app.name);
+            s.item("\u{E78B}", t("Jendela baru"), move |_| apps::open(&target, ""));
+            s.line();
+            let (maximized, above) = (appwindows::maximized(active), appwindows::topmost(active));
+            s.item("\u{E921}", t("Perkecil"), move |_| appwindows::minimize(active));
+            s.item(if maximized { "\u{E923}" } else { "\u{E922}" }, t(if maximized { "Kembalikan ukuran" } else { "Maksimalkan" }), move |_| appwindows::maximize(active));
+            s.item("\u{E90C}", t("Setengah kiri"), move |_| appwindows::snap(active, true));
+            s.item("\u{E90D}", t("Setengah kanan"), move |_| appwindows::snap(active, false));
+            s.item(if above { "\u{E77A}" } else { "\u{E718}" }, t(if above { "Berhenti selalu di atas" } else { "Selalu di atas" }), move |_| appwindows::set_topmost(active, !above));
+            if running.windows.len() > 1 {
+                s.line();
+                for w in running.windows.iter().take(8) {
+                    let hwnd = w.hwnd;
+                    s.item(if hwnd == active { "\u{E73E}" } else { "" }, &w.title, move |_| appwindows::activate(hwnd));
+                }
+            }
+            s.line();
+            s.item("\u{E8BB}", t("Tutup jendela"), move |a| {
+                a.close_windows(&[active]);
+            });
+        });
+    }
+}
+
+fn measure(g: &Gfx, m: &Mark) -> f32 {
+    match m {
+        Mark::Glyph(_, size) => *size,
+        Mark::Text(_, _, _, Some(w)) => *w,
+        Mark::Text(text, size, bold, None) => g.width(text, Txt { weight: if *bold { 600 } else { 400 }, ..Txt::new(*size, RED) }).min(200.0),
+        Mark::Gap(w) => *w,
+        Mark::Logo(_) => 20.0,
+        Mark::Sky(..) => 17.0,
+    }
+}
+
+/// Isi menu klasik aplikasi lain; submenunya dibuka di panel yang sama.
+fn classic(s: &mut Sheet, window: isize, parent: &Entry, position: usize) {
+    s.title(&parent.text);
+    for (i, e) in appmenus::open(window, parent.submenu, position).into_iter().enumerate() {
+        if e.separator {
+            s.line();
+            continue;
+        }
+        let (enabled, keys, command) = (e.enabled, e.shortcut.clone(), e.command);
+        let row = if e.submenu != 0 {
+            s.sub("\u{E76C}", e.text.clone(), move |_, s| classic(s, window, &e, i))
+        } else {
+            s.item(if e.checked { "\u{E73E}" } else { "" }, e.text, move |a| {
+                appwindows::activate(window);
+                a.obeyed(appmenus::run(window, command));
+            })
+        };
+        row.enabled(enabled).hint(keys);
+    }
+}
+
+/// Perangkat suara di panel volume, selama panelnya terbuka.
+#[derive(Default)]
+struct Devices {
+    all: Option<Vec<Output>>,
+    now: String,
+    busy: bool,
+    problem: String,
+}
+fn choose_output(a: &mut App, id: String, on: bool, found: Arc<Mutex<Devices>>) {
+    if on {
+        return a.close_flyout(true);
+    }
+    let Ok(mut d) = found.lock() else { return };
+    if std::mem::replace(&mut d.busy, true) {
+        return;
+    }
+    drop(d);
+    a.background(move || outputs::choose(&id), move |a, ok| {
+        if ok {
+            return a.close_flyout(true);
+        }
+        if let Ok(mut d) = found.lock() {
+            (d.busy, d.problem) = (false, f("Windows menolak mengubah {0}", &[&t("Suara")]));
+        }
+        a.touch_flyout();
+    });
+}
+
+/// Membuka panel ikon tersembunyi milik Windows di dekat ikon yang diklik.
+fn open_tray(a: &mut App, area: (i32, i32, i32, i32), above: bool) {
+    a.background(move || tray::open(area, above, !above), |a, ok| {
+        if !ok {
+            let now = a.now();
+            let text = t("Windows tidak menampilkan panelnya. Tampilkan taskbar sebentar dari Pengaturan Dock.");
+            a.announce(Alert { logged: false, ..Alert::new("\u{E7BA}", t("Ikon tersembunyi tidak bisa dibuka"), text) }, now);
+        }
+    });
+}
+
+impl App {
+    /// Windows tidak mengizinkan aplikasi biasa memerintah aplikasi yang berjalan sebagai administrator; pengguna diberi tahu alasannya.
+    pub fn obeyed(&mut self, obeyed: bool) -> bool {
+        if !obeyed {
+            let now = self.now();
+            self.show_hud(Hud { warn: true, ..Hud::text("\u{E72E}", t("Aplikasi ini berjalan sebagai administrator")) }, now);
+        }
+        obeyed
+    }
+    /// Menutup jendela aplikasi lain, seperti menekan tombol silangnya.
+    pub fn close_windows(&mut self, windows: &[isize]) -> bool {
+        let all = windows.iter().fold(true, |all, w| (cfg!(test) || appwindows::close(*w)) && all);
+        self.obeyed(all)
+    }
+}
+
+#[cfg(test)]
+impl Devices {
+    fn sample(&mut self) {
+        let o = |id: &str, name: &str, headset| Output { id: id.into(), name: name.into(), headset };
+        (self.all, self.now) = (Some(vec![o("a", "Speaker", false), o("b", "Headset Bluetooth", true)]), "b".into());
+    }
+}
