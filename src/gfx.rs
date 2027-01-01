@@ -135,6 +135,10 @@ impl Drop for Surface {
 }
 
 type Format = (IDWriteTextFormat, IDWriteInlineObject);
+/// Nomor gambar, salinannya di sasaran, dan besarnya dalam byte.
+type Kept = (u64, ID2D1Bitmap, usize);
+/// Batas semua salinan gambar yang dipertahankan: cukup untuk semua ikon Dock sekaligus.
+const KEPT: usize = 3_000_000;
 
 pub struct Gfx {
     factory: ID2D1Factory,
@@ -146,7 +150,7 @@ pub struct Gfx {
     text_font: HSTRING,
     icon_font: HSTRING,
     formats: RefCell<HashMap<(bool, u16, u32), Format>>,
-    pictures: RefCell<Vec<(u64, ID2D1Bitmap)>>,
+    pictures: RefCell<Vec<Kept>>,
     /// Kepekatan untuk semua yang dilukis berikutnya.
     pub alpha: Cell<f32>,
 }
@@ -423,6 +427,56 @@ impl Gfx {
         unsafe { self.target.FillEllipse(&D2D1_ELLIPSE { point: v(x, y), radiusX: rx, radiusY: ry }, self.ink(c)) }
     }
 
+    /// Bidang dari perintah bergaya SVG (M, L, H, V, A, Z, koordinat mutlak), digeser ke (x, y) lalu diskalakan `k`.
+    pub fn shape(&self, d: &str, x: f32, y: f32, k: f32, c: Color) {
+        let spaced: String = d.chars().flat_map(|c| if c.is_ascii_alphabetic() { vec![' ', c, ' '] } else if c == ',' { vec![' '] } else { vec![c] }).collect();
+        let mut words = spaced.split_whitespace().peekable();
+        let _ = self.path(
+            |p| unsafe {
+                let (mut at, mut what, mut open) = ((0.0f32, 0.0f32), 'M', false);
+                while let Some(word) = words.peek() {
+                    if let Some(c) = word.chars().next().filter(char::is_ascii_alphabetic) {
+                        what = c;
+                        words.next();
+                        if c == 'Z' && std::mem::take(&mut open) {
+                            p.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        }
+                        continue;
+                    }
+                    let mut n = || words.next().and_then(|w| w.parse::<f32>().ok()).unwrap_or(0.0);
+                    let round = (what == 'A').then(|| (n(), n(), n(), n() != 0.0, n() != 0.0));
+                    at = match what {
+                        'H' => (n(), at.1),
+                        'V' => (at.0, n()),
+                        _ => (n(), n()),
+                    };
+                    let to = v(x + at.0 * k, y + at.1 * k);
+                    match round {
+                        Some((rx, ry, turn, large, sweep)) => p.AddArc(&D2D1_ARC_SEGMENT {
+                            point: to,
+                            size: D2D_SIZE_F { width: rx * k, height: ry * k },
+                            rotationAngle: turn,
+                            sweepDirection: if sweep { D2D1_SWEEP_DIRECTION_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE },
+                            arcSize: if large { D2D1_ARC_SIZE_LARGE } else { D2D1_ARC_SIZE_SMALL },
+                        }),
+                        None if what == 'M' => {
+                            if std::mem::replace(&mut open, true) {
+                                p.EndFigure(D2D1_FIGURE_END_OPEN);
+                            }
+                            p.BeginFigure(to, D2D1_FIGURE_BEGIN_FILLED);
+                            what = 'L';
+                        }
+                        None => p.AddLine(to),
+                    }
+                }
+                if open {
+                    p.EndFigure(D2D1_FIGURE_END_CLOSED);
+                }
+            },
+            |path| unsafe { self.target.FillGeometry(path, self.ink(c), None) },
+        );
+    }
+
     /// Logo HanzDeck: huruf H dari tujuh ubin, selebar `w`.
     pub fn logo(&self, x: f32, y: f32, w: f32, c: Color) {
         let k = w / 20.0;
@@ -474,10 +528,11 @@ impl Gfx {
         }
         let props = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
         if let Ok(b) = unsafe { self.target.CreateBitmap(D2D_SIZE_U { width: pic.w, height: pic.h }, Some(pic.pixels.as_ptr().cast()), pic.w * 4, &props) } {
-            if all.len() >= 4 {
+            let size = pic.pixels.len();
+            while all.len() >= 4 && all.iter().map(|p| p.2).sum::<usize>() + size > KEPT {
                 all.remove(0);
             }
-            all.push((pic.id, b));
+            all.push((pic.id, b, size));
         }
     }
 

@@ -128,6 +128,18 @@ impl App {
             self.settle(i, p);
         }
     }
+    /// Seperti `with_part`, menurut jenisnya; tidak melakukan apa-apa bila fitur itu sendiri yang sedang bekerja.
+    pub fn with<T: Part>(&mut self, f: impl FnOnce(&mut T, &mut App)) {
+        let is = |p: &Box<dyn Part>| (&**p as &dyn Any).is::<T>();
+        if let Some(i) = self.parts.iter().position(|p| p.as_ref().is_some_and(is))
+            && let Some(mut p) = self.parts[i].take()
+        {
+            if let Some(t) = (&mut *p as &mut dyn Any).downcast_mut::<T>() {
+                f(t, self);
+            }
+            self.settle(i, p);
+        }
+    }
     /// Mengembalikan fitur ke daftarnya, setelah mengabarkan setelan yang ia ubah sendiri.
     fn settle(&mut self, i: usize, mut p: Box<dyn Part>) {
         while let Some(at) = self.owed.iter().position(|o| o.0 == i) {
