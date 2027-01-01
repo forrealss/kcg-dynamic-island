@@ -749,6 +749,9 @@ impl Window {
         (x0, y0, x1 - x0, y1 - y0)
     }
     fn paint(&mut self, a: &App, now: f64, settled: bool) {
+        if self.full {
+            return;
+        }
         // Selama mouse di dalamnya, ukurannya dibiarkan: sebentar lagi pasti bergerak lagi.
         let area = self.needed(now, settled && !self.inside);
         let Some(s) = self.layer.take(area.2, area.3) else { return };
@@ -785,7 +788,13 @@ impl Window {
         let (dragged, still): (Vec<&Tile>, Vec<&Tile>) = self.tiles.iter().partition(|t| Some(t.id) == self.dragged);
         for tile in still.iter().chain(&dragged) {
             g.alpha.set((tile.presence * 1.4 - 0.2).clamp(0.0, 1.0) as f32);
-            self.face(a, g, tile, tile.area(self.size));
+            // Digambar sebesar aslinya lalu diskalakan, jadi ukuran hurufnya tidak berganti di tiap bingkai.
+            let (at, zoom) = (tile.area(self.size), tile.spot.zoom as f32);
+            if zoom > 0.0 {
+                g.place(k * zoom, offset.0 + at.x * k, offset.1 + (slide + at.y) * k);
+                self.face(a, g, tile, rect(0.0, 0.0, at.w / zoom, at.h / zoom));
+                g.place(k, offset.0, offset.1 + slide * k);
+            }
             if Some(tile.id) == self.dragged {
                 continue;
             }
@@ -817,9 +826,9 @@ impl Window {
             g.fill(rect(self.rest.x, self.height as f32 - 4.0, self.rest.w, 4.0), 0.0, ALMOST);
         }
     }
-    /// Gambar satu isi di kotak `r`, yang sudah diperbesar.
+    /// Gambar satu isi di kotak `r`.
     fn face(&self, a: &App, g: &Gfx, tile: &Tile, r: Rect) {
-        let (size, k) = (r.h, self.dpi() as f32);
+        let size = r.h;
         let pixels = (self.size * self.largest * self.dpi()).ceil() as u32;
         let glyph = |icon: &str, c: u32| marks::glyph_tile(g, r, icon, rgb(c));
         // Aplikasi yang belum tercatat di Menu Mulai memakai ikon programnya sendiri.
@@ -833,7 +842,7 @@ impl Window {
             },
         };
         match tile.kind() {
-            DockKind::Separator => g.fill(r.center(r.h / self.size as f32, r.h * ((self.size * 0.62).round_ties_even() / self.size) as f32), 0.0, self.theme.track),
+            DockKind::Separator => g.fill(r.center(1.0, (size * 0.62).round_ties_even()), 0.0, self.theme.track),
             DockKind::Start => {
                 let image = if a.set.start_logo == StartLogo::Image { dock_icons::file(a, &a.set.start_image, (self.size * 2.0).ceil() as u32) } else { None };
                 marks::start_tile(g, &a.set, image.as_deref(), r);
@@ -847,7 +856,7 @@ impl Window {
                     Some((p, _)) => g.picture(p, r.inset(size * 0.04, size * 0.04), size * 0.23),
                     None => marks::squircle(g, r, rgb(0x3A3A42)),
                 }
-                let side = size * ((self.size * 0.5).round_ties_even() / self.size) as f32;
+                let side = (size * 0.5).round_ties_even();
                 g.dot(r.cx(), r.cy(), side / 2.0, BLACK.fade(0xA0 as f32 / 255.0));
                 let icon = match &a.track {
                     Some(m) if m.playing => "\u{E769}",
@@ -859,7 +868,7 @@ impl Window {
             DockKind::Group => {
                 let back = r.inset(size * 0.04, size * 0.04);
                 g.fill(back, size * 0.23, self.theme.track);
-                let (inner, small) = (back.inset(size * 0.1, size * 0.1), (self.size as f32 * 0.7 * k).ceil() as u32);
+                let (inner, small) = (back.inset(size * 0.1, size * 0.1), (size * 0.7 * self.dpi() as f32).ceil() as u32);
                 for (i, item) in tile.pin.iter().flat_map(|p| &p.items).take(4).enumerate() {
                     let (w, h) = (inner.w / 2.0, inner.h / 2.0);
                     let cell = rect(inner.x + (i % 2) as f32 * w, inner.y + (i / 2) as f32 * h, w, h).inset(size * 0.02, size * 0.02);
@@ -944,7 +953,7 @@ impl Window {
                     self.pressed = None;
                     return self.strip_input(a, pane, at, now);
                 }
-                let keys = window::held(VK_CONTROL) || window::held(VK_SHIFT);
+                let keys = window::held_now(VK_CONTROL) || window::held_now(VK_SHIFT);
                 self.pointer_up(a, shared, self.tile_at(at), keys);
             }
             Pane::Middle(x, y) => {

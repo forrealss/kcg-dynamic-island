@@ -365,13 +365,16 @@ mod tests {
                 for _ in 0..down {
                     p.layer(a, id, Pane::Key(VK_DOWN.0), 0.0);
                 }
-                assert!(p.layer(a, id, Pane::Key(VK_RETURN.0), 0.0) && !p.layer(a, id, Pane::Close, 0.0));
+                assert!(p.layer(a, id, Pane::Key(VK_RETURN.0), 0.0));
+                // Daftar kosong: Enter tidak memilih apa pun, dan jendelanya tetap terbuka sampai ditutup.
+                assert_eq!(p.layer(a, id, Pane::Close, 0.0), query == "tidak ada");
+                assert!(p.layer.is_none());
             });
             a.run_soon();
         };
         pick("kal", 1);
         pick("contoh.id/halaman", 0);
-        pick("tidak ada", 0); // daftar kosong: Enter tidak memilih apa pun
+        pick("tidak ada", 0);
         let got = got.borrow();
         assert_eq!(got.iter().map(|g| (g.name.as_str(), g.target.as_str())).collect::<Vec<_>>(), [("Kalkulator", "pemilih-Kalkulator"), ("contoh.id", "https://contoh.id/halaman")]);
         assert_eq!(host("https://a@Contoh.ID:8080/x?y"), "contoh.id");

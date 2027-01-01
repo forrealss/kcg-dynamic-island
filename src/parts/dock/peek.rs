@@ -248,6 +248,16 @@ impl Peek {
             }
         }
         g.unclip();
+        let most = self.most();
+        if most > 0.0 {
+            let view = tall - 2.0 * INSIDE;
+            let bar = (view * view / (view + most)).max(24.0);
+            g.fill(rect(wide - INSIDE - 4.0, INSIDE + (view - bar) * self.scroll / most, 4.0, bar), 2.0, th.faint.fade(0.7));
+        }
+    }
+    /// Sejauh ini daftarnya bisa digulir.
+    fn most(&self) -> f32 {
+        if self.rows { self.windows.len().saturating_sub(MOST_ROWS) as f32 * ROW.1 } else { 0.0 }
     }
     fn surface(&self, a: &App, s: &Surface) {
         let (g, Some(th)) = (a.gfx(), self.theme) else { return };
@@ -306,10 +316,7 @@ impl Peek {
                     None => {}
                 }
             }
-            Pane::Wheel(by) if self.rows => {
-                let most = (self.windows.len() as f32 - MOST_ROWS as f32).max(0.0) * ROW.1;
-                self.scroll = (self.scroll - by * 48.0).clamp(0.0, most);
-            }
+            Pane::Wheel(by) => self.scroll = (self.scroll - by * 48.0).clamp(0.0, self.most()),
             _ => return true,
         }
         self.stale = true;

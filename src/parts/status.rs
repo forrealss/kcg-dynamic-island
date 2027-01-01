@@ -277,7 +277,7 @@ impl Strip {
         let (g, mut x) = (a.gfx(), 0.0);
         for c in &mut cells {
             let inside: f32 = c.marks.iter().map(|m| measure(g, m)).sum();
-            (c.x, c.w) = (x, (inside + 14.0).max(30.0).ceil());
+            (c.x, c.w) = (x, (inside + 14.0).max(if c.menu.is_some() { 0.0 } else { 30.0 }).ceil());
             x += c.w;
         }
         if cells == self.cells {
@@ -323,7 +323,7 @@ impl Strip {
                 Some(icon(if a.muted { "\u{E74F}" } else { volume_icon(a.volume.unwrap_or(0.0)) }, tip))
             }
             BarItem::Battery => a.stats.battery.map(|p| {
-                let step = (p as u32 + 5) / 10;
+                let step = (p as f32 / 10.0).round_ties_even() as u32;
                 let glyph = match (a.stats.plugged, step) {
                     (true, 9) => 0xE83E,
                     (true, 10) => 0xEA93,

@@ -463,6 +463,7 @@ fn foto_dock() {
     a.set.dock_system = DockSystem::Always;
     start(&mut a, false);
     for (name, item) in [("dock-suara", BarItem::Volume), ("dock-baterai", BarItem::Battery), ("dock-status-menu", BarItem::Clock)] {
+        a.close_flyout(false); // klik pertama di luar panel yang terbuka hanya menutupnya
         with(&mut a, |w, _, a| w.press_strip(a, item, item == BarItem::Clock));
         save(name, a.flyout_photo().unwrap());
     }

@@ -404,6 +404,7 @@ impl Part for Dock {
         self.windows.iter_mut().for_each(|w| w.forget_space(a));
     }
     fn settings_changed(&mut self, a: &mut App, before: &Settings, now: f64) {
+        let was = self.on;
         if !cfg!(test) {
             let hide = a.set.dock_on && a.set.dock_hide_taskbar;
             if self.hide_taskbar.replace(hide) != Some(hide) {
@@ -426,7 +427,7 @@ impl Part for Dock {
             }
             self.arrange(a);
         }
-        if look(before) != look(&a.set) { self.refresh(a) } else { self.running(a) }
+        if was != self.on || look(before) != look(&a.set) { self.refresh(a) } else { self.running(a) }
         if !self.on {
             self.aim(a);
         }

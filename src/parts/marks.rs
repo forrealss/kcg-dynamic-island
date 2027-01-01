@@ -43,7 +43,7 @@ pub fn start_logo(g: &Gfx, logo: StartLogo, image: Option<&Picture>, r: Rect, c:
         }
     }
 }
-/// Tombol Mulai sebagai ikon di Dock.
+/// Tombol Mulai sebagai ikon di Dock. Besarnya dibulatkan, jadi untuk memperbesarnya pakai `Gfx::place`.
 pub fn start_tile(g: &Gfx, s: &Settings, image: Option<&Picture>, r: Rect) {
     if s.start_logo == StartLogo::Image {
         return start_logo(g, s.start_logo, image, r, WHITE);
