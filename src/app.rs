@@ -2463,6 +2463,7 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     for (theme, suffix) in [(NotchTheme::Dark, ""), (NotchTheme::Light, "-terang")] {
         a.set.theme = theme;
         a.th = Theme::of(&a.set, false);
+        parts::wallpaper::sample(&mut a);
         for (i, name) in crate::options::SECTIONS.iter().map(|s| s.title).enumerate() {
             if let (true, Some(s)) = (suffix.is_empty() || i < 3, a.option_photo(i)) {
                 let _ = std::fs::write(to.join(format!("atur-{}{suffix}.bmp", name.to_lowercase().replace(' ', "-"))), bmp(&s));

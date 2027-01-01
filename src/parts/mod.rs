@@ -38,6 +38,7 @@ pub mod status;
 pub mod tasks;
 pub mod today;
 pub mod translate;
+pub mod wallpaper;
 pub mod watch;
 pub mod water;
 pub mod widget_art;
@@ -47,7 +48,7 @@ use crate::{
     FieldId, Page,
     app::App,
     geom::Rect,
-    options::Rows,
+    options::{Paper, Rows},
     settings::Settings,
     theme::Color,
     ui::Ui,
@@ -152,6 +153,10 @@ pub trait Part: Any {
         &[]
     }
     fn rows(&self, a: &App, section: &str, r: &mut Rows) {}
+    /// Menggambar baris `Editor::Drawn` milik fitur ini, lalu mengembalikan tempat yang bisa diklik beserta perintahnya.
+    fn drawn(&self, a: &App, p: &Paper, what: &str, r: Rect) -> Vec<(Rect, Call)> {
+        vec![]
+    }
 }
 
 /// Semua fitur yang ada, menurut urutan pemanggilannya.
@@ -174,6 +179,7 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(start::Start::default())),
         Some(Box::new(bar::Bar::default())),
         Some(Box::new(lyric::Lyric::default())),
+        Some(Box::new(wallpaper::Wallpaper::new(store.0.clone()))),
         Some(Box::new(standby::Standby::default())),
         Some(Box::new(pictures::Pictures::default())),
         Some(Box::new(dock::Dock::default())),

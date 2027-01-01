@@ -392,6 +392,20 @@ impl Gfx {
         self.unclip();
     }
 
+    /// Kotak bersudut bulat dengan beberapa warna berjajar miring; sudutnya dalam derajat.
+    pub fn sweep(&self, r: Rect, radius: f32, colors: &[Color], angle: f32) {
+        let last = (colors.len().max(2) - 1) as f32;
+        let stops: Vec<D2D1_GRADIENT_STOP> = colors.iter().enumerate().map(|(i, c)| D2D1_GRADIENT_STOP { position: i as f32 / last, color: D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a * self.alpha.get() } }).collect();
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let line = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: v(r.x, r.y), endPoint: v(r.x + r.w * cos, r.y + r.h * sin) };
+        unsafe {
+            if let Ok(stops) = self.target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+                && let Ok(brush) = self.target.CreateLinearGradientBrush(&line, None, &stops)
+            {
+                self.target.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: area(r), radiusX: radius, radiusY: radius }, &brush);
+            }
+        }
+    }
     /// Kotak bersudut bulat dengan gradasi dari atas ke bawah.
     pub fn fade_fill(&self, r: Rect, radius: f32, top: Color, bottom: Color) {
         let at = |position: f32, c: Color| D2D1_GRADIENT_STOP { position, color: D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a * self.alpha.get() } };
