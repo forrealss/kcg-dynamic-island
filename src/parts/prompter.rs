@@ -387,3 +387,84 @@ impl Prompter {
         self.put(String::new());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parts::color::ColorCamera;
+
+    fn app(name: &str) -> App {
+        let folder = std::env::temp_dir().join(format!("hanzdeck-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        App::quiet(folder).unwrap()
+    }
+    fn on<T>(a: &mut App, f: impl FnOnce(&mut Prompter, &mut App) -> T) -> T {
+        let mut out = None;
+        a.with_part("prompter", |p, a| out = (p as &mut dyn std::any::Any).downcast_mut::<Prompter>().map(|p| f(p, a)));
+        out.unwrap()
+    }
+
+    #[test]
+    fn berjalan_jeda_dan_tetap_di_tempat() {
+        let mut a = app("prompter");
+        on(&mut a, |p, a| {
+            p.save(a, "satu dua tiga empat lima\n".repeat(60).trim().into(), 0.0);
+            assert!(std::fs::read_to_string(&p.file).unwrap().contains("lima\r\nsatu"));
+            p.act(a, "mulai", 0, 1000.0);
+            assert!(p.until == Some(4000.0) && !p.running(), "menghitung mundur dulu");
+            p.step(a, 3999.0);
+            assert!(!p.running());
+            p.step(a, 4000.0);
+            assert!(p.running());
+            let (end, speed) = p.end(a);
+            // 300 kata pada 130 kata per menit.
+            assert!((end / speed - 300.0 * 60.0 / 130.0).abs() < 0.01);
+            assert!((p.offset(a, 14_000.0) - speed * 10.0).abs() < 0.5);
+            p.act(a, "mulai", 0, 14_000.0);
+            let at = p.at;
+            assert!(!p.running() && (p.offset(a, 99_000.0) - at).abs() < 0.001, "berhenti di tempatnya");
+            assert!(p.wheel(a, (300.0, 100.0), -1.0, 99_000.0) && (p.at - at - 72.0).abs() < 0.001);
+            assert!(!p.wheel(a, (300.0, 300.0), -1.0, 99_000.0), "di luar naskah");
+        });
+        let share = on(&mut a, |p, a| p.at / p.end(a).0);
+        a.order(("prompter", "besar", 0));
+        assert_eq!(a.set.prompter_font, 30);
+        assert!((on(&mut a, |p, a| p.at / p.end(a).0) - share).abs() < 0.001, "tetap di kalimat yang sama");
+        on(&mut a, |p, a| {
+            p.act(a, "mulai", 0, 100_000.0);
+            p.step(a, 9e6);
+            assert!(!p.running() && p.at == p.end(a).0, "berhenti di akhir naskah");
+        });
+        a.order(("prompter", "lepas", 0));
+        assert!(on(&mut a, |p, _| p.text.is_empty()) && a.undo.is_some());
+        a.order(("prompter", "urungkan", 0));
+        assert!(on(&mut a, |p, _| p.text.starts_with("satu dua")));
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn peringatan_ditahan_selama_naskah_berjalan() {
+        let mut a = app("prompter-tahan");
+        a.change(|s| s.prompter_countdown = false);
+        on(&mut a, |p, a| {
+            p.save(a, "satu dua tiga".into(), 0.0);
+            p.act(a, "mulai", 0, 10.0);
+        });
+        assert!(a.hushed());
+        on(&mut a, |p, a| p.closed(a, 20.0));
+        assert!(!a.hushed());
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn kamera_membaca_warna_tengah() {
+        let mut a = app("kamera");
+        a.with_part("warna", |p, a| {
+            let c = (p as &mut dyn std::any::Any).downcast_mut::<ColorCamera>().unwrap();
+            c.sample(a);
+            assert_eq!(c.name_now(), "Jingga");
+        });
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+}

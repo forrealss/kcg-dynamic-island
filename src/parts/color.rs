@@ -43,7 +43,7 @@ impl ColorCamera {
     fn color(&self) -> [u8; 3] {
         self.smooth.unwrap_or_default().map(|v| v.round() as u8)
     }
-    fn name_now(&self) -> &'static str {
+    pub fn name_now(&self) -> &'static str {
         let [r, g, b] = self.color();
         colors::name(r, g, b)
     }
