@@ -636,11 +636,6 @@ impl Part for Preview {
                 }
             }
             "salin" => self.copy(a),
-            "semua" => {
-                if let View::Text(v) = &mut w.view {
-                    v.all();
-                }
-            }
             _ => {}
         }
     }
@@ -775,8 +770,7 @@ impl Part for Preview {
             }
             Pane::Right(..) => {
                 if let View::Text(v) = &w.view {
-                    let items = vec![Item::new("\u{E8C8}", t("Salin"), ("pratinjau", "salin", 0)).enabled(!v.chosen().is_empty()), Item::new("\u{E8B3}", t("Pilih semua"), ("pratinjau", "semua", 0))];
-                    a.open_menu(items, window::cursor(), false);
+                    a.open_menu(vec![Item::new("\u{E8C8}", t("Salin"), ("pratinjau", "salin", 0)).enabled(!v.chosen().is_empty())], window::cursor(), false);
                 }
             }
             Pane::Wheel(by) => {
@@ -903,8 +897,8 @@ mod tests {
                 p.layer(a, id, Pane::Key(VK_END.0), 0.0);
                 let w = p.window.as_ref().unwrap();
                 assert_eq!(w.at.0, w.most().0);
-                p.act(a, "semua", 0, 0.0);
-                let View::Text(v) = &p.window.as_ref().unwrap().view else { panic!() };
+                let View::Text(v) = &mut p.window.as_mut().unwrap().view else { panic!() };
+                v.all();
                 assert_eq!(v.chosen().len(), 14 * 500);
                 p.act(a, "rak", 0, 0.0);
                 assert!(!p.layer(a, id + 1, Pane::Key(VK_ESCAPE.0), 0.0) && p.window.is_some());

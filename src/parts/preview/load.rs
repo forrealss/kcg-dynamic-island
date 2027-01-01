@@ -140,7 +140,7 @@ fn read(path: &str, room: Room) -> io::Result<(Content, Served)> {
         }
         Kind::Document => {
             let text = script::read(path, &std::fs::read(path)?).map_err(|_| broken())?;
-            let detail = format!("{}  ·  {}", f("{0} kata", &[&grouped(script::words(&text) as u64)]), bytes(long));
+            let detail = format!("{}  ·  {}", counted("{0} kata", script::words(&text) as u64), bytes(long));
             let g = Gfx::new().map_err(io::Error::other)?;
             let w = fit(700.0, room.w);
             (Body::Text(Laid::new(&g, text, true, w)), w, room.h, detail)
@@ -184,8 +184,9 @@ fn first(path: &str, most: u64) -> io::Result<Vec<u8>> {
 fn bytes(n: u64) -> String {
     size(n, &region::numbers().point)
 }
-fn grouped(n: u64) -> String {
-    Dec::whole(n).show(0, 0, &region::numbers(), true)
+/// Bentuk jamaknya menurut angkanya, lalu angkanya ditulis dengan pemisah ribuan.
+fn counted(pattern: &str, n: u64) -> String {
+    f(pattern, &[&n]).replacen(&n.to_string(), &Dec::whole(n).show(0, 0, &region::numbers(), true), 1)
 }
 
 fn folder(path: &str) -> io::Result<Content> {
@@ -207,7 +208,7 @@ fn folder(path: &str) -> io::Result<Content> {
         }
     }
     let size = if whole { bytes(total) } else { f("lebih dari {0}", &[&bytes(total)]) };
-    Ok(card(path, vec![f("{0} item", &[&grouped(items)]), size]))
+    Ok(card(path, vec![counted("{0} item", items), size]))
 }
 
 fn card(path: &str, notes: Vec<String>) -> Content {
@@ -230,4 +231,22 @@ fn card(path: &str, notes: Vec<String>) -> Content {
 pub fn failed(path: &str) -> (Body, f32, f32) {
     let (body, w, h, _) = card(path, vec![t("Windows tidak punya pemutar untuk format ini.")]);
     (body, w, h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jumlah_besar_diberi_pemisah_ribuan() {
+        assert_eq!([0, 12, 1234].map(|n| counted("{0} kata", n)), ["0 kata", "12 kata", "1.234 kata"]);
+    }
+
+    #[test]
+    fn berkas_yang_tidak_bisa_dibaca_menjadi_kartu() {
+        let room = Room { w: 900.0, h: 700.0, k: 1.0 };
+        let ((body, w, h, _), pdf) = open(r"C:\tidak\ada\laporan.pdf", room);
+        let Body::Card(_, lines) = body else { panic!() };
+        assert!((w, h) == (500.0, 184.0) && pdf.is_none() && lines.iter().any(|l| l.0 == "Isinya tidak bisa ditampilkan."));
+    }
 }
