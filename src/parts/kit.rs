@@ -74,6 +74,8 @@ pub fn photos(a: &mut crate::app::App, shot: &dyn Fn(&mut crate::app::App, &str)
         shot(a, name);
         a.aim(None);
     };
+    both(a, Page::Tasks, "tugas");
+    point(a, Page::Tasks, "tugas-petunjuk", (646.0, 299.0));
     both(a, Page::Water, "air-cincin");
     point(a, Page::Water, "air-petunjuk", (480.0, 200.0));
     a.set.water_style = WaterStyle::Classic;

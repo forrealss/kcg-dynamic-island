@@ -1853,7 +1853,7 @@ impl App {
             }
             Act::RemoveTask(id) => {
                 if let Some(t) = self.tasks.remove(id) {
-                    self.undo = Some((format!("Dihapus: {}", t.title), Undo::Task(t), now + 6000.0));
+                    self.undo = Some((lang::f("Dihapus: {0}", &[&t.title]), Undo::Task(t), now + 6000.0));
                     self.store.save("tugas.json", &self.tasks);
                 }
             }
@@ -1943,7 +1943,7 @@ impl App {
         }
     }
 
-    fn save_task(&mut self) {
+    pub fn save_task(&mut self) {
         let local = clock::local();
         let f = self.fields.entry(FieldId::Task).or_default();
         if f.text.trim().is_empty() {
@@ -2267,7 +2267,7 @@ fn sample_tools(a: &mut App) {
 fn gaya(a: &mut App, to: &Path) {
     use crate::settings::*;
     let base = Settings { place: a.set.place.clone(), ..Default::default() };
-    let changes: [(&str, bool, Page, fn(&mut App)); 14] = [
+    let changes: [(&str, bool, Page, fn(&mut App)); 15] = [
         ("melayang", false, Page::Home, |a| (a.set.style, a.set.ring, a.set.ring_percent) = (NotchStyle::Floating, StatusRing::Battery, true)),
         ("melayang-buka", true, Page::Home, |a| (a.set.style, a.set.home_wide) = (NotchStyle::Floating, true)),
         ("gradasi", true, Page::Timer, |a| (a.set.theme, a.set.surface_fill, a.set.surface_grain, a.set.pomodoro_style, a.kind) = (NotchTheme::Custom, SurfaceFill::Full, 60, PomodoroStyle::Wheel, Clockwork::Pomodoro)),
@@ -2292,6 +2292,7 @@ fn gaya(a: &mut App, to: &Path) {
             a.set.alert_style = AlertStyle::Line;
             (a.alert, a.alert_until) = (Some(Alert::new("\u{E916}", "Fokus selesai", "Sekarang: jeda pendek, 5 menit")), f64::MAX);
         }),
+        ("air", false, Page::Home, |a| (a.set.right_slot, a.set.ring, a.set.ring_percent) = (IdleSlot::Water, StatusRing::Water, true)),
         ("kaset", true, Page::Music, |a| a.set.music_style = MusicStyle::Cassette),
     ];
     for (name, open, page, change) in changes {
