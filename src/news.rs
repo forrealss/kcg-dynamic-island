@@ -1,5 +1,5 @@
 //! Kabar dari thread latar ke lingkaran utama.
-use crate::{core::{lyrics::Found, media::Track, weather::Report}, gfx::Picture, settings::Place, theme::Color, win::window::WM_NEWS};
+use crate::{app::App, core::{lyrics::Found, media::Track, weather::Report}, gfx::Picture, settings::Place, theme::Color, win::window::WM_NEWS};
 use std::sync::mpsc::Sender;
 use windows::Win32::{Foundation::{HWND, LPARAM, WPARAM}, UI::WindowsAndMessaging::PostMessageW};
 
@@ -22,6 +22,8 @@ pub enum News {
     Lyrics(String, Found),
     Weather(Place, Option<Report>),
     Places(String, Option<Vec<Place>>),
+    /// Pekerjaan untuk lingkaran utama, misalnya lanjutan dari yang dikerjakan di latar.
+    Do(Box<dyn FnOnce(&mut App) + Send>),
 }
 
 #[derive(Clone)]
@@ -33,6 +35,10 @@ pub struct Link {
 impl Link {
     pub fn new(to: Sender<News>, hwnd: HWND) -> Link {
         Link { to, hwnd: hwnd.0 as isize }
+    }
+    /// Menjalankan `f` di lingkaran utama.
+    pub fn run(&self, f: impl FnOnce(&mut App) + Send + 'static) {
+        self.send(News::Do(Box::new(f)));
     }
     pub fn send(&self, news: News) {
         if self.to.send(news).is_ok() {

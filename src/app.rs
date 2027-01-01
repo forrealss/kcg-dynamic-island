@@ -511,7 +511,7 @@ impl App {
     }
 
     /// Bergerak secepat layarnya atau pilihan pengguna, dan paling cepat 60 saat hemat baterai.
-    fn fps(&self) -> f64 {
+    pub fn fps(&self) -> f64 {
         let wanted = self.set.fps.map_or(self.mon.hz as f64, f64::from);
         if self.stats.saver { wanted.min(60.0) } else { wanted }
     }
@@ -1443,7 +1443,7 @@ impl App {
             _ => t.now(unix_ms()),
         }
     }
-    fn set_volume(&mut self, v: f32) {
+    pub fn set_volume(&mut self, v: f32) {
         let v = v.clamp(0.0, 1.0);
         self.volume = Some(v);
         self.dirty = true;
@@ -1745,7 +1745,7 @@ impl App {
         }
     }
 
-    fn act(&mut self, a: Act) {
+    pub fn act(&mut self, a: Act) {
         let (now, unix, local) = (self.now(), unix_ms(), clock::local());
         self.dirty = true;
         match a {
@@ -2008,6 +2008,7 @@ impl App {
     fn heard(&mut self, n: News, now: f64) {
         self.dirty |= self.ctl.open;
         match n {
+            News::Do(f) => f(self),
             News::Media(t) => {
                 let new = t.as_ref().map(Track::key) != self.track.as_ref().map(Track::key);
                 self.track = t;
@@ -2110,7 +2111,7 @@ impl App {
     }
 
     /// Mengambil cuaca bila sudah lama; aman dipanggil sering.
-    fn ensure_weather(&mut self, force: bool) {
+    pub fn ensure_weather(&mut self, force: bool) {
         let now = unix_ms() / 1000;
         let Some(p) = self.weather_city().cloned() else { return };
         let fresh = self.weather.as_ref().is_some_and(|w| now - w.at < 1800);
@@ -2221,6 +2222,16 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     shot(&mut a, "semua-halaman");
     a.show_all = false;
     parts::photos(&mut a, &shot);
+    for (light, color, name) in [(false, "", "gelap"), (true, "", "terang"), (false, "aksen", "aksen")] {
+        a.set.theme = if light { NotchTheme::Light } else { NotchTheme::Dark };
+        (a.th, a.set.bar_color) = (Theme::of(&a.set, light), color.into());
+        a.set.bar_right = vec![crate::settings::BarItem::Weather, crate::settings::BarItem::Cpu, crate::settings::BarItem::Ram, crate::settings::BarItem::Network, crate::settings::BarItem::Tray, crate::settings::BarItem::Language, crate::settings::BarItem::Bluetooth, crate::settings::BarItem::Wifi, crate::settings::BarItem::Volume, crate::settings::BarItem::Battery, crate::settings::BarItem::Search, crate::settings::BarItem::Control, crate::settings::BarItem::Clock];
+        if let Some(s) = parts::bar::Bar::photo(&mut a) {
+            let _ = std::fs::write(to.join(format!("bar-{name}.bmp")), bmp(&s));
+        }
+    }
+    (a.set.theme, a.set.bar_color) = (NotchTheme::Dark, String::new());
+    a.th = Theme::of(&a.set, false);
     for (right, name) in [(false, "kiri"), (true, "kanan")] {
         if let Some(s) = parts::stage::Stage::photo(&mut a, right) {
             let _ = std::fs::write(to.join(format!("jajar-{name}.bmp")), bmp(&s));

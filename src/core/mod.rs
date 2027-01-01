@@ -19,6 +19,7 @@ pub mod search;
 pub mod sha256;
 pub mod shelf;
 pub mod start;
+pub mod svg;
 pub mod tasks;
 pub mod timers;
 pub mod wallpaper;
