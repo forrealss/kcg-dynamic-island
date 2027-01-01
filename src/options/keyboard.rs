@@ -220,6 +220,12 @@ mod tests {
         assert_eq!(a.set, before);
         key(&mut a, VK_RETURN);
         assert!(a.options.as_ref().unwrap().menu.is_some());
+        key(&mut a, VK_RETURN);
+        if let Some(to) = std::env::var_os("HANZDECK_FOTO") {
+            let s = a.option_photo(section).unwrap();
+            std::fs::write(std::path::PathBuf::from(to).join("atur-keyboard.bmp"), crate::app::bmp(&s)).unwrap();
+        }
+        key(&mut a, VK_RETURN);
         key(&mut a, VK_DOWN);
         assert!(a.options.as_ref().unwrap().menu.is_some() && a.set != before);
         key(&mut a, VK_RETURN);

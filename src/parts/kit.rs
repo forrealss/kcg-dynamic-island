@@ -79,6 +79,7 @@ pub fn photos(a: &mut crate::app::App, shot: &dyn Fn(&mut crate::app::App, &str)
         shot(a, name);
         a.aim(None);
     };
+    point(a, Page::Control, "ubin-petunjuk", (420.0, 84.0));
     both(a, Page::Tasks, "tugas");
     point(a, Page::Tasks, "tugas-petunjuk", (646.0, 299.0));
     both(a, Page::Water, "air-cincin");
