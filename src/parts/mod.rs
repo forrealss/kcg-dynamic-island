@@ -4,49 +4,49 @@
 //! sebagai `Act::Part(nama, perintah, angka)`, dan hasil kerja thread latar sebagai `News::Part(nama, isi)`.
 //! Untuk menambah fitur: buat berkasnya, lalu daftarkan di `all`.
 pub mod bar;
-pub mod capture;
-pub mod color;
-pub mod dock_icons;
-pub mod flyout;
-pub mod glass;
-pub mod links;
-pub mod marks;
-pub mod lyric;
-pub mod load;
 pub mod calendar;
 pub mod capture;
 pub mod chat;
 pub mod coding;
+pub mod color;
+pub mod dock_icons;
+pub mod flyout;
+pub mod glass;
 pub mod kit;
+pub mod links;
+pub mod load;
+pub mod lyric;
+pub mod marks;
 pub mod menu;
 pub mod money;
 pub mod notices;
 pub mod pictures;
 pub mod preview;
 pub mod prompter;
-pub mod running;
-pub mod status;
-pub mod sensor;
-pub mod watch;
-pub mod work;
 pub mod reminders;
+pub mod running;
 pub mod search;
+pub mod sensor;
 pub mod shelf;
 pub mod stack;
 pub mod stage;
 pub mod standby;
 pub mod start;
+pub mod status;
 pub mod tasks;
 pub mod today;
 pub mod translate;
+pub mod wallpaper;
+pub mod watch;
 pub mod water;
 pub mod widget_art;
+pub mod work;
 
 use crate::{
     FieldId, Page,
     app::App,
     geom::Rect,
-    options::Rows,
+    options::{Paper, Rows},
     settings::Settings,
     theme::Color,
     ui::Ui,
@@ -151,6 +151,10 @@ pub trait Part: Any {
         &[]
     }
     fn rows(&self, a: &App, section: &str, r: &mut Rows) {}
+    /// Menggambar baris `Editor::Drawn` milik fitur ini, lalu mengembalikan tempat yang bisa diklik beserta perintahnya.
+    fn drawn(&self, a: &App, p: &Paper, what: &str, r: Rect) -> Vec<(Rect, Call)> {
+        vec![]
+    }
 }
 
 /// Semua fitur yang ada, menurut urutan pemanggilannya.
@@ -173,6 +177,7 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(start::Start::default())),
         Some(Box::new(bar::Bar::default())),
         Some(Box::new(lyric::Lyric::default())),
+        Some(Box::new(wallpaper::Wallpaper::new(store.0.clone()))),
         Some(Box::new(standby::Standby::default())),
         Some(Box::new(pictures::Pictures::default())),
         Some(Box::new(stage::Stage::default())),

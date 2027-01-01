@@ -66,6 +66,8 @@ pub enum Editor {
     Secret { id: FieldId, long: usize, enabled: bool, buttons: Vec<(&'static str, Action)> },
     /// Kolom selebar barisnya dengan tombol di ujungnya. Yang diketik disimpan di `App::fields`; Enter sama dengan tombolnya.
     Ask { id: FieldId, now: String, enabled: bool, button: (&'static str, Call) },
+    /// Digambar sendiri oleh fiturnya lewat `Part::drawn`. Lebar 0 berarti selebar barisnya, tanpa nama.
+    Drawn { part: &'static str, what: &'static str, size: (f32, f32) },
     /// Isi daftar yang bisa dimatikan dan dihapus.
     Listed { on: bool, switch: Call, remove: Call },
     None,
@@ -129,6 +131,8 @@ enum Hit {
     Pick(usize, usize),
     Slide(usize),
     Button(usize, usize),
+    /// Tempat di baris `Editor::Drawn`.
+    Call(Call),
     Accent(usize, usize),
     Swatch(usize, usize),
     Type(usize),
@@ -183,14 +187,14 @@ pub struct Options {
 }
 
 /// Warna jendela, dengan kepekatan yang selalu cukup untuk dibaca.
-struct Look {
-    ink: Color,
-    muted: Color,
-    mark: Color,
-    accent: Color,
+pub struct Look {
+    pub ink: Color,
+    pub muted: Color,
+    pub mark: Color,
+    pub accent: Color,
     hair: Color,
-    off: Color,
-    field: Color,
+    pub off: Color,
+    pub field: Color,
     menu: Color,
     wash: Color,
     rim: Color,
@@ -230,6 +234,45 @@ impl Look {
             edge: Color { a: if light { 0.55 } else { 0.33 }, ..accent },
         }
     }
+}
+
+/// Alat untuk fitur yang menggambar barisnya sendiri.
+pub struct Paper<'a> {
+    pub g: &'a Gfx,
+    pub look: &'a Look,
+    mouse: Option<(f32, f32)>,
+    pressed: Option<Hit>,
+}
+impl Paper<'_> {
+    pub fn over(&self, r: Rect) -> bool {
+        self.mouse.is_some_and(|m| r.has(m))
+    }
+    /// Lebar tombol dengan tulisan ini.
+    pub fn wide(&self, label: &str) -> f32 {
+        button_width(self.g, label)
+    }
+    /// Menggambar tombol; `call` perintahnya, supaya yang sedang ditekan tampak tertekan. `main` untuk tombol utama.
+    pub fn button(&self, r: Rect, label: &str, on: bool, main: bool, call: Call) {
+        let down = on && self.pressed == Some(Hit::Call(call)) && self.over(r);
+        draw_button(self.g, self.look, r, label, on, down, on && self.over(r), main);
+    }
+}
+/// Tombol di jendela Pengaturan.
+#[allow(clippy::too_many_arguments)]
+fn draw_button(g: &Gfx, look: &Look, r: Rect, label: &str, on: bool, down: bool, over: bool, main: bool) {
+    let share = if !on { 0.45 } else if down { 0.75 } else { 1.0 };
+    let ink = if main {
+        g.fill(r, 8.0, look.accent.fade(share));
+        if look.accent.contrast(WHITE) >= 3.0 { WHITE } else { rgb(0x181C24) }
+    } else {
+        g.fade_fill(r, 8.0, look.button.0.fade(share), look.button.1.fade(share));
+        g.frame(r.inset(0.5, 0.5), 8.0, look.rim, 1.0);
+        look.ink
+    };
+    if over {
+        g.fill(r, 8.0, look.wash);
+    }
+    g.text(label, r, Txt::new(13.0, ink.fade(share)).center());
 }
 
 const BACK: [(&str, &str); 8] = [("Biru malam", "#16213A"), ("Arang", "#1E1F24"), ("Hutan", "#12291F"), ("Anggur", "#3A1626"), ("Kopi", "#2B1D14"), ("Ungu tua", "#2A1C4A"), ("Krem", "#F3E9D8"), ("Kabut", "#DDE3EA")];
@@ -297,6 +340,12 @@ impl App {
         let mut next = self.set.clone();
         f(&mut next);
         self.use_settings(next);
+        if let Some(o) = &mut self.options {
+            o.dirty = true;
+        }
+    }
+    /// Menggambar ulang jendela ini bila terbuka.
+    pub fn repaint_options(&mut self) {
         if let Some(o) = &mut self.options {
             o.dirty = true;
         }
@@ -703,6 +752,7 @@ impl App {
                     }
                 }
             }
+            Hit::Call(c) => self.order(c),
             Hit::City(n) => {
                 let Some((weather, Some(found), _)) = o.city.take() else { return };
                 o.typing = None;
@@ -958,14 +1008,7 @@ impl Options {
     }
 
     fn button(&mut self, g: &Gfx, look: &Look, r: Rect, label: &str, hit: Hit, on: bool) {
-        let down = self.pressed == Some(hit);
-        let share = if !on { 0.45 } else if down { 0.75 } else { 1.0 };
-        g.fade_fill(r, 8.0, look.button.0.fade(share), look.button.1.fade(share));
-        g.frame(r.inset(0.5, 0.5), 8.0, look.rim, 1.0);
-        if on && self.over(r) {
-            g.fill(r, 8.0, look.wash);
-        }
-        g.text(label, r, Txt::new(13.0, look.ink.fade(share)).center());
+        draw_button(g, look, r, label, on, on && self.pressed == Some(hit), on && self.over(r), false);
         if on {
             self.hits.push((r, hit));
         }
@@ -1033,14 +1076,23 @@ impl Options {
                         g.fill(at.inset(-8.0, 1.0), 10.0, look.accent.fade(0.25 * left));
                         self.dirty = true;
                     }
-                    self.draw_item(g, look, i, item, at, now);
+                    self.draw_item(app, look, i, item, at, now);
                 }
             }
         }
         y - r.y + 4.0
     }
 
-    fn draw_item(&mut self, g: &Gfx, look: &Look, i: usize, item: &Item, mut at: Rect, now: f64) {
+    fn draw_item(&mut self, app: &App, look: &Look, i: usize, item: &Item, mut at: Rect, now: f64) {
+        let g = app.gfx();
+        if let Editor::Drawn { part, what, size } = &item.editor {
+            let b = if size.0 > 0.0 { rect(at.right() - size.0, at.y + 10.0, size.0, size.1) } else { at };
+            let paper = Paper { g, look, mouse: self.mouse.filter(|_| self.menu.is_none() && self.city.is_none()), pressed: self.pressed };
+            let spots = app.parts.iter().flatten().find(|p| p.name() == *part).map_or(vec![], |p| p.drawn(app, &paper, what, b));
+            self.hits.extend(spots.into_iter().map(|(r, call)| (r, Hit::Call(call))));
+            at.w -= size.0 + 16.0;
+            return g.text(&item.label, at, Txt::new(14.0, look.ink).wrap());
+        }
         if let Editor::Lines { now: text, .. } = &item.editor {
             let b = at.inset(0.0, 8.0);
             return self.draw_entry(g, look, i, text, "", b, now);
@@ -1156,8 +1208,8 @@ impl Options {
             }
             Editor::Entry { now: text, hint, .. } => self.draw_entry(g, look, i, text, hint, rect(editor.x, mid - 16.5, editor.w, 33.0), now),
             Editor::Said(text, all) => {
-                g.text(text, editor, Txt::new(13.5, look.ink.fade(0.72)));
                 let mut x = editor.right() - all.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>() + 8.0;
+                g.text(text, rect(editor.x, editor.y, x - 8.0 - editor.x, editor.h), Txt::new(13.5, look.ink.fade(0.72)));
                 for (n, (label, _)) in all.iter().enumerate() {
                     let w = button_width(g, label);
                     self.button(g, look, rect(x, mid - 15.5, w, 31.0), label, Hit::Button(i, n), true);
@@ -1177,7 +1229,7 @@ impl Options {
                     x += w + 8.0;
                 }
             }
-            Editor::Lines { .. } | Editor::Text { .. } | Editor::Ask { .. } | Editor::None => {}
+            Editor::Lines { .. } | Editor::Text { .. } | Editor::Ask { .. } | Editor::Drawn { .. } | Editor::None => {}
         }
     }
 
@@ -1346,15 +1398,17 @@ fn editor_width(g: &Gfx, e: &Editor, room: f32) -> f32 {
         Editor::Turn { .. } => 46.0,
         Editor::Color { .. } => 284.0,
         Editor::Entry { .. } => 260.0,
-        Editor::Said(text, all) => g.width(text, Txt::new(13.5, WHITE)) + 10.0 + all.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>() - 8.0,
+        Editor::Drawn { size, .. } => size.0,
+        Editor::Said(text, all) => g.width(text, Txt::new(13.5, WHITE)).min(SAID) + 10.0 + all.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>() - 8.0,
         Editor::Secret { buttons, .. } => SECRET + buttons.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>(),
         Editor::Lines { .. } | Editor::Text { .. } | Editor::Ask { .. } | Editor::None => 0.0,
     }
 }
 
-/// Tinggi judul di atas kolom `Editor::Text`, dan lebar kolom rahasia.
+/// Tinggi judul di atas kolom `Editor::Text`, lebar kolom rahasia, dan lebar terbanyak keterangan di depan tombol.
 const TITLE: f32 = 34.0;
 const SECRET: f32 = 196.0;
+const SAID: f32 = 190.0;
 
 /// `live` isi kolomnya selagi diketik.
 fn row_height(g: &Gfx, r: &Row, w: f32, live: Option<&str>) -> f32 {
@@ -1365,6 +1419,7 @@ fn row_height(g: &Gfx, r: &Row, w: f32, live: Option<&str>) -> f32 {
         Row::Note(text) => g.measure(text, Txt::new(12.5, WHITE).wrap(), (w - 34.0).min(620.0)).1 + 15.0,
         Row::Item(Item { editor: Editor::Lines { .. }, .. }) => 150.0,
         Row::Item(Item { editor: Editor::Ask { .. }, .. }) => 50.0,
+        Row::Item(Item { editor: Editor::Drawn { size, .. }, .. }) => size.1 + if size.0 > 0.0 { 20.0 } else { 0.0 },
         Row::Item(Item { editor: Editor::Text { now, .. }, .. }) => TITLE + (g.measure(live.unwrap_or(now), entry_text(WHITE, true), w - 54.0).1 + 18.0).clamp(74.0, 160.0).ceil() + 10.0,
         Row::Item(i) => {
             let lead = if i.grip.is_some() { 26.0 } else { 0.0 } + if i.icon.is_some() { 42.0 } else { 0.0 } + if i.dot.is_some() { 20.0 } else { 0.0 };

@@ -365,9 +365,10 @@ impl Wallpaper {
         let (x, y) = (r.cx() - (w1 + 8.0 + w2) / 2.0, stage.bottom() + 10.0);
         let (one, two) = (rect(x, y, w1, 31.0), rect(x + w1 + 8.0, y, w2, 31.0));
         let (can_set, can_restore) = (matches!(seen, Some(Some(_))) && !self.busy, !self.saved.originals.is_empty() && !self.busy);
-        p.button(one, &set, can_set, true);
-        p.button(two, &back, can_restore, false);
-        [(one, "pasang", can_set), (two, "pulihkan", can_restore)].into_iter().filter(|x| x.2).map(|x| (x.0, ("wallpaper", x.1, 0))).collect()
+        let calls: [Call; 2] = [("wallpaper", "pasang", 0), ("wallpaper", "pulihkan", 0)];
+        p.button(one, &set, can_set, true, calls[0]);
+        p.button(two, &back, can_restore, false, calls[1]);
+        [(one, calls[0], can_set), (two, calls[1], can_restore)].into_iter().filter(|x| x.2).map(|x| (x.0, x.1)).collect()
     }
     /// Pilihan palet, lalu tombol untuk mengacak bentuknya.
     fn draw_palettes(&self, a: &App, p: &Paper, r: Rect) -> Vec<(Rect, Call)> {
@@ -388,7 +389,7 @@ impl Wallpaper {
         }
         let label = t("Variasi lain");
         let b = rect(r.x, r.bottom() - 31.0, p.wide(&label), 31.0);
-        p.button(b, &label, true, false);
+        p.button(b, &label, true, false, ("wallpaper", "variasi", 0));
         spots.push((b, ("wallpaper", "variasi", 0)));
         spots
     }
