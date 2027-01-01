@@ -53,7 +53,7 @@ impl Running {
     fn load(&mut self, a: &App, now: f64) {
         self.matched = now;
         let link = a.link();
-        std::thread::spawn(move || link.send(crate::news::News::Part("jendela", Box::new(AppMatch::new(crate::win::apps::installed())))));
+        std::thread::spawn(move || link.send(crate::news::News::Part("jendela", Box::new(AppMatch::new(crate::win::apps::installed().into_iter().map(|a| KnownApp { name: a.name, target: a.target, path: a.path }))))));
     }
     pub fn read(&mut self, a: &App) {
         self.known.own = a.set.dock_items.iter().flat_map(|i| i.items.iter().chain([i])).filter(|i| !i.id.is_empty()).map(|i| i.id.to_lowercase()).collect();
