@@ -369,6 +369,7 @@ impl Notices {
     fn paint_line(&self, a: &App, ui: &mut Ui, l: &Line, row: Rect) {
         if let Some(n) = l.notice {
             ui.row(row, false, act("buka", n.id as i64));
+            ui.tip(row, f("Buka {0}", &[&n.app]), false);
         } else if ui.over(row) {
             ui.g.fill(row, 10.0, ui.th.hover);
         }
@@ -386,7 +387,7 @@ impl Notices {
         }
         if let Some(n) = l.notice {
             let b = rect(r.right() - 22.0, row.cy() - 13.0, 26.0, 26.0);
-            ui.icon_button(b, "\u{E711}", 11.0, ui.th.fg, act("hapus", n.id as i64), true);
+            ui.icon_button(b, "\u{E711}", 11.0, ui.th.fg, &t("Hapus notifikasi"), act("hapus", n.id as i64), true);
             r.cut_right(28.0);
         }
         let (hour, now) = (clock::hm(l.at), clock::local());

@@ -3,11 +3,12 @@ mod load;
 mod markdown;
 mod text;
 
-use super::{Part, menu::Item};
+use super::{Part, flyout::Asked, menu::Item};
 use crate::{
     Act,
     app::App,
     core::{media::clock, shelf::name_of},
+    field::Go,
     geom::{Rect, rect},
     gfx::{Picture, Surface},
     lang::{f, t},
@@ -85,6 +86,7 @@ struct Window {
     /// Guliran ke bawah dan ke samping.
     at: (f32, f32),
     mouse: Option<(f32, f32)>,
+    asked: Asked,
     hits: Vec<Hit>,
     pressed: Option<Act>,
     hold: Hold,
@@ -142,6 +144,7 @@ impl Window {
             dirty: false,
             at: (0.0, 0.0),
             mouse: None,
+            asked: Asked::default(),
             hits: vec![],
             pressed: None,
             hold: Hold::Nothing,
@@ -238,6 +241,7 @@ impl Window {
             g.fill(rect(r.x + 4.0 + side.2, r.bottom() - 9.0, side.1, 6.0), 3.0, grip);
         }
         self.hits = ui.hits;
+        self.asked.tell(a, ui.tip.take(), th);
         g.end()?;
         self.pictures(s);
         Ok(())
@@ -248,9 +252,9 @@ impl Window {
         let mut r = rect(0.0, 0.0, self.size.0, HEAD);
         ui.g.fill(r, 0.0, ui.th.panel.fade(1.0));
         r.cut_right(10.0);
-        ui.icon_button(r.cut_right(34.0).center(34.0, 30.0), "\u{E711}", 15.0, fg, act("tutup"), true);
+        ui.icon_button(r.cut_right(34.0).center(34.0, 30.0), "\u{E711}", 15.0, fg, &t("Tutup"), act("tutup"), true);
         r.cut_right(4.0);
-        ui.icon_button(r.cut_right(34.0).center(34.0, 30.0), "\u{E8C8}", 15.0, fg, act("rak"), true);
+        ui.icon_button(r.cut_right(34.0).center(34.0, 30.0), "\u{E8C8}", 15.0, fg, &t("Taruh di rak"), act("rak"), true);
         r.cut_right(8.0);
         let label = t("Buka");
         let wide = ui.g.width(&label, ui.plain(13.0)) + 28.0;
@@ -471,7 +475,7 @@ fn archive(ui: &mut Ui, all: &[(String, String)], more: usize, r: Rect, at: f32)
 fn player(ui: &mut Ui, r: Rect, film: Option<&Film>, playing: bool, held: Option<f32>) {
     let mut r = rect(r.x + 14.0, r.y + 8.0, r.w - 28.0, 32.0);
     let fg = ui.th.fg;
-    ui.icon_button(r.cut_left(34.0).center(34.0, 30.0), if playing { "\u{E769}" } else { "\u{E768}" }, 15.0, fg, act("putar"), true);
+    ui.icon_button(r.cut_left(34.0).center(34.0, 30.0), if playing { "\u{E769}" } else { "\u{E768}" }, 15.0, fg, &t(if playing { "Jeda" } else { "Putar" }), act("putar"), true);
     let length = film.and_then(Film::length);
     let at = held.and_then(|h| length.map(|l| l * h as f64)).unwrap_or_else(|| film.map_or(0.0, Film::at));
     let ms = |s: f64| clock((s * 1000.0) as i64);
@@ -566,6 +570,28 @@ impl Preview {
         let ctrl = window::held(VK_CONTROL);
         let Some(w) = &mut self.window else { return };
         let page = w.body().h - 40.0;
+        // Dengan Shift, panahnya memilih teks dan layarnya mengikuti ujung pilihan itu.
+        if window::held(VK_SHIFT)
+            && let View::Text(v) = &mut w.view
+        {
+            let rows = (page / 20.0) as isize;
+            let moved = match k {
+                VK_LEFT => v.stretch(if ctrl { Go::WordLeft } else { Go::Left }),
+                VK_RIGHT => v.stretch(if ctrl { Go::WordRight } else { Go::Right }),
+                VK_HOME => v.stretch(if ctrl { Go::Start } else { Go::Home }),
+                VK_END => v.stretch(if ctrl { Go::Finish } else { Go::End }),
+                VK_UP => v.stretch_rows(-1),
+                VK_DOWN => v.stretch_rows(1),
+                VK_PRIOR => v.stretch_rows(-rows),
+                VK_NEXT => v.stretch_rows(rows),
+                _ => None,
+            };
+            if let Some((top, bottom)) = moved {
+                let (at, tall) = (w.at.0, page + 40.0);
+                w.dirty = true;
+                return w.scroll(if top < at { top - at } else if bottom > at + tall { bottom - at - tall } else { 0.0 }, 0.0);
+            }
+        }
         match k {
             VK_UP => w.scroll(-40.0, 0.0),
             VK_DOWN => w.scroll(40.0, 0.0),

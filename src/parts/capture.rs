@@ -1,7 +1,7 @@
 //! Tangkapan layar: seluruh layar, daerah atau jendela pilihan, atau tulisannya saja.
 //! Perintahnya: "pilih" dan "daerah" membuka layar pilihan, "penuh" menangkap monitor tempat mouse berada,
 //! dan "teks" menyalin tulisan di daerah pilihan (angka 1 menyerahkannya ke halaman Terjemahan).
-use super::Part;
+use super::{Part, lyric::Lyric};
 use crate::{
     Page,
     app::{Alert, App, Badge},
@@ -82,6 +82,8 @@ struct Stage {
 #[derive(Default)]
 pub struct Capture {
     busy: bool,
+    /// Jendela HanzDeck yang disembunyikan selama layarnya ditangkap.
+    hidden: Vec<isize>,
     stage: Option<Stage>,
     /// Berkas yang disimpan selama HanzDeck berjalan, untuk tombol di kartunya.
     files: Vec<String>,
@@ -253,13 +255,14 @@ impl Capture {
         self.busy = true;
         let windows = if goal == Goal::Whole { vec![] } else { capture::windows() };
         // Tangkapan layar lebih berguna tanpa notch, seperti pada laptop yang notch-nya memang fisik.
-        let hidden = !a.set.capture_shows_notch;
-        if hidden {
-            capture::hide(a.hwnd(), true);
-        }
-        let link = a.link();
+        let mine = [Some(a.hwnd().0 as isize), a.part::<Lyric>().and_then(Lyric::window)];
+        self.hidden = mine.into_iter().flatten().filter(|_| !a.set.capture_shows_notch).collect();
+        // Panel Pusat Kontrol yang sedang masuk lagi setelah ubin tangkapannya diklik.
+        self.hidden.extend(a.leaving_shade());
+        self.hidden.iter().for_each(|w| capture::hide(*w, true));
+        let (link, wait) = (a.link(), !self.hidden.is_empty());
         std::thread::spawn(move || {
-            if hidden {
+            if wait {
                 std::thread::sleep(Duration::from_millis(70)); // menunggu Windows menggambar ulang layar tanpanya
             }
             link.send(crate::news::News::Part("tangkap", Box::new(News::Grabbed(capture::grab(), goal, windows))));
@@ -422,7 +425,7 @@ impl Part for Capture {
         match *news {
             News::Grabbed(shot, goal, windows) => {
                 self.busy = false;
-                capture::hide(a.hwnd(), false);
+                self.hidden.drain(..).for_each(|w| capture::hide(w, false));
                 match shot {
                     None => a.announce(Alert::new("\u{E783}", t("Layar tidak bisa ditangkap"), t("Windows menolak permintaannya. Coba lagi.")), now),
                     Some(shot) if goal == Goal::Whole => {

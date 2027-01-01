@@ -2,6 +2,7 @@
 //! Isinya digambar dan diklik dengan kode yang sama dengan notch; selama itu keadaan papannya ditukar.
 use super::*;
 use crate::{
+    parts::flyout::Asked,
     settings::ControlSize,
     win::{
         appwindows,
@@ -31,6 +32,7 @@ pub struct Board {
     pressed: Option<Act>,
     drag: Option<Drag>,
     focus: Option<FieldId>,
+    asked: Asked,
 }
 
 pub struct Shade {
@@ -71,9 +73,6 @@ impl Board {
     pub fn has_hits(&self) -> bool {
         !self.hits.is_empty()
     }
-    pub fn focused(&self) -> bool {
-        self.focus.is_some()
-    }
     pub fn set_focus(&mut self, id: Option<FieldId>) {
         self.focus = id;
     }
@@ -105,20 +104,22 @@ pub type View = (f32, f32, f32);
 impl App {
     /// Menggambar `draw` ke `surface` untuk jendela milik sebuah fitur, dan mencatat kliknya di `board`.
     pub fn draw_board(&mut self, board: &mut Board, view: View, surface: &Surface, th: Theme, draw: impl FnOnce(&App, &mut Ui)) {
-        self.on_board(board, view, |a| {
+        let tip = self.on_board(board, view, |a| {
             let (g, (z, ox, oy)) = (&a.g, view);
             if g.begin(surface).is_err() {
-                return;
+                return None;
             }
             g.alpha.set(1.0);
             g.place(z, ox, oy);
             let mouse = a.mouse.filter(|_| a.drag.is_none()).map(|(x, y)| ((x - ox) / z, (y - oy) / z));
             let mut ui = Ui::new(g, th, mouse, a.pressed.clone(), &a.scrolls);
             draw(a, &mut ui);
-            let out = (ui.hits, ui.scrolled, ui.fields, ui.rights);
+            let (tip, out) = (ui.tip, (ui.hits, ui.scrolled, ui.fields, ui.rights));
             let _ = g.end();
             (a.hits, a.scrolled, a.fields_at, a.rights) = out;
+            tip
         });
+        board.asked.tell(self, tip, th);
     }
     /// Seperti `draw_board`, tetapi hanya melukis ulang daerah `part` (piksel). Yang bisa diklik tidak berubah.
     pub fn draw_board_part(&mut self, board: &mut Board, view: View, surface: &Surface, part: Rect, th: Theme, draw: impl FnOnce(&App, &mut Ui)) {
@@ -135,13 +136,18 @@ impl App {
     }
     /// Mengolah masukan jendela milik sebuah fitur: sorotan, klik, penggeser, gulir, dan ketikan.
     pub fn board_input(&mut self, board: &mut Board, view: View, layer: &Layer, pane: Pane) {
-        if let Pane::Move(..) = pane {
+        if let Pane::Move(x, y) = pane {
             layer.track();
+            let shape = self.on_board(board, view, |a| a.cursor_at(a.at(x as f32, y as f32)));
+            window::cursor_over(layer.hwnd, shape);
         }
         self.board_pane(board, view, pane);
     }
     /// Seperti `board_input`, untuk jendela yang meminta sendiri kabar saat mouse meninggalkannya.
     pub fn board_pane(&mut self, board: &mut Board, view: View, pane: Pane) {
+        if !matches!(pane, Pane::Move(..) | Pane::Leave) {
+            self.hide_tip();
+        }
         self.on_board(board, view, |a| {
             let input = match pane {
                 Pane::Move(x, y) => return a.board_move(x, y),
@@ -159,6 +165,14 @@ impl App {
             };
             a.input(input);
         });
+    }
+    /// Bentuk kursor di titik ini, menurut yang terakhir digambar di sana.
+    pub(super) fn cursor_at(&self, m: (f32, f32)) -> window::Shape {
+        match self.hits.iter().rposition(|h| h.area.has(m)).map(|i| (i, &self.hits[i].act)) {
+            Some((_, Act::Focus(_))) => window::Shape::Text,
+            Some((_, Act::LyricAt(_)) | (0, Act::Dismiss)) => window::Shape::Hand,
+            _ => window::Shape::Arrow,
+        }
     }
     fn board_move(&mut self, x: i32, y: i32) {
         self.mouse = Some((x as f32, y as f32));
@@ -222,6 +236,10 @@ impl App {
         self.shade.as_ref().filter(|s| s.open).map(|s| s.page)
     }
     /// Ada panel samping yang terlihat di layar ini.
+    /// Jendela panel samping yang sedang masuk lagi.
+    pub fn leaving_shade(&self) -> Option<isize> {
+        self.shade.as_ref().filter(|s| !s.open).map(|s| s.layer.id())
+    }
     pub fn shade_on(&self, device: &str) -> bool {
         self.shade.as_ref().is_some_and(|s| s.monitor.device == device)
     }
@@ -351,13 +369,14 @@ impl App {
         if let Some(surface) = s.layer.take((w * dpi).ceil() as i32, (h * dpi).ceil() as i32) {
             let shift = (s.shown(now) - 1.0) * (s.card.1 + BELOW);
             let card = rect(EDGE, BELOW, s.card.0, s.card.1);
-            let _ = self.hosted(&mut s, |a| a.draw_shade(&surface, card, shift, dpi, now));
+            let tip = self.hosted(&mut s, |a| a.draw_shade(&surface, card, shift, dpi)).unwrap_or_default();
+            s.board.asked.tell(self, tip, self.th);
             s.layer.present(surface, s.x, s.y, 1.0);
         }
         s.stale = moving;
         self.shade = Some(s);
     }
-    fn draw_shade(&mut self, surface: &Surface, card: Rect, shift: f32, dpi: f32, now: f64) -> windows::core::Result<()> {
+    fn draw_shade(&mut self, surface: &Surface, card: Rect, shift: f32, dpi: f32) -> windows::core::Result<Option<(Rect, String, f64)>> {
         let g = &self.g;
         g.begin(surface)?;
         g.alpha.set(1.0);
@@ -373,13 +392,12 @@ impl App {
         let mut ui = Ui::new(g, self.th, mouse, self.pressed.clone(), &self.scrolls);
         let tall = pages::height(self);
         pages::paint(self, &mut ui, rect(0.0, NAV, self.wide, tall - NAV));
-        let out = (ui.hits, ui.scrolled, ui.fields, ui.rights);
+        let (tip, out) = (ui.tip, (ui.hits, ui.scrolled, ui.fields, ui.rights));
         g.place(dpi, 0.0, shift * dpi);
         g.fill(rect(card.cx() - 20.0, card.bottom() - GRIP / 2.0 - 2.0, 40.0, 4.0), 2.0, self.th.faint);
         g.end()?;
         (self.hits, self.scrolled, self.fields_at, self.rights) = out;
-        let _ = now;
-        Ok(())
+        Ok(tip)
     }
 
     /// Masukan untuk jendela panel samping; salah bila bukan miliknya.
@@ -411,7 +429,12 @@ impl App {
             Pane::Key(k) if k == VK_ESCAPE.0 && s.board.focus.is_none() && !self.power_menu => leave = Some(true),
             Pane::Move(x, y) => {
                 s.layer.track();
-                self.hosted(&mut s, |a| a.board_move(x, y));
+                let grip = on_grip(y);
+                let shape = self.hosted(&mut s, |a| {
+                    a.board_move(x, y);
+                    a.cursor_at(a.at(x as f32, y as f32))
+                });
+                window::cursor_over(s.layer.hwnd, if grip { window::Shape::Hand } else { shape });
             }
             Pane::Leave => s.board.mouse = None,
             Pane::Close => leave = Some(true),
@@ -460,7 +483,7 @@ impl App {
         let (w, h) = (s.card.0 + 2.0 * EDGE, s.card.1 + BELOW + EDGE);
         let surface = Surface::new((w * 1.5).ceil() as i32, (h * 1.5).ceil() as i32).ok()?;
         let card = rect(EDGE, BELOW, s.card.0, s.card.1);
-        self.hosted(&mut s, |a| a.draw_shade(&surface, card, 0.0, 1.5, 0.0)).ok()?;
+        self.hosted(&mut s, |a| a.draw_shade(&surface, card, 0.0, 1.5)).ok()?;
         Some(surface)
     }
 }

@@ -8,7 +8,7 @@ use crate::{
     gfx::{Picture, Txt},
     lang::{f, t},
     news::News,
-    options::{Action, Editor, Paper, Rows},
+    options::{Action, Editor, Paper, Rows, VALUE},
     settings::{Settings, Store, WallpaperKind, WallpaperRotation},
     theme::{Color, rgb, rgba},
     win::{
@@ -279,7 +279,6 @@ impl<D: Desk> Job<D> {
 }
 
 /// Saat HanzDeck dihapus: wallpaper asli kembali, kecuali pengguna sudah memilih gambar lain.
-#[cfg_attr(test, allow(dead_code))]
 pub fn undo(folder: &Path) {
     let folder = folder.join("wallpaper");
     let mut job = Job { saved: Store(folder.clone()).load("asli.json"), folder, desk: Windows };
@@ -381,6 +380,7 @@ impl Wallpaper {
             let colors: Vec<Color> = if n < 0 { PALETTES.iter().take(9).step_by(2).map(|x| rgb(x.1[2])).collect() } else { PALETTES[n as usize].1.iter().map(|c| rgb(*c)).collect() };
             p.g.sweep(fill, 7.0, &colors, 35.0);
             p.g.frame(fill.inset(0.5, 0.5), 7.0, rgba(0x808080, 0x60), 1.0);
+            p.tip(b, t(if n < 0 { "Acak" } else { PALETTES[n as usize].0 }));
             let chosen = a.set.wallpaper_palette == n;
             if chosen || p.over(b) {
                 p.g.frame(b.inset(1.0, 1.0), 11.0, if chosen { p.look.mark } else { p.look.off }, 2.0);
@@ -524,7 +524,8 @@ impl Part for Wallpaper {
         }
         if !plan.painted() {
             let name = if plan.image.is_empty() { t("Belum dipilih") } else { Path::new(&plan.image).file_name().map_or(plan.image.clone(), |n| n.to_string_lossy().into_owned()) };
-            r.item(t("Gambar"), Editor::Said(name, vec![("Pilih gambar", Action::Part(("wallpaper", "gambar", 0))), ("Pilih folder", Action::Part(("wallpaper", "folder", 0)))]));
+            let item = r.item(t("Gambar"), Editor::Said(name, vec![("Pilih gambar", Action::Part(("wallpaper", "gambar", 0))), ("Pilih folder", Action::Part(("wallpaper", "folder", 0)))]));
+            item.tips = vec![(VALUE, plan.image.clone()), (1, t("Foto di folder ini bergantian bila penggantian otomatis dinyalakan"))];
         }
         if plan.kind == WallpaperKind::Photo {
             r.choice("Penempatan foto", &[("Penuhi layar", false), ("Utuh, sisanya buram", true)], s.wallpaper_whole, |s, v| s.wallpaper_whole = v);

@@ -159,7 +159,6 @@ pub fn open_or(target: &str, arguments: &str, failed: impl FnOnce() + Send + 'st
 
 /// Membuka berkas dengan aplikasi Microsoft Store tertentu, yang tidak punya berkas program untuk dijalankan langsung.
 /// Salah bila aplikasinya tidak menerima berkas seperti ini. Dipanggil dari thread yang COM-nya STA.
-#[allow(dead_code)]
 pub fn open_files(id: &str, files: &[String]) -> bool {
     let attempt = |file: &String| -> Result<()> {
         unsafe {

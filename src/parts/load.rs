@@ -1,7 +1,7 @@
 //! Panel di bawah angka CPU, RAM, GPU, suhu, dan kipas di bar atas dan Dock. Susunannya sama: angka, satu menit terakhir,
 //! lalu aplikasi penyebabnya. Isinya berbeda, sesuai yang ingin diketahui saat angka itu diklik.
 use super::{
-    Part, glass,
+    Part, flyout::Asked, glass,
     running::Running,
     sensor::{MOST_FANS, MOST_GPUS, Sensors},
 };
@@ -215,6 +215,7 @@ struct Panel {
     graphs: Vec<Rect>,
     list: Rect,
     mouse: Option<(f32, f32)>,
+    asked: Asked,
     pressed: Option<Act>,
     hits: Vec<Hit>,
 }
@@ -229,7 +230,6 @@ pub struct Load {
 
 /// Membuka panel untuk angka `item` di bar atas atau Dock, atau menutupnya bila ikonnya diklik lagi.
 /// `area` letak ikonnya di layar dalam piksel: kiri, atas, lebar, tinggi. `above` berarti panelnya muncul ke atas, untuk Dock.
-#[allow(dead_code)]
 pub fn open_load(a: &mut App, item: BarItem, monitor: &Monitor, area: Place, above: bool, now: f64) {
     a.with_part("beban", |p, a| {
         if let Some(l) = (p as &mut dyn Any).downcast_mut::<Load>() {
@@ -238,7 +238,6 @@ pub fn open_load(a: &mut App, item: BarItem, monitor: &Monitor, area: Place, abo
     });
 }
 
-#[allow(dead_code)]
 impl App {
     /// Panel beban sedang terbuka di layar ini, jadi bar atau Dock di sana tidak boleh bersembunyi.
     pub fn load_on(&self, device: &str) -> bool {
@@ -345,6 +344,7 @@ impl Load {
             graphs: vec![],
             list: Rect::default(),
             mouse: None,
+            asked: Asked::default(),
             pressed: None,
             hits: vec![],
         };
@@ -457,7 +457,8 @@ impl Panel {
         let top = if self.above { y - high } else { y + h }.min(m.top + m.h - high).max(m.top);
         self.at = (left, top);
         if let Some(surface) = self.layer.take(wide, high) {
-            let _ = self.paint(a, &surface, &blocks);
+            let tip = self.paint(a, &surface, &blocks).unwrap_or_default();
+            self.asked.tell(a, tip, self.theme);
             self.present(surface, now);
         }
     }
@@ -472,7 +473,7 @@ impl Panel {
         x >= self.at.0 && y >= self.at.1 && x < self.at.0 + self.size.0 && y < self.at.1 + self.size.1
     }
 
-    fn paint(&mut self, a: &App, s: &Surface, blocks: &[Block]) -> windows::core::Result<()> {
+    fn paint(&mut self, a: &App, s: &Surface, blocks: &[Block]) -> windows::core::Result<Option<(Rect, String, f64)>> {
         let (g, k, th) = (a.gfx(), self.monitor.dpi, self.theme);
         g.begin(s)?;
         g.place(k, 0.0, 0.0);
@@ -507,7 +508,7 @@ impl Panel {
         }
         g.end()?;
         self.hits = ui.hits;
-        Ok(())
+        Ok(ui.tip)
     }
 
     fn paint_graph(&mut self, ui: &Ui, r: Rect, graph: &Graph) {
@@ -595,11 +596,13 @@ impl Panel {
                 ui.text(&sure, button, Txt::new(12.0, RED).center());
             } else if !l.windows.is_empty() {
                 let fg = ui.th.fg;
-                ui.icon_button(side.center(26.0, 26.0), "\u{E711}", 11.0, fg, act("tutup", i), true);
+                ui.icon_button(side.center(26.0, 26.0), "\u{E711}", 11.0, fg, &f("Tutup {0}", &[&l.name]), act("tutup", i), true);
             }
             let value = ui.g.width(&l.value, ui.dim(12.5));
             ui.text(&l.value, rect(side.x - 6.0 - value, b.y, value + 1.0, b.h), ui.dim(12.5));
-            ui.text(&l.name, rect(b.x + 28.0, b.y, side.x - 14.0 - value - b.x - 28.0, b.h), ui.plain(13.0));
+            let name = rect(b.x + 28.0, b.y, side.x - 14.0 - value - b.x - 28.0, b.h);
+            ui.text(&l.name, name, ui.plain(13.0));
+            ui.tip(name, &l.name, false);
         }
     }
 

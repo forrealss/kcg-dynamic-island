@@ -132,12 +132,14 @@ fn paint_task(a: &App, ui: &mut Ui, row: Rect, t: &Task, group: Group, now: i64,
 
 pub fn notes(a: &App, ui: &mut Ui, r: Rect) {
     if a.notes.items.is_empty() {
-        let y = ui.empty(r, "Belum ada catatan", "Catatan tersimpan di komputer ini saja.", 46.0);
-        return ui.primary_button(rect(r.cx() - 65.0, y + 14.0, 130.0, 32.0), "Buat catatan", Act::NewNote);
+        let y = ui.empty(r, &tr("Belum ada catatan"), &tr("Catatan tersimpan di komputer ini dan bisa ditempel di desktop."), 46.0);
+        let label = tr("Buat catatan");
+        let w = ui.fit(&label, 130.0);
+        return ui.primary_button(rect(r.cx() - w / 2.0, y + 14.0, w, 32.0), &label, Act::NewNote);
     }
     let now = local();
     let when = |t: i64| if day_of(t) == day_of(now) { hm(t) } else { near_date(t, now) };
-    ui.soft_button(rect(24.0, NOTE.y, 200.0, 32.0), "Catatan baru", Act::NewNote, true);
+    ui.soft_button(rect(24.0, NOTE.y, 200.0, 32.0), &tr("Catatan baru"), Act::NewNote, true);
     let list = rect(24.0, NOTE.y + 40.0, 204.0, r.bottom() - NOTE.y - 54.0);
     ui.scroll(list, ScrollId::Notes, |ui, r| {
         for (i, n) in a.notes.items.iter().enumerate() {
@@ -145,21 +147,21 @@ pub fn notes(a: &App, ui: &mut Ui, r: Rect) {
             let chosen = n.id == a.note;
             ui.row(row, chosen, Act::OpenNote(n.id));
             let t = ui.plain(13.5);
-            ui.text(n.title(), rect(row.x + 10.0, row.y + 6.0, row.w - 20.0, 19.0), if chosen { t.bold() } else { t });
+            let title = if n.blank() { tr("Catatan baru") } else { n.title().to_owned() };
+            ui.text(&title, rect(row.x + 10.0, row.y + 6.0, row.w - 20.0, 19.0), if chosen { t.bold() } else { t });
             ui.text(&when(n.updated), rect(row.x + 10.0, row.y + 25.0, row.w - 20.0, 17.0), ui.dim(12.0));
         }
         a.notes.items.len() as f32 * 50.0
     });
     let empty = Field::default();
-    ui.field(NOTE, FieldId::Note, a.fields.get(&FieldId::Note).unwrap_or(&empty), "Tulis catatan", a.focus == Some(FieldId::Note), a.caret_on(), true);
+    ui.field(NOTE, FieldId::Note, a.fields.get(&FieldId::Note).unwrap_or(&empty), &tr("Tulis catatan"), a.focus == Some(FieldId::Note), a.caret_on(), true);
     let foot = rect(NOTE.x, NOTE.bottom() + 6.0, NOTE.w, 30.0);
     if let Some(n) = a.notes.find(a.note) {
-        ui.text(&format!("Diubah: {}", when(n.updated)), rect(foot.x + 4.0, foot.y, 220.0, 30.0), ui.dim(12.5));
+        ui.text(&f("Diubah: {0}", &[&when(n.updated)]), rect(foot.x + 4.0, foot.y, 220.0, 30.0), ui.dim(12.5));
     }
     let pinned = a.note_on_desk(a.note);
     let pin = rect(foot.right() - 102.0, foot.y, 34.0, 30.0);
-    ui.icon_button(pin, if pinned { "\u{E77A}" } else { "\u{E718}" }, 15.0, ui.th.fg, Act::Part("widget", "catatan", a.note as i64), true);
-    ui.tip(pin, tr(if pinned { "Lepas dari desktop" } else { "Tempel di desktop" }), false);
-    ui.icon_button(rect(foot.right() - 34.0, foot.y, 34.0, 30.0), "\u{E74D}", 15.0, ui.th.fg, Act::RemoveNote, true);
-    ui.icon_button(rect(foot.right() - 68.0, foot.y, 34.0, 30.0), "\u{E8C8}", 15.0, ui.th.fg, Act::CopyNote, true);
+    ui.icon_button(pin, if pinned { "\u{E77A}" } else { "\u{E718}" }, 15.0, ui.th.fg, &tr(if pinned { "Lepas dari desktop" } else { "Tempel di desktop" }), Act::Part("widget", "catatan", a.note as i64), true);
+    ui.icon_button(rect(foot.right() - 34.0, foot.y, 34.0, 30.0), "\u{E74D}", 15.0, ui.th.fg, &tr("Hapus catatan"), Act::RemoveNote, true);
+    ui.icon_button(rect(foot.right() - 68.0, foot.y, 34.0, 30.0), "\u{E8C8}", 15.0, ui.th.fg, &tr("Salin"), Act::CopyNote, true);
 }

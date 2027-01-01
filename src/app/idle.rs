@@ -52,7 +52,7 @@ impl Hud {
         Hud { icon, text: String::new(), level: Some(level), value: format!("{:.0}%", level * 100.0), warn: false }
     }
     pub fn volume(level: f32, muted: bool) -> Hud {
-        if muted { Hud { value: "Disenyapkan".into(), level: Some(0.0), ..Hud::text("\u{E74F}", "") } } else { Hud::level(pages::volume_icon(level), level) }
+        if muted { Hud { value: lang::t("Disenyapkan"), level: Some(0.0), ..Hud::text("\u{E74F}", "") } } else { Hud::level(pages::volume_icon(level), level) }
     }
     pub fn width(&self, g: &Gfx, t: Txt) -> f32 {
         if self.level.is_some() {
@@ -324,7 +324,7 @@ impl App {
                 s.want();
                 s.hardware().slot(slot)
             }),
-            IdleSlot::Tasks => format!("{} tugas", self.tasks.left_today(local)),
+            IdleSlot::Tasks => lang::f("{0} tugas", &[&self.tasks.left_today(local)]),
             IdleSlot::Water => self.part::<Drink>().map_or(String::new(), |d| format!("{} {}%", lang::t("Air"), (d.progress(&self.set) * 100.0) as i32)),
             _ => String::new(),
         }
@@ -347,6 +347,9 @@ impl App {
             return Some(Activity { icon: note, text: if l.synced { line.to_owned() } else { format!("≈ {line}") }, sings: true, dot });
         }
         let plain = |icon, text| Some(Activity { icon, text, sings: false, dot: None });
+        if let Some(n) = self.part::<crate::parts::update::Update>().and_then(|u| u.percent()) {
+            return plain("\u{E896}", crate::lang::f("Mengunduh {0}%", &[&n]));
+        }
         if let Some(t) = self.timers.running_text(unix).filter(|_| s.show_timer_in_bar) {
             return plain("\u{E916}", t);
         }
@@ -358,7 +361,7 @@ impl App {
             && let (at, now) = (a.times[a.next].at, unix / 1000)
             && at - now < 900
         {
-            return plain("\u{E823}", format!("{} {}", a.times[a.next].name, clock::left(at - now)));
+            return plain("\u{E823}", format!("{} {}", lang::t(&a.times[a.next].name), clock::left(at - now)));
         }
         music.map(|t| Activity { icon: note, text: t.title.clone(), sings: false, dot }).or_else(|| light.map(alone))
     }
@@ -446,13 +449,13 @@ impl App {
 
     /// Menghitung ulang isi, lebar, dan tinggi notch tertutup; digambar lagi hanya bila berubah.
     pub(super) fn refresh_idle(&mut self, now: f64) {
-        let normal = self.set.closed_height as f32;
+        let normal = self.closed_height();
         let greeting = self.greeting(now);
         let (p, hud) = (self.parts(), self.hud.as_ref().filter(|h| now < h.1).map(|h| h.0.clone()));
         let (width, height) = if let Some(h) = &hud {
             (h.width(&self.g, self.text_style()).max(LEAST_WIDTH).ceil(), normal)
         } else if greeting {
-            ((self.g.width("Halo", self.hello()) + 60.0).max(LEAST_WIDTH).ceil(), normal)
+            ((self.g.width(&lang::t("Halo"), self.hello()) + 60.0).max(LEAST_WIDTH).ceil(), normal)
         } else if self.look == Look::Thin {
             (THIN_WIDTH, THIN_HEIGHT)
         } else {
@@ -489,12 +492,13 @@ impl App {
         }
         if self.greeting(now) {
             // Terbuka dari kiri, seperti sedang ditulis.
-            let w = g.width("Halo", self.hello());
+            let hello = lang::t("Halo");
+            let w = g.width(&hello, self.hello());
             let share = (((now - GREET_AT - 120.0) / 900.0).clamp(0.0, 1.0)) as f32;
             let eased = if share < 0.5 { 4.0 * share.powi(3) } else { 1.0 - (2.0 - 2.0 * share).powi(3) / 2.0 };
             let at = rect(r.cx() - w / 2.0, r.y, w + 4.0, r.h);
             g.clip(rect(at.x, at.y, at.w * eased, at.h));
-            g.text("Halo", at, self.hello());
+            g.text(&hello, at, self.hello());
             return g.unclip();
         }
         if self.look == Look::Thin {

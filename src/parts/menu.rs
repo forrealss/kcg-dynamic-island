@@ -3,7 +3,6 @@ use super::{Call, Part};
 use crate::{
     app::App,
     geom::rect,
-    theme::rgb,
     win::{
         layer::{Layer, Level},
         window::{self, Pane},
@@ -20,14 +19,12 @@ pub struct Item {
     /// Tanda centang di kiri.
     pub on: bool,
     pub off: bool,
-    pub danger: bool,
     pub sub: Vec<Item>,
     /// Butuh klik kedua dalam tiga detik, untuk yang menutup pekerjaan pengguna.
     pub confirm: bool,
     line: bool,
 }
 
-#[allow(dead_code)]
 impl Item {
     pub fn new(icon: &'static str, label: impl Into<String>, call: Call) -> Item {
         Item { label: label.into(), icon, call: Some(call), ..Default::default() }
@@ -48,12 +45,6 @@ impl Item {
     }
     pub fn enabled(self, on: bool) -> Item {
         Item { off: !on, ..self }
-    }
-    pub fn twice(self) -> Item {
-        Item { confirm: true, ..self }
-    }
-    pub fn red(self) -> Item {
-        Item { danger: true, ..self }
     }
     fn tall(&self) -> f32 {
         if self.line { 9.0 } else { 32.0 }
@@ -143,7 +134,7 @@ impl Menu {
             } else if p.over == Some(i) && !item.off {
                 g.fill(b, 8.0, th.hover);
             }
-            let c = if armed { crate::theme::WHITE } else if item.off { th.faint } else if item.danger { rgb(0xFF5A52) } else { th.fg };
+            let c = if armed { crate::theme::WHITE } else if item.off { th.faint } else { th.fg };
             let icon = if item.on { "\u{E73E}" } else { item.icon };
             g.text(icon, rect(b.x + 8.0, b.y, 18.0, b.h), crate::gfx::Txt::icon(14.0, c).center());
             let label = if armed { crate::lang::f("Klik lagi untuk {0}", &[&crate::lang::inline(&item.label)]) } else { item.label.clone() };

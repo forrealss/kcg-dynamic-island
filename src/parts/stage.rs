@@ -238,6 +238,7 @@ impl Lane {
             return;
         }
         ui.hit(r, Act::Part("jajar", "buka", c.hwnd as i64));
+        ui.tip(r, &c.title, false);
         ui.right(r, Act::Part("jajar", "menu", c.hwnd as i64));
         if self.over == Some(c.hwnd) {
             // Gambar jendelanya bisa terang atau gelap, jadi tombolnya membawa latar sendiri.
@@ -245,6 +246,7 @@ impl Lane {
             g.fill(b, 8.0 * k, if ui.over(b) { rgb(0xC42B1C) } else { rgb(0x0C0E15).fade(0.843) });
             ui.glyph("\u{E8BB}", b, 9.0 * k, WHITE);
             ui.hit(b, Act::Part("jajar", "tutup", c.hwnd as i64));
+            ui.tip(b, t("Tutup jendela ini"), false);
         }
     }
     fn view(&self) -> View {

@@ -1,5 +1,5 @@
 //! Waktu dan tanggal. Waktu dinding disimpan sebagai detik sejak 1970 menurut jam setempat.
-use crate::settings::ClockStyle;
+use crate::{core::culture, settings::ClockStyle};
 use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{SystemTime, UNIX_EPOCH},
@@ -17,8 +17,6 @@ use windows::{
 };
 
 pub const DAY: i64 = 86_400;
-pub const DAYS: [&str; 7] = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
-pub const MONTHS: [&str; 12] = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 
 /// Milidetik sejak 1970 (UTC).
 pub fn unix_ms() -> i64 {
@@ -98,8 +96,12 @@ pub fn set_style(style: ClockStyle) {
     HALF.store(half, Ordering::Relaxed);
 }
 
-/// "14.05" atau "2.05 PM", gaya Indonesia.
+/// Jam untuk ditampilkan, menurut bahasa dan pilihan pengguna: "14.05", "14:05", atau "2:05 PM".
 pub fn hm(t: i64) -> String {
+    culture::clock(t)
+}
+/// "14.05" atau "2.05 PM"; bahan untuk `culture`.
+pub fn raw_hm(t: i64) -> String {
     let s = t.rem_euclid(DAY);
     if HALF.load(Ordering::Relaxed) {
         let h = s / 3600;
@@ -109,33 +111,19 @@ pub fn hm(t: i64) -> String {
 }
 /// "Jumat, 1 Januari 2027"
 pub fn long_date(t: i64) -> String {
-    let d = day_of(t);
-    let (y, m, n) = date(d);
-    format!("{}, {n} {} {y}", DAYS[weekday(d)], MONTHS[m as usize - 1])
+    culture::capital(&culture::day_text(t, "dddd, d MMMM yyyy"))
 }
 /// "Jum, 1 Jan"
 pub fn short_date(t: i64) -> String {
-    let d = day_of(t);
-    let (_, m, n) = date(d);
-    format!("{}, {n} {}", &DAYS[weekday(d)][..3], &MONTHS[m as usize - 1][..3])
+    culture::capital(&culture::day_text(t, "ddd, d MMM"))
 }
 /// "Hari ini", "Besok", "Kemarin", atau tanggal pendek.
 pub fn near_date(t: i64, now: i64) -> String {
-    match day_of(t) - day_of(now) {
-        0 => "Hari ini".into(),
-        1 => "Besok".into(),
-        -1 => "Kemarin".into(),
-        _ => short_date(t),
-    }
+    crate::core::tasks::day(t, now)
 }
 /// "1 jam 12 menit", "8 menit"; dibulatkan ke atas.
 pub fn left(seconds: i64) -> String {
-    let m = (seconds.max(0) + 59) / 60;
-    match (m / 60, m % 60) {
-        (0, m) => format!("{m} menit"),
-        (h, 0) => format!("{h} jam"),
-        (h, m) => format!("{h} jam {m} menit"),
-    }
+    culture::left(seconds)
 }
 
 #[cfg(test)]

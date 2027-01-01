@@ -81,7 +81,6 @@ impl Secrets {
         unsafe { CredDeleteW(&self.target(name), CRED_TYPE_GENERIC, None) }.map_or_else(|e| e.code() == ERROR_NOT_FOUND.to_hresult(), |()| true)
     }
     /// Menghapus semua rahasia di cakupan ini, saat aplikasinya dihapus beserta datanya.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn delete_all(&self) {
         #[cfg(test)]
         if let Some(m) = &self.memory {

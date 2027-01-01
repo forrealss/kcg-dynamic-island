@@ -143,8 +143,7 @@ impl Part for Reminding {
                 let b = at.cut_right(34.0).center(34.0, 30.0);
                 let has = self.pictured.contains(&x.id);
                 let c = if has { ui.th.accent } else { ui.th.fg };
-                ui.icon_button(b, if has { "\u{E8B9}" } else { "\u{EB9F}" }, 15.0, c, act("gambar", x.id), true);
-                ui.tip(b, t(if has { "Lepas gambar" } else { "Tambah gambar" }), false);
+                ui.icon_button(b, if has { "\u{E8B9}" } else { "\u{EB9F}" }, 15.0, c, &t(if has { "Lepas gambar" } else { "Tambah gambar" }), act("gambar", x.id), true);
                 let note = if x.enabled { describe(x, now) } else { f("{0}, mati", &[&x.interval()]) };
                 let faded = |t: crate::gfx::Txt| crate::gfx::Txt { color: t.color.fade(if x.enabled { 1.0 } else { 0.6 }), ..t };
                 let y = kit::line(ui, &x.text, at.x, row.cy() - 17.6, at.w, faded(ui.plain(14.0)));

@@ -61,6 +61,8 @@ pub enum Input {
     Caps,
     /// Tombol lain di aplikasi mana pun, dan apakah sedang ditekan; hanya datang bila diminta lewat `hear_keys`.
     Raw(u16, bool),
+    /// Pintasan global bernomor ini ditekan.
+    Hotkey(i32),
     /// Dari jendela Pengaturan.
     Pane(Pane),
     /// Dari jendela `Layer` dengan nomor ini.
@@ -342,6 +344,15 @@ pub fn foreground() -> HWND {
 pub fn activate(hwnd: HWND) {
     let _ = unsafe { SetForegroundWindow(hwnd) };
 }
+/// Mendaftarkan pintasan global; salah bila kombinasinya sudah dipakai aplikasi lain. Saat diuji tidak ada yang didaftarkan.
+pub fn bind_key(hwnd: HWND, id: i32, held: u32, key: u16) -> bool {
+    cfg!(test) || unsafe { RegisterHotKey(Some(hwnd), id, HOT_KEY_MODIFIERS(held) | MOD_NOREPEAT, key as u32) }.is_ok()
+}
+pub fn free_key(hwnd: HWND, id: i32) {
+    if !cfg!(test) {
+        let _ = unsafe { UnregisterHotKey(Some(hwnd), id) };
+    }
+}
 /// Tombol sedang ditekan saat ini juga, di jendela mana pun.
 pub fn held_now(key: VIRTUAL_KEY) -> bool {
     unsafe { GetAsyncKeyState(key.0 as i32) as u16 & 0x8000 != 0 }
@@ -350,20 +361,46 @@ pub fn held(key: VIRTUAL_KEY) -> bool {
     unsafe { GetKeyState(key.0 as i32) < 0 }
 }
 
-/// Bentuk kursor selama sebuah aplikasi diseret di dalam HanzDeck.
+/// Bentuk kursor mouse.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Shape {
     Arrow,
     Hand,
     No,
+    Text,
+    Sideways,
+    UpDown,
 }
 pub fn set_cursor(shape: Shape) {
     let id = match shape {
         Shape::Arrow => IDC_ARROW,
         Shape::Hand => IDC_HAND,
         Shape::No => IDC_NO,
+        Shape::Text => IDC_IBEAM,
+        Shape::Sideways => IDC_SIZEWE,
+        Shape::UpDown => IDC_SIZENS,
     };
     unsafe { SetCursor(LoadCursorW(None, id).ok()) };
+}
+thread_local! {
+    /// Jendela yang meminta bentuk kursor sendiri, dan bentuknya.
+    static WANTED: std::cell::Cell<(isize, Shape)> = const { std::cell::Cell::new((0, Shape::Arrow)) };
+}
+/// Bentuk kursor di tempat mouse sekarang di jendela ini. Dipanggil setiap kali mouse bergerak di sana.
+pub fn cursor_over(hwnd: HWND, shape: Shape) {
+    let now = (hwnd.0 as isize, shape);
+    if WANTED.replace(now) != now {
+        set_cursor(shape);
+    }
+}
+/// Menjawab WM_SETCURSOR, supaya Windows tidak mengembalikan kursornya ke panah setiap kali mouse bergerak.
+pub fn keep_cursor(hwnd: HWND, l: LPARAM) -> bool {
+    let (at, shape) = WANTED.get();
+    let mine = at == hwnd.0 as isize && shape != Shape::Arrow && l.0 as u32 & 0xFFFF == HTCLIENT;
+    if mine {
+        set_cursor(shape);
+    }
+    mine
 }
 /// Animasi Windows menyala di pengaturan aksesibilitasnya.
 pub fn animations() -> bool {
@@ -382,6 +419,15 @@ pub fn lively() -> bool {
     on.as_bool()
 }
 
+/// Layar tempat titik ini berada, atau layar utama.
+pub fn monitor_at((x, y): (i32, i32)) -> Monitor {
+    measure(unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) })
+}
+/// Jendela paling atas di bawah mouse.
+pub fn at_mouse() -> isize {
+    let (x, y) = cursor();
+    unsafe { WindowFromPoint(POINT { x, y }) }.0 as isize
+}
 pub fn cursor() -> (i32, i32) {
     let mut p = POINT::default();
     let _ = unsafe { GetCursorPos(&mut p) };
@@ -542,6 +588,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
         WM_NEWS => push(Input::News),
         WM_TRAY => push(Input::Tray(l.0 as u32)),
         WM_SHOW => push(Input::Show),
+        WM_HOTKEY => push(Input::Hotkey(w.0 as i32)),
         WM_INPUT => {
             match raw_key(l) {
                 Some((key, down)) if key == VK_CAPITAL.0 => {
@@ -554,6 +601,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
             }
             return unsafe { DefWindowProcW(hwnd, msg, w, l) };
         }
+        WM_SETCURSOR if keep_cursor(hwnd, l) => return LRESULT(1),
         WM_SETTINGCHANGE => push(Input::Look),
         WM_CLOSE | WM_ENDSESSION => push(Input::Quit),
         // Explorer dimulai ulang: ikon di dekat jam harus dipasang lagi.

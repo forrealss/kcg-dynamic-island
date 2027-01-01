@@ -127,7 +127,8 @@ impl Chat {
                 continue;
             }
             let (id, busy) = (DRAFTS[i], matches!(self.checks[i], Check::Busy));
-            r.item(p.name, Editor::Secret { id, long: a.field(id).encode_utf16().count(), enabled: !busy, buttons: vec![button("Simpan", "simpan-kunci"), button("Buat", "situs-kunci")] });
+            let item = r.item(p.name, Editor::Secret { id, long: a.field(id).encode_utf16().count(), enabled: !busy, buttons: vec![button("Simpan", "simpan-kunci"), button("Buat", "situs-kunci")] });
+            item.tips = vec![(1, p.key_page.into())];
             r.tell(match &self.checks[i] {
                 Check::Busy => f("Memeriksa kunci ke {0}.", &[&p.name]),
                 Check::Said(text) => text.clone(),

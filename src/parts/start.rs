@@ -350,6 +350,9 @@ impl Start {
                         spots.push((i, b));
                         if visible {
                             self.spot(ui, b, i);
+                            if self.entries[i].app.name.chars().count() > 14 {
+                                ui.tip(b, &self.entries[i].app.name, false);
+                            }
                             let side = if drawer { 56.0 } else { 36.0 };
                             let top = b.cy() - (side + if drawer { 9.0 + 17.0 } else { 7.0 + 16.0 }) / 2.0;
                             self.icon(a, g, i, rect(b.cx() - side / 2.0, top, side, side));
@@ -393,9 +396,9 @@ impl Start {
     }
     fn foot(&self, ui: &mut Ui, mut r: Rect) {
         let fg = ui.th.fg;
-        for (icon, what) in [("\u{E7E8}", "daya"), ("\u{E713}", "atur"), ("\u{E896}", "unduhan"), ("\u{E8A5}", "dokumen")] {
+        for (icon, name, what) in [("\u{E7E8}", "Daya", "daya"), ("\u{E713}", "Pengaturan Windows", "atur"), ("\u{E896}", "Unduhan", "unduhan"), ("\u{E8A5}", "Dokumen", "dokumen")] {
             let b = r.cut_right(38.0);
-            ui.icon_button(rect(b.x, b.cy() - 18.0, 38.0, 36.0), icon, 15.0, fg, act(what, 0), true);
+            ui.icon_button(rect(b.x, b.cy() - 18.0, 38.0, 36.0), icon, 15.0, fg, &t(name), act(what, 0), true);
         }
         let Some((name, picture)) = &self.user else { return };
         let wide = ui.g.width(name, ui.plain(13.5)).min(r.w - 70.0);

@@ -42,10 +42,6 @@ impl Pictures {
         }
         self.version += 1;
     }
-    /// Jendela ini sedang dipotret.
-    pub fn taking(&self, hwnd: isize) -> bool {
-        self.busy.contains(&hwnd)
-    }
     fn take(&mut self, a: &App, hwnd: isize) {
         if hwnd == 0 || cfg!(test) || a.part::<Running>().is_none_or(|r| r.of(hwnd).is_none()) || !self.busy.insert(hwnd) {
             return;

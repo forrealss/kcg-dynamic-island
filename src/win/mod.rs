@@ -25,6 +25,7 @@ pub mod media;
 pub mod net;
 pub mod outputs;
 pub mod places;
+pub mod program;
 pub mod project;
 pub mod notices;
 pub mod pdf;

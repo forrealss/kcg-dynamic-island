@@ -737,12 +737,6 @@ impl Regex {
     }
 }
 
-/// Banyaknya perintah di semua pola, untuk memperkirakan memorinya.
-#[cfg(test)]
-pub fn weight(r: &Regex) -> usize {
-    r.code.len()
-}
-
 /// Pilihan terpanjang lebih dulu; daftar kosong menjadi pola yang tidak pernah cocok.
 pub fn any<S: AsRef<str>>(words: impl IntoIterator<Item = S>) -> String {
     let mut all: Vec<S> = words.into_iter().collect();

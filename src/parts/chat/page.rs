@@ -7,6 +7,7 @@ use crate::{
     geom::{Rect, rect},
     gfx::{Gfx, Txt},
     lang::{f, t},
+    parts::kit,
     theme::{ORANGE, WHITE},
     ui::{Drawn, Ui},
 };
@@ -151,10 +152,11 @@ impl Chat {
         let w = ui.g.width(&name, ui.strong(14.0)).min(380.0);
         let picker = rect(top.x, top.y, w + 39.0, 34.0);
         ui.row(picker, false, act("pilih"));
+        ui.tip(picker, t("Ganti penyedia atau model"), false);
         ui.text(&name, rect(picker.x + 10.0, picker.y, w + 1.0, 34.0), ui.strong(14.0));
         ui.glyph(if self.choosing { "\u{E70E}" } else { "\u{E70D}" }, rect(picker.right() - 20.0, picker.y + 2.0, 10.0, 32.0), 10.0, fg);
         if self.talking() && !self.choosing {
-            ui.icon_button(rect(top.right() - 34.0, top.y + 2.0, 34.0, 30.0), "\u{E710}", 15.0, fg, act("baru"), true);
+            ui.icon_button(rect(top.right() - 34.0, top.y + 2.0, 34.0, 30.0), "\u{E710}", 15.0, fg, &t("Obrolan baru"), act("baru"), true);
         }
 
         let mut body = rect(LEFT, r.y + 42.0, WIDE, r.h - 42.0 - 14.0);
@@ -167,7 +169,7 @@ impl Chat {
             typebox(a, ui, composer, room(composer), BOX, &t("Tulis pertanyaan"));
             let (busy, accent) = (self.talk.busy(), ui.th.accent);
             let send = rect(composer.right() - 40.0, composer.bottom() - 37.0, 34.0, 30.0);
-            ui.icon_button(send, if busy { "\u{EE95}" } else { "\u{E724}" }, 15.0, accent, act("kirim"), busy || !a.field(BOX).trim().is_empty());
+            ui.icon_button(send, if busy { "\u{EE95}" } else { "\u{E724}" }, 15.0, accent, &t(if busy { "Hentikan jawaban" } else { "Kirim" }), act("kirim"), busy || !a.field(BOX).trim().is_empty());
         }
         if self.talking() {
             // Batang gulirnya berada di sebelah isinya.
@@ -340,9 +342,9 @@ impl Chat {
     fn footer(&self, ui: &mut Ui, i: usize, e: &Entry, mut r: Rect) {
         let fg = ui.th.fg;
         let done = self.copied.is_some_and(|c| c.0 == i as i64);
-        ui.icon_button(r.cut_left(26.0), if done { "\u{E73E}" } else { "\u{E8C8}" }, 11.0, fg, act_n("salin", i), true);
+        kit::copy(ui, r.cut_left(26.0), 11.0, fg, done, act_n("salin", i), true);
         if i + 1 == self.talk.entries.len() && e.state != State::Failed {
-            ui.icon_button(r.cut_left(26.0), "\u{E72C}", 11.0, fg, act("ulang"), true);
+            ui.icon_button(r.cut_left(26.0), "\u{E72C}", 11.0, fg, &t("Jawab ulang"), act("ulang"), true);
         }
         r.cut_left(6.0);
         let name = if e.state == State::Stopped { f("{0}, dihentikan", &[&e.model]) } else { e.model.clone() };

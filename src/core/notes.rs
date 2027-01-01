@@ -11,7 +11,7 @@ pub struct Note {
 impl Note {
     /// Baris pertama yang berisi.
     pub fn title(&self) -> &str {
-        self.text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("Catatan baru")
+        self.text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("")
     }
     pub fn blank(&self) -> bool {
         self.text.trim().is_empty()

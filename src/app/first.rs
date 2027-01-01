@@ -67,10 +67,6 @@ impl App {
             None => self.ctl.peek(now, PEEK),
         }
     }
-    /// Menutup HanzDeck setelah perintah yang sedang berjalan selesai.
-    pub fn finish(&mut self) {
-        self.quit = true;
-    }
     /// Jendela yang memiliki dialog yang dibuka di dalam `f`.
     pub fn owned_by<T>(&mut self, hwnd: HWND, f: impl FnOnce(&mut App) -> T) -> T {
         let before = std::mem::replace(&mut self.owner, hwnd);

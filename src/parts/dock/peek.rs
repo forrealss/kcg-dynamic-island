@@ -5,8 +5,10 @@ use crate::{
     geom::{Rect, rect},
     gfx::{Gfx, Picture, Surface, Txt},
     motion::{Anim, Ease},
+    lang::t,
     parts::{
         dock_icons::{self, Icon},
+        flyout::{Asked, TIP_WAIT},
         pictures::Pictures,
         running::Running,
     },
@@ -51,6 +53,7 @@ pub struct Peek {
     /// Letak dan ukuran panelnya di layar, dalam piksel.
     place: (i32, i32, i32, i32),
     mouse: Option<(f32, f32)>,
+    asked: Asked,
     down: Option<(isize, bool)>,
     alpha: Option<Anim>,
     slide: Option<Anim>,
@@ -267,7 +270,16 @@ impl Peek {
             let _ = g.end();
         }
     }
+    /// Petunjuk tombol tutup yang sedang ditunjuk.
+    fn tip(&self) -> Option<(Rect, String, f64)> {
+        let m = self.mouse?;
+        self.cells().into_iter().find(|c| c.1.has(m)).map(|c| (c.1, t("Tutup jendela ini"), TIP_WAIT))
+    }
     fn paint(&mut self, a: &App, now: f64) {
+        if let Some(th) = self.theme {
+            let tip = self.tip();
+            self.asked.tell(a, tip, th);
+        }
         let (x, y, w, h) = self.place;
         let Some(s) = self.layer.as_mut().and_then(|l| l.take(w, h)) else { return };
         self.surface(a, &s);

@@ -60,7 +60,6 @@ pub fn get(link: &Link, owner: &'static str, path: &str, size: u32) -> Option<Ar
     want(link, owner, (path.to_owned(), size, false))
 }
 /// Selalu ikonnya, tanpa gambar mini.
-#[allow(dead_code)]
 pub fn plain(link: &Link, owner: &'static str, path: &str, size: u32) -> Option<Arc<Picture>> {
     want(link, owner, (path.to_owned(), size, true))
 }
@@ -91,15 +90,6 @@ fn want(link: &Link, owner: &'static str, key: Key) -> Option<Arc<Picture>> {
         std::thread::spawn(work);
     }
     found
-}
-
-/// Melupakan satu ikon, misalnya keranjang sampah yang gambarnya berubah menurut isinya.
-#[allow(dead_code)]
-pub fn forget(path: &str) {
-    kept(|k| {
-        k.all.retain(|key, _| key.0 != path);
-        k.bytes = k.all.values().filter_map(|p| p.0.as_ref()).map(|p| p.pixels.len()).sum();
-    });
 }
 
 /// Threadnya selesai begitu antreannya habis, jadi tidak ada yang menganggur menahan memori.
@@ -137,13 +127,26 @@ pub fn picture(w: u32, h: u32, pixels: Vec<u8>) -> Picture {
     Picture { w, h, pixels, id: NEXT.fetch_add(1, Ordering::Relaxed) }
 }
 
+/// E_PENDING: datanya belum siap.
+const PENDING: u32 = 0x8000_000A;
 /// Membaca langsung; dipanggil dari thread yang COM-nya sudah disiapkan sebagai STA.
 pub fn read(path: &str, size: u32, icon_only: bool) -> Option<Picture> {
     unsafe {
         let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
         let side = size as i32;
         let flags = if icon_only { SIIGBF_BIGGERSIZEOK | SIIGBF_ICONONLY } else { SIIGBF_BIGGERSIZEOK };
-        let bitmap = item.GetImage(SIZE { cx: side, cy: side }, flags).ok()?;
+        let mut wait = 20;
+        let bitmap = loop {
+            match item.GetImage(SIZE { cx: side, cy: side }, flags) {
+                Ok(b) => break b,
+                // Saat diminta beberapa thread sekaligus untuk pertama kali, Windows menjawab "belum siap".
+                Err(e) if e.code().0 as u32 == PENDING && wait < 1000 => {
+                    std::thread::sleep(std::time::Duration::from_millis(wait));
+                    wait *= 2;
+                }
+                Err(_) => return None,
+            }
+        };
         let found = pixels_of(bitmap);
         let _ = DeleteObject(bitmap.into());
         let (w, h, mut px) = found.ok()?;

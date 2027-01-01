@@ -4,6 +4,7 @@ use crate::{
     Act,
     geom::{Rect, rect},
     gfx::{Gfx, Txt},
+    parts::kit,
     theme::WHITE,
     ui::Ui,
 };
@@ -352,7 +353,7 @@ impl Document {
                     g.fill(rect(x, y, w, p.h), 10.0, ui.th.soft);
                     g.text(&b.mark, rect(x + 12.0, y + 4.0, w - 60.0, 28.0), Txt::new(12.0, dim));
                     let done = copied == Some(i);
-                    ui.icon_button(rect(x + w - 31.0, y + 5.0, 26.0, 26.0), if done { "\u{E73E}" } else { "\u{E8C8}" }, 11.0, fg, Act::Part("pratinjau", "salin-kode", i as i64), true);
+                    kit::copy(ui, rect(x + w - 31.0, y + 5.0, 26.0, 26.0), 11.0, fg, done, Act::Part("pratinjau", "salin-kode", i as i64), true);
                     text = rect(text.x, y + 32.0, text.w - 12.0, p.h - 42.0);
                 }
                 Kind::Bullet | Kind::Number => {
@@ -368,8 +369,9 @@ impl Document {
                 if s.code {
                     boxes(&l, from, n).into_iter().for_each(|b| g.fill(b.moved(text.x, text.y).inset(-2.0, 1.5), 4.0, ui.th.soft));
                 }
-                if s.link.is_some() {
+                if let Some(address) = &s.link {
                     for b in boxes(&l, from, n) {
+                        ui.tip(b.moved(text.x, text.y).cross(&r), address, false);
                         ui.hit(b.moved(text.x, text.y).cross(&r), Act::Part("pratinjau", "tautan", link as i64));
                     }
                     link += 1;

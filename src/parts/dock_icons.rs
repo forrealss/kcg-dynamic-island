@@ -314,6 +314,32 @@ mod tests {
         }
     }
 
+    /// Folder dan Tempat Sampah harus terbaca di semua ukuran, juga saat beberapa thread memintanya bersamaan.
+    #[test]
+    #[ignore = "membaca ikon bawaan Windows di laptop ini"]
+    fn ikon_folder_dan_sampah_di_semua_ukuran() {
+        let targets = [crate::win::places::downloads(), crate::win::places::RECYCLE_BIN.to_owned()];
+        let jobs: Vec<_> = (0..4)
+            .map(|n| {
+                let targets = targets.clone();
+                std::thread::spawn(move || {
+                    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+                    let mut bad = vec![];
+                    for px in (32..200).skip(n).step_by(7) {
+                        for (i, target) in targets.iter().enumerate() {
+                            if make(&Key { target: target.clone(), name: String::new(), custom: String::new(), pack: String::new(), px }).is_none() {
+                                bad.push((i, px));
+                            }
+                        }
+                    }
+                    bad
+                })
+            })
+            .collect();
+        let bad: Vec<_> = jobs.into_iter().flat_map(|j| j.join().unwrap()).collect();
+        assert!(bad.is_empty(), "gagal (0 = Unduhan, 1 = Tempat Sampah), ukuran: {bad:?}");
+    }
+
     #[test]
     fn nama_berkas_paket_ikon() {
         assert_eq!(guesses("Google Chrome", r"shell:AppsFolder\Chrome"), ["googlechrome", "chrome", "chrome"]);

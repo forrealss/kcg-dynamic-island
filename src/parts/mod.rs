@@ -3,6 +3,7 @@
 //! Setiap fitur adalah satu `Part` di berkasnya sendiri. Keadaannya disimpan di dalam dirinya, perintahnya datang
 //! sebagai `Act::Part(nama, perintah, angka)`, dan hasil kerja thread latar sebagai `News::Part(nama, isi)`.
 //! Untuk menambah fitur: buat berkasnya, lalu daftarkan di `all`.
+pub mod backup;
 pub mod bar;
 pub mod calendar;
 pub mod capture;
@@ -14,6 +15,7 @@ pub mod dock;
 pub mod dock_icons;
 pub mod flyout;
 pub mod glass;
+pub mod hotkeys;
 pub mod intro;
 pub mod kit;
 pub mod links;
@@ -43,6 +45,7 @@ pub mod tasks;
 pub mod today;
 pub mod tour;
 pub mod translate;
+pub mod update;
 pub mod tray;
 pub mod wallpaper;
 pub mod watch;
@@ -186,6 +189,7 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(bar::Bar::default())),
         Some(Box::new(lyric::Lyric::default())),
         Some(Box::new(wallpaper::Wallpaper::new(store.0.clone()))),
+        Some(Box::new(hotkeys::Hotkeys::default())),
         Some(Box::new(desk::Desk::default())),
         Some(Box::new(standby::Standby::default())),
         Some(Box::new(pictures::Pictures::default())),
@@ -209,6 +213,8 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(chat::Chat::new(&store.0))),
         Some(Box::new(translate::Translate::default())),
         Some(Box::new(coding::Coding::new(&store.0))),
+        Some(Box::new(backup::Backup::new(store.0.clone()))),
+        Some(Box::new(update::Update::new(store.0.clone()))),
     ]
 }
 
@@ -282,6 +288,8 @@ impl App {
                 }
             }
             "hentikan-suara" => self.stop_adzan(),
+            "timer-tambah" => self.run_timer(|t, unix| t.timer.extend(n, unix)),
+            "pomodoro-mulai" => self.run_timer(|t, unix| t.pomodoro.clock.start(unix)),
             "pengaturan" => self.open_options(crate::options::SECTIONS.get(n as usize).filter(|_| n > 0).map(|s| s.title)),
             _ => {}
         }
@@ -455,6 +463,7 @@ pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str), save: &dyn Fn(&crate::
     }
     capture::photos(a, save);
     preview::photos(a, save);
+    backup::photos(a, shot, save);
     intro::photos(a, save);
     let theme = (a.set.theme, a.th);
     for (light, suffix) in [(false, ""), (true, "-terang")] {

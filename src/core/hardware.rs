@@ -303,7 +303,6 @@ pub fn degrees(celsius: Option<i32>) -> Option<String> {
     celsius.map(|c| format!("{c}°"))
 }
 /// Kecepatan internet dari byte per detik; None berarti belum terukur.
-#[allow(dead_code)]
 pub fn speed_text(bytes: Option<f64>) -> String {
     match bytes {
         None => "…".into(),

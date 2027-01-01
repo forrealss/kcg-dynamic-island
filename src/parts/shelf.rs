@@ -131,14 +131,15 @@ impl Shelf {
         if !compact && (over || c.pinned) {
             r.w += 6.0;
             let fg = ui.th.fg;
-            let mut tool = |ui: &mut Ui, icon: &str, what: &'static str| {
+            let mut tool = |ui: &mut Ui, icon: &str, name: &str, what: &'static str| {
                 let b = r.cut_right(26.0).center(26.0, 26.0);
-                ui.icon_button(b, icon, 11.0, fg, act(what, c.id), true);
+                ui.icon_button(b, icon, 11.0, fg, &t(name), act(what, c.id), true);
             };
             if over {
-                tool(ui, "\u{E711}", "hapus");
+                tool(ui, "\u{E711}", "Hapus dari riwayat", "hapus");
             }
-            tool(ui, if c.pinned { "\u{E77A}" } else { "\u{E718}" }, "sematkan");
+            let (icon, name) = if c.pinned { ("\u{E77A}", "Lepas sematan") } else { ("\u{E718}", "Sematkan") };
+            tool(ui, icon, name, "sematkan");
             r.cut_right(6.0);
         }
         if !over || compact || said {
@@ -176,7 +177,7 @@ impl Shelf {
         let clear = top.cut_right(34.0);
         top.cut_right(4.0);
         let fg = ui.th.fg;
-        ui.icon_button(clear, "\u{E74D}", 15.0, fg, act("kosongkan-teks", 0), self.history.items.iter().any(|c| !c.pinned));
+        ui.icon_button(clear, "\u{E74D}", 15.0, fg, &t("Kosongkan riwayat teks"), act("kosongkan-teks", 0), self.history.items.iter().any(|c| !c.pinned));
         a.paint_field_sized(ui, top, FIND, &t("Cari teks yang disalin"), 13.0, 13.0);
         let query = a.field(FIND);
         let all = self.history.matching(query);
@@ -205,16 +206,16 @@ impl Shelf {
         let mut top = r.cut_top(39.0);
         top.h = 31.0;
         let (fg, some) = (ui.th.fg, !self.files.paths.is_empty());
-        ui.icon_button(top.cut_right(34.0), "\u{E74D}", 15.0, fg, act("kosongkan-rak", 0), some);
-        ui.icon_button(top.cut_right(34.0), "\u{E77F}", 15.0, fg, act("tempel", 0), true);
-        ui.icon_button(top.cut_right(34.0), "\u{E710}", 15.0, fg, act("tambah", 0), true);
+        ui.icon_button(top.cut_right(34.0), "\u{E74D}", 15.0, fg, &t("Kosongkan rak. Berkas aslinya tetap ada."), act("kosongkan-rak", 0), some);
+        ui.icon_button(top.cut_right(34.0), "\u{E77F}", 15.0, fg, &t("Tambah dari clipboard"), act("tempel", 0), true);
+        ui.icon_button(top.cut_right(34.0), "\u{E710}", 15.0, fg, &t("Tambah berkas atau folder"), act("tambah", 0), true);
         top.cut_left(4.0);
         ui.text(&t("Berkas"), top, ui.strong(15.0));
         if self.adding {
             let mut line = r.cut_top(39.0);
             line.h = 31.0;
-            ui.icon_button(line.cut_right(34.0), "\u{E8B7}", 15.0, fg, act("pilih-folder", 0), true);
-            ui.icon_button(line.cut_right(34.0), "\u{E8A5}", 15.0, fg, act("pilih-berkas", 0), true);
+            ui.icon_button(line.cut_right(34.0), "\u{E8B7}", 15.0, fg, &t("Pilih folder"), act("pilih-folder", 0), true);
+            ui.icon_button(line.cut_right(34.0), "\u{E8A5}", 15.0, fg, &t("Pilih berkas"), act("pilih-berkas", 0), true);
             line.cut_right(4.0);
             a.paint_field_sized(ui, line, ADDRESS, &t("Alamat berkas"), 13.0, 13.0);
             if self.missing {
@@ -242,24 +243,26 @@ impl Shelf {
     }
     fn paint_tile(&self, a: &App, ui: &mut Ui, i: usize, path: &str, b: Rect) {
         ui.row(b, false, act("buka", i as i64));
+        ui.tip(b, path, false);
         self.paint_icon(a, ui, path, rect(b.cx() - 20.0, b.y + 9.0, 40.0, 40.0), 80);
         // Dua baris rata tengah, dimulai tepat di bawah ikonnya.
         let name = Txt { top: true, ..ui.plain(11.5) }.center();
         ui.g.paragraph(name_of(path), rect(b.x + 4.0, b.y + 55.0, b.w - 8.0, 31.5), name);
         if ui.over(b) {
             let fg = ui.th.fg;
-            ui.icon_button(rect(b.x, b.y, 26.0, 26.0), "\u{E890}", 11.0, fg, act("lihat", i as i64), true);
-            ui.icon_button(rect(b.right() - 26.0, b.y, 26.0, 26.0), "\u{E711}", 11.0, fg, act("lepas", i as i64), true);
+            ui.icon_button(rect(b.x, b.y, 26.0, 26.0), "\u{E890}", 11.0, fg, &t("Lihat"), act("lihat", i as i64), true);
+            ui.icon_button(rect(b.right() - 26.0, b.y, 26.0, 26.0), "\u{E711}", 11.0, fg, &t("Lepas dari rak"), act("lepas", i as i64), true);
         }
     }
     fn paint_row(&self, a: &App, ui: &mut Ui, i: usize, path: &str, b: Rect) {
         ui.row(b, false, act("buka", i as i64));
+        ui.tip(b, path, false);
         let mut r = b.inset(10.0, 0.0);
         let (remove, look) = (r.cut_right(26.0).center(26.0, 26.0), r.cut_right(26.0).center(26.0, 26.0));
         if ui.over(b) {
             let fg = ui.th.fg;
-            ui.icon_button(look, "\u{E890}", 11.0, fg, act("lihat", i as i64), true);
-            ui.icon_button(remove, "\u{E711}", 11.0, fg, act("lepas", i as i64), true);
+            ui.icon_button(look, "\u{E890}", 11.0, fg, &t("Lihat"), act("lihat", i as i64), true);
+            ui.icon_button(remove, "\u{E711}", 11.0, fg, &t("Lepas dari rak"), act("lepas", i as i64), true);
         }
         self.paint_icon(a, ui, path, r.cut_left(20.0).center(20.0, 20.0), 40);
         r.cut_left(8.0);

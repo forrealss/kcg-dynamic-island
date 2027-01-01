@@ -3,6 +3,7 @@ use crate::{
     Act,
     geom::{Rect, rect},
     gfx::Txt,
+    theme::Color,
     ui::Ui,
 };
 
@@ -41,8 +42,12 @@ pub fn primary(ui: &mut Ui, x: f32, y: f32, label: &str, act: Act) -> f32 {
 /// Tombol ikon dengan petunjuknya.
 pub fn icon(ui: &mut Ui, r: Rect, glyph: &str, size: f32, label: &str, act: Act, on: bool) {
     let fg = ui.th.fg;
-    ui.icon_button(r, glyph, size, fg, act, on);
-    ui.tip(r, label, false);
+    ui.icon_button(r, glyph, size, fg, label, act, on);
+}
+/// Tombol salin kecil yang berubah menjadi centang sesaat setelah berhasil.
+pub fn copy(ui: &mut Ui, r: Rect, size: f32, c: Color, done: bool, act: Act, on: bool) {
+    let (glyph, name) = if done { ("\u{E73E}", "Disalin") } else { ("\u{E8C8}", "Salin") };
+    ui.icon_button(r, glyph, size, c, &crate::lang::t(name), act, on);
 }
 
 /// Teks bertumpuk mulai dari `y`; mengembalikan tepi bawahnya. Tinggi barisnya 1,33 kali ukuran hurufnya.
@@ -74,6 +79,7 @@ pub fn photos(a: &mut crate::app::App, shot: &dyn Fn(&mut crate::app::App, &str)
         shot(a, name);
         a.aim(None);
     };
+    point(a, Page::Control, "ubin-petunjuk", (420.0, 84.0));
     both(a, Page::Tasks, "tugas");
     point(a, Page::Tasks, "tugas-petunjuk", (646.0, 299.0));
     both(a, Page::Water, "air-cincin");

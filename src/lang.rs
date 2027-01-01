@@ -136,6 +136,56 @@ mod tests {
         assert_eq!([1, 2].map(|n| plural("en", n)), [0, 1]);
     }
 
+    /// Teks dalam tanda kutip sesudah `t(`, `f(`, atau `tr(` di sebuah berkas kode.
+    fn texts(code: &str) -> Vec<String> {
+        let code = code.split("#[cfg(test)]\nmod tests").next().unwrap_or_default();
+        let mut all = vec![];
+        for call in ["t(\"", "f(\"", "tr(\""] {
+            for (at, _) in code.match_indices(call) {
+                if code[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || "_.!".contains(c)) {
+                    continue;
+                }
+                let mut out = String::new();
+                let mut rest = code[at + call.len()..].chars();
+                while let Some(c) = rest.next() {
+                    match c {
+                        '"' => break,
+                        '\\' => match rest.next() {
+                            Some('n') => out.push('\n'),
+                            Some(c) => out.push(c),
+                            None => break,
+                        },
+                        c => out.push(c),
+                    }
+                }
+                all.push(out);
+            }
+        }
+        all
+    }
+    fn sources(folder: &std::path::Path, all: &mut Vec<String>) {
+        for e in std::fs::read_dir(folder).unwrap().flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                sources(&path, all);
+            } else if path.extension().is_some_and(|e| e == "rs") && path.file_name().is_some_and(|n| n != "tests.rs") {
+                all.extend(texts(&std::fs::read_to_string(&path).unwrap()));
+            }
+        }
+    }
+
+    #[test]
+    fn semua_teks_punya_terjemahan() {
+        let mut all = vec![];
+        sources(std::path::Path::new("src"), &mut all);
+        assert!(all.len() > 600, "{}", all.len());
+        for (_, code, _) in &AVAILABLE[1..] {
+            let map: HashMap<String, String> = serde_json::from_str(&std::fs::read_to_string(format!("aset/bahasa/{code}.json")).unwrap()).unwrap();
+            let missing: Vec<&String> = all.iter().filter(|t| t.chars().filter(|c| c.is_ascii_alphabetic()).count() > 1 && !map.contains_key(*t)).collect();
+            assert!(missing.is_empty(), "{code}: {missing:?}");
+        }
+    }
+
     #[test]
     fn berkas_terjemahan_terbaca() {
         for (_, code, _) in &AVAILABLE[1..] {

@@ -69,22 +69,6 @@ impl AppWindows {
     }
 }
 
-/// Jendela yang tampak di satu layar, yang terdepan lebih dulu.
-pub fn visible_on(monitor: &str, most: usize) -> Vec<Place> {
-    let mut found = vec![];
-    each(|w| {
-        let hwnd = w.0 as isize;
-        if on_taskbar(hwnd) && !minimized(hwnd) && monitor_of(hwnd) == monitor {
-            let b = bounds(hwnd);
-            if b.2 > 120 && b.3 > 120 {
-                found.push(b);
-            }
-        }
-        found.len() < most
-    });
-    found
-}
-
 fn extended(hwnd: isize) -> WINDOW_EX_STYLE {
     WINDOW_EX_STYLE(unsafe { GetWindowLongPtrW(h(hwnd), GWL_EXSTYLE) } as u32)
 }
@@ -252,11 +236,6 @@ pub fn monitor_of(hwnd: isize) -> String {
     String::from_utf16_lossy(&info.szDevice).trim_end_matches('\0').to_owned()
 }
 
-/// Identitas dan program jendela ini, misalnya untuk nama aplikasi di bar atas.
-pub fn identity(hwnd: isize) -> (String, String) {
-    let (_, id, path) = identify(hwnd, process_of(hwnd));
-    (id, path)
-}
 fn identify(hwnd: isize, owner: u32) -> (u32, String, String) {
     let (mut id, mut process) = (window_id(hwnd), owner);
     unsafe {

@@ -97,7 +97,6 @@ impl Sensors {
         }
     }
     /// Dipanggil tampilan yang memperlihatkan jaringan atau disk, setiap kali menggambar.
-    #[allow(dead_code)]
     pub fn want_details(&self) {
         if self.details.replace(KEEP) == 0 {
             self.fresh.set(true);
@@ -108,12 +107,10 @@ impl Sensors {
         &self.hardware
     }
     /// Kecepatan unduh dan unggah dalam byte per detik; None bila belum terukur.
-    #[allow(dead_code)]
     pub fn network(&self) -> Option<(f64, f64)> {
         self.network
     }
     /// Yang terpakai dan seluruhnya di disk tempat Windows berada, dalam GB.
-    #[allow(dead_code)]
     pub fn disk(&self) -> Option<(f64, f64)> {
         self.disk
     }
@@ -397,7 +394,7 @@ mod tests {
         let ((to, asks), (send, news)) = (channel(), channel());
         let link = Link::new(send, windows::Win32::Foundation::HWND::default());
         let thread = std::thread::spawn(move || work(asks, link));
-        let mut ask = |keep, sensors, network, disk| {
+        let ask = |keep, sensors, network, disk| {
             to.send(Ask { keep, sensors, network, disk, battery: false }).unwrap();
             match news.recv_timeout(std::time::Duration::from_secs(8)) {
                 Ok(News::Part("sensor", found)) => *found.downcast::<Found>().unwrap(),

@@ -1,5 +1,7 @@
 //! Teks panjang yang bisa digulir dan dipilih. Hanya baris yang terlihat yang ditata, jadi berkas besar tetap ringan.
 use crate::{
+    Field,
+    field::Go,
     geom::{Rect, rect},
     gfx::{Gfx, Txt},
     theme::{Theme, WHITE},
@@ -194,6 +196,32 @@ impl TextView {
         let to = t[b..].find(|c| !part(c)).map_or(t.len(), |i| b + i);
         self.pick = (from, to);
     }
+    /// Ujung pilihannya digeser dengan keyboard; mengembalikan tepi atas dan bawah barisnya.
+    pub fn stretch(&mut self, go: Go) -> Option<(f32, f32)> {
+        self.pick.1 = Field::stepped(&self.laid.text, self.pick.1, go);
+        self.edge()
+    }
+    /// Ujung pilihannya pindah sekian baris, di kolom yang sama.
+    pub fn stretch_rows(&mut self, by: isize) -> Option<(f32, f32)> {
+        let row = self.row_of(self.pick.1);
+        let column = self.laid.text[self.laid.lines[row].0..self.pick.1].chars().count();
+        self.pick.1 = match row.checked_add_signed(by) {
+            None => 0,
+            Some(i) if i >= self.laid.lines.len() => self.laid.text.len(),
+            Some(i) => {
+                let (a, b) = self.laid.lines[i];
+                self.laid.text[a..b].char_indices().nth(column).map_or(b, |c| a + c.0)
+            }
+        };
+        self.edge()
+    }
+    fn row_of(&self, byte: usize) -> usize {
+        self.laid.lines.partition_point(|l| l.0 <= byte).saturating_sub(1)
+    }
+    fn edge(&self) -> Option<(f32, f32)> {
+        let i = self.row_of(self.pick.1);
+        Some((*self.laid.tops.get(i)?, *self.laid.tops.get(i + 1)?))
+    }
     pub fn all(&mut self) {
         self.pick = (0, self.laid.text.len());
     }
@@ -231,6 +259,23 @@ mod tests {
         let code = TextView::new(Laid::new(&g, text, false, 400.0));
         assert!((code.laid.tops[3] - code.laid.tops[2] - (code.laid.tops[1] - code.laid.tops[0])).abs() < 0.01 && code.wide() > 5000.0);
         assert_eq!((v.row_at(0.0), v.row_at(1e9)), (0, 3));
+    }
+
+    #[test]
+    fn memilih_dengan_panah() {
+        let g = Gfx::new().unwrap();
+        let mut v = TextView::new(Laid::new(&g, "satu dua\ntiga\nempat lima".into(), false, 400.0));
+        v.stretch(Go::Right);
+        v.stretch(Go::WordRight);
+        assert_eq!(v.chosen(), "satu ");
+        let (top, bottom) = v.stretch_rows(1).unwrap();
+        assert!(v.chosen() == "satu dua\ntiga" && top > TOP && bottom > top, "barisnya lebih pendek, jadi sampai ujungnya");
+        v.stretch_rows(9);
+        assert_eq!(v.chosen(), "satu dua\ntiga\nempat lima");
+        v.stretch(Go::Home);
+        assert_eq!(v.chosen(), "satu dua\ntiga\n");
+        v.stretch_rows(-9);
+        assert_eq!(v.chosen(), "");
     }
 
     #[test]

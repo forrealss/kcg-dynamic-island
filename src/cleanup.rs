@@ -117,7 +117,7 @@ fn leave() {
 /// Folder yang ditunjuk sendiri bisa berisi berkas lain, jadi hanya milik HanzDeck yang dihapus di sana.
 const FILES: [&str; 17] = ["pengaturan", "cuaca", "waktu", "tugas", "catatan", "rak", "air", "uang", "pengingat", "kurs", "baterai", "naskah", "menu-mulai", "hook-token", "taskbar-asli", "galat", "pembaruan"];
 const KINDS: [&str; 5] = ["json", "txt", "baru", "rusak", "tmp"];
-const FOLDERS: [&str; 5] = ["pintasan", "kalender", "lirik", "wallpaper", "pembaruan"];
+const FOLDERS: [&str; 7] = ["pintasan", "kalender", "lirik", "wallpaper", "pembaruan", "cadangan", "pulihkan"];
 
 fn delete(folder: &Path, usual: bool) -> std::io::Result<()> {
     if !folder.is_dir() {

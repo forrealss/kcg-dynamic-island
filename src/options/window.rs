@@ -3,6 +3,7 @@ use crate::{
     gfx::Surface,
     win::window::{Input, Pane, push},
 };
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use windows::{
     Win32::{
         Foundation::*,
@@ -77,6 +78,12 @@ impl Drop for Frame {
     }
 }
 
+static RECORDING: AtomicBool = AtomicBool::new(false);
+/// Jendela Pengaturan sedang merekam pintasan keyboard.
+pub fn recording(on: bool) {
+    RECORDING.store(on, Relaxed);
+}
+
 extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let (x, y) = (l.0 as i16 as i32, (l.0 >> 16) as i16 as i32);
     let pane = match msg {
@@ -92,6 +99,10 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
         }
         WM_MOUSEWHEEL => Pane::Wheel((w.0 >> 16) as i16 as f32 / 120.0),
         WM_KEYDOWN => Pane::Key(w.0 as u16),
+        // Selama merekam pintasan, kombinasi dengan Alt juga ditangkap di sini, dan Print Screen hanya dikabarkan saat dilepas.
+        WM_SYSKEYDOWN if RECORDING.load(Relaxed) => Pane::Key(w.0 as u16),
+        WM_KEYUP if RECORDING.load(Relaxed) && w.0 as u16 == VK_SNAPSHOT.0 => Pane::Key(w.0 as u16),
+        WM_SYSKEYUP | WM_SYSCHAR | WM_CHAR if RECORDING.load(Relaxed) => return LRESULT(0),
         WM_CHAR => Pane::Char(w.0 as u16),
         WM_KILLFOCUS => Pane::Blur,
         WM_SIZE | WM_DPICHANGED => Pane::Paint,
@@ -111,6 +122,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
             return LRESULT(0);
         }
         WM_CLOSE => Pane::Close,
+        WM_SETCURSOR if crate::win::window::keep_cursor(hwnd, l) => return LRESULT(1),
         _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },
     };
     push(Input::Pane(pane));

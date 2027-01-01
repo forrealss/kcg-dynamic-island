@@ -10,7 +10,7 @@ use crate::{
     field::Go,
     geom::{Rect, rect},
     gfx::{Align, Gfx, Surface, Txt},
-    lang::{f, inline},
+    lang::{f, inline, t},
     motion::{Anim, Ease},
     theme::{Color, DEEP_RED, Theme, WHITE},
     ui::Ui,
@@ -58,6 +58,8 @@ pub struct Spot {
     pull: Option<Run>,
     slide: Option<Slide>,
     field: bool,
+    /// Petunjuknya saat ditunjuk.
+    name: String,
 }
 
 impl Spot {
@@ -68,6 +70,9 @@ impl Spot {
     /// Menjalankan `run` dengan panel tetap terbuka.
     pub fn keep(run: impl Fn(&mut App) + 'static) -> Spot {
         Spot { keep: true, ..Spot::run(run) }
+    }
+    pub fn named(self, name: impl Into<String>) -> Spot {
+        Spot { name: name.into(), ..self }
     }
     pub fn right(self, run: impl Fn(&mut App) + 'static) -> Spot {
         Spot { right: Some(Rc::new(run)), ..self }
@@ -95,6 +100,9 @@ impl Canvas<'_, '_> {
     pub fn spot(&mut self, r: Rect, radius: f32, s: Spot) -> f32 {
         let me = self.spots.len();
         let area = self.clip.map_or(r, |c| c.cross(&r));
+        if self.over == Some(me) && !s.name.is_empty() {
+            self.ui.tip = Some((area, s.name.clone(), TIP_WAIT));
+        }
         self.spots.push(Spot { area, ..s });
         if self.chosen == Some(me) {
             self.ui.g.frame(r.inset(1.0, 1.0), radius, self.ui.th.accent, 2.0);
@@ -139,7 +147,7 @@ impl Item {
     }
     /// Tombol silang di ujung kanan, misalnya untuk menutup satu jendela.
     pub fn close(&mut self, run: impl Fn(&mut App) + 'static) -> &mut Item {
-        self.close = Some(Spot::keep(run));
+        self.close = Some(Spot::keep(run).named(t("Tutup jendela ini")));
         self
     }
 }
@@ -284,6 +292,7 @@ pub struct Flyout {
     opened: f64,
     closed: Option<f64>,
     before: isize,
+    asked: Asked,
 }
 
 impl Flyout {
@@ -445,6 +454,7 @@ impl Flyout {
         }
         Flyout::rows(&mut c, a, &rows[from..], r, &mut self.typed);
         let spots = c.spots;
+        self.asked.tell(a, ui.tip.take(), th);
         g.end()?;
         self.spots = spots;
         Ok(())
@@ -498,10 +508,49 @@ impl Flyout {
     }
 }
 
-/// Keterangan kecil di sebelah ikon yang ditunjuk.
+/// Lama mouse harus diam sebelum petunjuk sebuah tombol tampil.
+pub const TIP_WAIT: f64 = 400.0;
+
+/// Petunjuk yang terakhir diminta sebuah jendela. Dengan ini waktunya tidak diulang setiap kali jendelanya digambar.
+#[derive(Default)]
+pub struct Asked(Option<(Rect, String)>);
+
+impl Asked {
+    /// `tip` petunjuk untuk yang sedang ditunjuk mouse di jendela itu: daerahnya, teksnya, dan berapa lama mouse harus diam.
+    pub fn tell(&mut self, a: &App, tip: Option<(Rect, String, f64)>, theme: Theme) {
+        let same = match (&self.0, &tip) {
+            (None, None) => true,
+            (Some((r, text)), Some(t)) => *text == t.1 && r.cross(&t.0).w > 0.0 && r.cross(&t.0).h > 0.0,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        let before = std::mem::replace(&mut self.0, tip.as_ref().map(|t| (t.0, t.1.clone())));
+        a.soon(move |a| {
+            let now = a.now();
+            let Some(p) = a.part_mut::<Flyouts>() else { return };
+            match tip {
+                Some((_, text, wait)) => p.ask(text, Near::Mouse(theme), now, wait),
+                // Jendela lain mungkin sudah meminta petunjuknya sendiri.
+                None => p.drop_tip(before.map(|b| b.1).as_deref()),
+            }
+        });
+    }
+}
+
+/// Letak keterangan kecil: di sebelah ikonnya, atau di bawah mouse.
+enum Near {
+    Beside(Beside),
+    Mouse(Theme),
+}
+
+/// Keterangan kecil untuk yang sedang ditunjuk.
 struct Tip {
     layer: Layer,
     text: String,
+    /// Jendela di bawah mouse saat keterangannya muncul di sana. Keterangannya hilang begitu mouse meninggalkannya.
+    under: Option<isize>,
 }
 
 #[derive(Default)]
@@ -510,7 +559,7 @@ pub struct Flyouts {
     /// Yang sedang memudar setelah ditutup.
     leaving: Option<Flyout>,
     tip: Option<Tip>,
-    tip_next: Option<(String, Beside, f64)>,
+    tip_next: Option<(String, Near, f64)>,
 }
 
 impl Flyouts {
@@ -547,8 +596,30 @@ impl Flyouts {
             a.touch_flyout();
         });
     }
-    fn draw_tip(&mut self, a: &App, text: String, b: Beside) {
-        let (g, k, th) = (a.gfx(), b.monitor.dpi, b.theme);
+    /// Meminta keterangan ini tampil setelah `wait`. Setelah satu keterangan tampil, tetangganya langsung menyusul.
+    fn ask(&mut self, text: String, near: Near, now: f64, wait: f64) {
+        let wait = if self.tip.is_some() { 60.0 } else { wait };
+        if matches!(near, Near::Mouse(_)) {
+            self.tip = None;
+        }
+        self.tip_next = Some((text, near, now + wait));
+    }
+    /// Menghilangkan keterangan ini; None menghilangkan apa pun yang tampil.
+    fn drop_tip(&mut self, text: Option<&str>) {
+        let mine = |t: &str| text.is_none_or(|x| x == t);
+        if self.tip.as_ref().is_some_and(|t| mine(&t.text)) {
+            self.tip = None;
+        }
+        if self.tip_next.as_ref().is_some_and(|t| mine(&t.0)) {
+            self.tip_next = None;
+        }
+    }
+    fn draw_tip(&mut self, a: &App, text: String, near: Near) {
+        let (monitor, th) = match &near {
+            Near::Beside(b) => (b.monitor.clone(), b.theme),
+            Near::Mouse(th) => (window::monitor_at(window::cursor()), *th),
+        };
+        let (g, k) = (a.gfx(), monitor.dpi);
         let style = Txt::new(12.0, th.fg).wrap().top();
         let (wide, tall) = g.measure(&text, style, 320.0);
         let (w, h) = (((wide.ceil() + 22.0) * k).ceil() as i32, ((tall + 14.0) * k).ceil() as i32);
@@ -556,7 +627,7 @@ impl Flyouts {
         if first {
             self.tip = Layer::new("Keterangan HanzDeck", Level::Top, false).ok().map(|layer| {
                 layer.click_through(true);
-                Tip { layer, text: String::new() }
+                Tip { layer, text: String::new(), under: None }
             });
         }
         let Some(tip) = &mut self.tip else { return };
@@ -569,10 +640,16 @@ impl Flyouts {
             g.text(&text, rect(11.0, 7.0, wide.ceil() + 1.0, tall), style);
             let _ = g.end();
         }
-        let (m, r) = (&b.monitor, b.area);
-        let x = (r.0 + (r.2 - w) / 2).min(m.left + m.w - w).max(m.left);
-        let y = if b.above { r.1 - h - (4.0 * k) as i32 } else { r.1 + r.3 + (4.0 * k) as i32 };
-        tip.layer.present(s, x, y, 1.0);
+        let gap = (4.0 * k) as i32;
+        let (x, y) = match &near {
+            Near::Beside(b) => (b.area.0 + (b.area.2 - w) / 2, if b.above { b.area.1 - h - gap } else { b.area.1 + b.area.3 + gap }),
+            Near::Mouse(_) => {
+                let ((x, y), tall) = (window::cursor(), (20.0 * k) as i32);
+                (x, if y + tall + h > monitor.top + monitor.h { y - h - gap } else { y + tall })
+            }
+        };
+        tip.layer.present(s, x.min(monitor.left + monitor.w - w).max(monitor.left), y, 1.0);
+        tip.under = matches!(near, Near::Mouse(_)).then(window::at_mouse);
         tip.text = text;
         if first {
             tip.layer.show(true);
@@ -708,9 +785,12 @@ impl Part for Flyouts {
     }
     fn step(&mut self, a: &mut App, now: f64) {
         if self.tip_next.as_ref().is_some_and(|t| now >= t.2)
-            && let Some((text, beside, _)) = self.tip_next.take()
+            && let Some((text, near, _)) = self.tip_next.take()
         {
-            self.draw_tip(a, text, beside);
+            self.draw_tip(a, text, near);
+        }
+        if self.tip.as_ref().is_some_and(|t| t.under.is_some_and(|w| w != window::at_mouse())) {
+            self.tip = None;
         }
         if let Some(f) = &mut self.leaving {
             let ((opacity, _), (x, y, w, h)) = (f.look(a, now), f.at);
@@ -745,7 +825,8 @@ impl Part for Flyouts {
     }
     fn wake(&self, _a: &App, now: f64) -> Option<f64> {
         let tip = self.tip_next.as_ref().map(|t| t.2);
-        self.open.as_ref().map(|_| now + 30.0).into_iter().chain(tip).reduce(f64::min)
+        let watch = self.tip.as_ref().filter(|t| t.under.is_some()).map(|_| now + 150.0);
+        self.open.as_ref().map(|_| now + 30.0).into_iter().chain(tip).chain(watch).reduce(f64::min)
     }
     fn layer(&mut self, a: &mut App, id: isize, pane: Pane, now: f64) -> bool {
         if self.open.as_ref().is_some_and(|f| f.layer.id() == id) {
@@ -769,7 +850,7 @@ impl App {
             p.leaving = None;
             let Ok(layer) = Layer::new("Panel kecil HanzDeck", Level::Top, true) else { return };
             let (now, before) = (a.now(), window::foreground().0 as isize);
-            let mut f = Flyout { layer, place: beside, wide, fill, at: (0, 0, 0, 0), spots: vec![], mouse: None, over: None, down: None, chosen: None, armed: None, clicked: now, typed: None, scroll: 0.0, most: 0.0, stale: true, drawn: now, opened: now, closed: None, before };
+            let mut f = Flyout { layer, place: beside, wide, fill, at: (0, 0, 0, 0), spots: vec![], mouse: None, over: None, down: None, chosen: None, armed: None, clicked: now, typed: None, scroll: 0.0, most: 0.0, stale: true, drawn: now, opened: now, closed: None, before, asked: Asked::default() };
             f.draw(a, now);
             f.layer.show(true);
             if !cfg!(test) {
@@ -814,20 +895,18 @@ impl App {
 
     /// Keterangan kecil di sebelah ikon yang ditunjuk, sesudah mouse berhenti sebentar. Panggil lagi dengan teks lain untuk menggantinya.
     pub fn show_tip(&mut self, text: &str, beside: Beside) {
-        let (now, busy) = (self.now(), self.flyout_open() || self.menu_open());
-        if text.is_empty() || busy {
+        if text.is_empty() || self.flyout_open() || self.menu_open() {
             return self.hide_tip();
         }
+        let now = self.now();
         let Some(p) = self.part_mut::<Flyouts>() else { return };
-        if p.tip.as_ref().is_some_and(|t| t.text == text) {
-            return;
+        if p.tip.as_ref().is_none_or(|t| t.text != text) {
+            p.ask(text.to_owned(), Near::Beside(beside), now, 600.0);
         }
-        // Setelah satu keterangan tampil, tetangganya langsung menyusul.
-        p.tip_next = Some((text.to_owned(), beside, now + if p.tip.is_some() { 60.0 } else { 600.0 }));
     }
     pub fn hide_tip(&mut self) {
         if let Some(p) = self.part_mut::<Flyouts>() {
-            (p.tip, p.tip_next) = (None, None);
+            p.drop_tip(None);
         }
     }
 

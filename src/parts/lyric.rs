@@ -2,6 +2,7 @@
 //! Bangun hanya saat ada yang bergerak. Juga menyimpan jajaran lirik untuk halaman Musik.
 use super::{
     Part,
+    hotkeys::combo,
     stack::{Look, Stack},
 };
 use crate::{
@@ -159,7 +160,7 @@ impl Lyric {
         (rect(18.0, 14.0 + top, w - 36.0, span), rect(18.0, 14.0, w - 36.0, 52.0), rect(w - 24.0 - wide, 22.0, wide, 34.0))
     }
     fn keys(&self, a: &App) -> String {
-        a.set.hotkeys.iter().find(|k| k.action == HotkeyAction::LyricsLock && k.enabled).map(|k| k.keys.clone()).unwrap_or_default()
+        a.set.hotkeys.iter().find(|k| k.action == HotkeyAction::LyricsLock).and_then(combo).map(|c| c.shown()).unwrap_or_default()
     }
 
     /// Ukuran, latar, dan warna hurufnya menurut pengaturan.
@@ -405,15 +406,23 @@ impl Lyric {
         }
         if !self.locked {
             let playing = a.track.as_ref().is_some_and(|t| t.playing);
-            let full = if self.full { "\u{E923}" } else { "\u{E740}" };
-            for (icon, size, what) in [("\u{E8BB}", 13.0, Some(act("tutup"))), ("\u{E72E}", 13.0, Some(act("kunci"))), (full, 13.0, Some(act("penuh"))), ("\u{E790}", 13.0, Some(act("latar"))), ("", 0.0, None), ("\u{E893}", 13.0, Some(Act::Next)), (if playing { "\u{E769}" } else { "\u{E768}" }, 14.0, Some(Act::Toggle)), ("\u{E892}", 13.0, Some(Act::Previous))] {
-                match what {
-                    Some(act) => {
-                        let b = text.cut_right(30.0).center(30.0, 34.0);
-                        ui.icon_button(b, icon, size, fg, act, live);
-                    }
-                    None => drop(text.cut_right(8.0)),
+            let full = if self.full { ("\u{E923}", "Kembali ke ukuran biasa") } else { ("\u{E740}", "Lirik layar penuh") };
+            let play = if playing { ("\u{E769}", "Jeda") } else { ("\u{E768}", "Putar") };
+            let keys = [
+                ("\u{E8BB}", "Tutup lirik melayang", act("tutup")),
+                ("\u{E72E}", "Kunci. Arahkan mouse ke liriknya untuk membuka lagi.", act("kunci")),
+                (full.0, full.1, act("penuh")),
+                ("\u{E790}", "Ganti latar lirik", act("latar")),
+                ("\u{E893}", "Lagu berikutnya", Act::Next),
+                (play.0, play.1, Act::Toggle),
+                ("\u{E892}", "Lagu sebelumnya", Act::Previous),
+            ];
+            for (i, (icon, name, act)) in keys.into_iter().enumerate() {
+                if i == 4 {
+                    text.cut_right(8.0);
                 }
+                let b = text.cut_right(30.0).center(30.0, 34.0);
+                ui.icon_button(b, icon, if i == 5 { 14.0 } else { 13.0 }, fg, &t(name), act, live);
             }
             text.cut_right(10.0);
         }
@@ -613,6 +622,13 @@ impl Lyric {
         let (mut board, th) = (Board::default(), self.theme(a));
         a.draw_board(&mut board, self.view(), &s, th, |a, ui| self.draw(a, ui, 1e6));
         Some(s)
+    }
+}
+
+impl Lyric {
+    /// Jendela lirik melayangnya, selama tampil.
+    pub fn window(&self) -> Option<isize> {
+        self.layer.as_ref().map(Layer::id)
     }
 }
 

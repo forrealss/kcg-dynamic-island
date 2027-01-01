@@ -12,7 +12,6 @@ fn linear(v: u8) -> f64 {
     if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) }
 }
 
-#[allow(dead_code)]
 impl Lab {
     pub const fn new(l: f64, a: f64, b: f64) -> Lab {
         Lab { l, a, b }
