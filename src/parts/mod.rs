@@ -4,12 +4,14 @@
 //! sebagai `Act::Part(nama, perintah, angka)`, dan hasil kerja thread latar sebagai `News::Part(nama, isi)`.
 //! Untuk menambah fitur: buat berkasnya, lalu daftarkan di `all`.
 pub mod color;
+pub mod flyout;
 pub mod glass;
 pub mod links;
 pub mod menu;
 pub mod prompter;
 pub mod running;
 pub mod watch;
+pub mod work;
 
 use crate::{
     FieldId, Page,
@@ -103,6 +105,7 @@ pub trait Part: Any {
 pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
     vec![
         Some(Box::new(menu::Menu::default())),
+        Some(Box::new(flyout::Flyouts::default())),
         Some(Box::new(running::Running::default())),
         Some(Box::new(glass::Glass::default())),
         Some(Box::new(links::Links::default())),
