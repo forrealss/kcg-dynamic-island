@@ -46,7 +46,6 @@ pub mod taskbar;
 pub mod tone;
 pub mod tray;
 pub mod user;
-pub mod usage;
 pub mod wallpaper;
 pub mod wifi;
 pub mod window;

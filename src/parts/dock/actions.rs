@@ -75,9 +75,13 @@ pub fn switch(a: &App, running: &RunningApp) {
 }
 
 /// Membuka jendela atau aplikasi baru. Yang belum berjalan melompat sampai jendelanya muncul; yang sudah berjalan cukup sekali.
-pub fn launch(_a: &App, shared: &Shared, w: &mut Window, id: u64) {
+/// Yang gagal dibuka berhenti melompat.
+pub fn launch(a: &App, shared: &Shared, w: &mut Window, id: u64) {
     let Some(tile) = w.tile(id).filter(|t| t.kind() == DockKind::App) else { return };
-    open(tile.target().0, tile.pin.as_ref().map_or("", |p| &p.arguments));
+    if !cfg!(test) {
+        let link = a.link();
+        apps::open_or(tile.target().0, tile.pin.as_ref().map_or("", |p| &p.arguments), move || link.run(move |a| a.with::<Dock>(|d, _| d.calm(id))));
+    }
     let times = if tile.running.is_none() { 10 } else { 1 };
     w.bounce(shared, id, times);
 }

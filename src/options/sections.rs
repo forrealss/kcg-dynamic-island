@@ -187,7 +187,7 @@ fn general(r: &mut Rows, a: &App) {
     r.head("Bahasa dan waktu");
     r.choice("Format jam", &[("Ikuti Windows", ClockStyle::Auto), ("24 jam", ClockStyle::Hours24), ("12 jam", ClockStyle::Hours12)], s.clock, |s, v| s.clock = v);
     r.head("Susunan siap pakai");
-    r.note("Mengubah beberapa pengaturan sekaligus. Data, lokasi, dan pintasan tidak berubah.");
+    r.note("Mengubah beberapa pengaturan sekaligus. Data, lokasi, widget, dan aplikasi yang tersemat tidak berubah.");
     for (i, p) in PRESETS.iter().enumerate() {
         let x = r.item(p.name, Editor::Buttons(vec![("Pakai", Action::Do(Cmd::Preset(i)))]));
         (x.note, x.icon) = (Some(p.note), Some(p.icon));

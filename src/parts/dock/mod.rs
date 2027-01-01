@@ -179,6 +179,10 @@ impl Dock {
             }
         }
     }
+    /// Ikon ini berhenti melompat.
+    fn calm(&mut self, id: u64) {
+        self.windows.iter_mut().for_each(|w| w.calm(id));
+    }
     fn launch(&mut self, a: &App, device: &str, id: u64) {
         if let Some(w) = self.windows.iter_mut().find(|w| w.device() == device) {
             actions::launch(a, &self.shared, w, id);

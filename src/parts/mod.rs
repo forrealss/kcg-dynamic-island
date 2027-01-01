@@ -363,7 +363,6 @@ pub fn samples(a: &mut App) {
     a.with::<money::Wallet>(|w, _| w.sample(true));
     a.with::<calendar::Calendar>(|c, a| c.sample(a));
     a.with::<today::Today>(|t, _| t.sample());
-    crate::win::usage::sample();
 }
 
 /// Isi satu halaman saja, selebar ini dan dengan mouse di titik ini.

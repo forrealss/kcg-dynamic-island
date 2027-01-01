@@ -4,6 +4,7 @@
 //! jadi klik untuk membuka halamannya (`page_of`) dicatat pemanggil lebih dulu. Cuaca diambil lewat `App::ensure_weather`.
 use super::{
     calendar::{Calendar, color as calendar_color},
+    sensor::Sensors,
     today::{Power, Today},
     water::Drink,
 };
@@ -13,6 +14,7 @@ use crate::{
     clock::{DAY, date, day_of, local, unix_ms},
     core::{
         agenda::month_days,
+        hardware::HardwareState,
         culture::{big_clock, capital, clock, day_text, habits, left, plain_day, short_day},
         moon::Moon,
         tasks::{Group, Task},
@@ -28,7 +30,7 @@ use crate::{
     settings::{Place, Shortcut, Widget, WidgetKind, WidgetSize, WorshipMode},
     theme::{Color, RED, WHITE, rgb},
     ui::Ui,
-    win::{icons, media, usage},
+    win::{icons, media},
 };
 use std::{
     collections::HashMap,
@@ -705,28 +707,30 @@ fn power_chart(ui: &mut Ui, r: Rect, points: &[Power], percent: Option<u8>) {
 }
 
 fn system(a: &App, ui: &mut Ui, r: Rect, small: bool) {
-    usage::want();
-    let (s, u) = (&a.stats, usage::read());
+    let (s, none) = (&a.stats, Sensors::default());
+    let u = a.part::<Sensors>().unwrap_or(&none);
+    u.want();
+    u.want_details();
+    let heat = u.hardware();
     let gb = |n: f64, places: usize| format!("{n:.places$}").replace('.', &habits().decimal.to_string());
-    let disk = u.disk.map(|(used, all)| ((used / all * 100.0).round() as u8, format!("{}/{} {}", gb(used, 0), gb(all, 0), t("GB"))));
+    let warm = |t: Option<i32>| (t.map_or(String::new(), |v| format!("{v}°")), HardwareState::is_hot(t));
+    let disk = u.disk().map(|(used, all)| ((used / all * 100.0).round() as u8, format!("{}/{} {}", gb(used, 0), gb(all, 0), t("GB"))));
     let rows = [
-        ("CPU", s.cpu, String::new()),
-        // Beban GPU belum dibaca di versi ini.
-        ("GPU", None, String::new()),
-        ("RAM", (s.ram_total > 0.0).then_some(s.ram), format!("{}/{} {}", gb(s.ram_used as f64, 1), gb(s.ram_total as f64, 0), t("GB"))),
-        ("Disk", disk.as_ref().map(|d| d.0), disk.map_or(String::new(), |d| d.1)),
+        ("CPU", s.cpu, warm(heat.temperature)),
+        ("GPU", heat.main().and_then(|g| g.load).map(|v| v.clamp(0, 100) as u8), warm(heat.main_heat())),
+        // Di widget kecil, angkanya sendiri sudah cukup.
+        ("RAM", (s.ram_total > 0.0).then_some(s.ram), (if small { String::new() } else { format!("{}/{} {}", gb(s.ram_used as f64, 1), gb(s.ram_total as f64, 0), t("GB")) }, false)),
+        ("Disk", disk.as_ref().map(|d| d.0), (disk.filter(|_| !small).map_or(String::new(), |d| d.1), false)),
     ];
     const LINE: f32 = 26.0;
     let w = if small { r.w } else { 200.0 };
     let mut y = r.cy() - (rows.len() as f32 * (LINE + 8.0) - 8.0) / 2.0;
-    for (name, percent, detail) in rows {
+    for (name, percent, (detail, hot)) in rows {
         let wide = ui.g.width(name, ui.dim(13.0));
         ui.text(name, rect(r.x, y, wide + 2.0, 18.0), ui.dim(13.0));
         ui.text(&percent.map_or("…".into(), |p| format!("{p}%")), rect(r.x, y, w, 18.0), ui.strong(13.5).right());
-        if !small {
-            ui.text(&detail, rect(r.x + wide + 8.0, y, w - wide - 50.0, 18.0), ui.dim(12.0));
-        }
-        let c = if percent.is_some_and(|p| p >= 90) { RED } else { ui.th.accent };
+        ui.text(&detail, rect(r.x + wide + 8.0, y, w - wide - 50.0, 18.0), ui.dim(12.0));
+        let c = if hot || percent.is_some_and(|p| p >= 90) { RED } else { ui.th.accent };
         bar(ui, rect(r.x, y + 21.0, w, 5.0), percent.unwrap_or(0) as f32 / 100.0, c);
         y += LINE + 8.0;
     }
@@ -742,9 +746,9 @@ fn system(a: &App, ui: &mut Ui, r: Rect, small: bool) {
             side,
             &[
                 row(t("Unduh"), ui.dim(12.5)),
-                row(speed(u.network.map(|n| n.0)), ui.strong(15.0)),
+                row(speed(u.network().map(|n| n.0)), ui.strong(15.0)),
                 row(t("Unggah"), ui.dim(12.5)).gap(12.0),
-                row(speed(u.network.map(|n| n.1)), ui.strong(15.0)),
+                row(speed(u.network().map(|n| n.1)), ui.strong(15.0)),
             ],
         );
     }
