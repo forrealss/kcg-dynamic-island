@@ -13,6 +13,10 @@ fi
 gagal=0
 cek() { if eval "$2"; then echo "lulus: $1"; else echo "GAGAL: $1"; gagal=$((gagal + 1)); fi; }
 gnome-shell --version
+# Pemberitahuan GNOME muncul tepat di atas notch-nya, dan pojok layarnya membuka ikhtisar.
+gsettings set org.gnome.desktop.notifications show-banners false
+gsettings set org.gnome.desktop.interface enable-hot-corners false
+gsettings set org.gnome.desktop.screensaver lock-enabled false
 gnome-shell --headless --unsafe-mode --virtual-monitor 1440x900 > "$out/gnome.txt" 2>&1 & gnome=$!
 for _ in $(seq 120); do ls "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* > /dev/null 2>&1 && break; sleep 0.5; done
 export XAUTHORITY=$(ls "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* 2> /dev/null | head -1) DISPLAY=:0 WAYLAND_DISPLAY=wayland-0
@@ -34,7 +38,7 @@ mulai; sleep 5
 tinggi() { xwininfo -root -tree | sed -n 's/.*"HanzDeck": .* \([0-9]*\)x\([0-9]*\)+.*/\2/p' | sort -n | tail -1; }
 layar foto:02-tertutup ke:720,44 tunggu:1.6 foto:03-terbuka
 cek "terbuka saat ditunjuk" '[ "$(tinggi)" -gt 150 ]'
-layar ke:500,54 klik tunggu:0.8 foto:04-halaman ke:560,54 klik tunggu:0.8 ketik:12x12 tunggu:1.2 foto:05-cari ke:720,700 tunggu:1.5 foto:06-tertutup
+layar ke:500,54 klik tunggu:0.8 foto:04-halaman ke:564,54 klik tunggu:0.8 ketik:12x12 tunggu:1.2 foto:05-cari ke:720,700 tunggu:1.5 foto:06-tertutup
 cek "tertutup saat ditinggalkan" '[ "$(tinggi)" -lt 150 ]'
 cek "masih jalan" hidup
 xprop -root _NET_WORKAREA _NET_SUPPORTING_WM_CHECK 2> /dev/null

@@ -45,7 +45,7 @@ Kalau file `.exe`-nya dipindah, matikan lalu nyalakan lagi **Mulai saat masuk Wi
 
 ## Linux dan macOS (beta)
 
-Kodenya sama dengan versi Windows, dengan lapisan sistem sendiri. Setiap perubahan dijalankan dan diuji di mesin Linux dan macOS milik GitHub, tetapi **belum pernah dicoba di komputer sungguhan**, misalnya dengan GNOME, KDE, atau MacBook. Kalau ada yang aneh, tulis di [Issues](../../issues).
+Kodenya sama dengan versi Windows, dengan lapisan sistem sendiri. Setiap perubahan dijalankan dan diuji di mesin milik GitHub: Ubuntu, GNOME di Wayland, dan macOS 15. Tetapi versi ini **belum pernah dicoba di komputer sungguhan**, termasuk MacBook bertakik dan desktop KDE. Kalau ada yang aneh, tulis di [Issues](../../issues).
 
 ### Linux
 
