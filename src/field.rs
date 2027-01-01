@@ -5,6 +5,8 @@ use windows::{
     core::BOOL,
 };
 
+const DOT: &str = "\u{25CF}";
+
 #[derive(Default, Debug)]
 pub struct Field {
     pub text: String,
@@ -32,6 +34,16 @@ impl Field {
         self.caret = self.text.len();
         self.anchor = self.caret;
         self.shift = 0.0;
+    }
+    /// Salinan untuk digambar saat isinya kata sandi: setiap huruf menjadi bulatan.
+    pub fn masked(&self) -> Field {
+        let at = |i: usize| self.text[..i].chars().count() * DOT.len();
+        Field { text: DOT.repeat(self.text.chars().count()), caret: at(self.caret), anchor: at(self.anchor), shift: self.shift }
+    }
+    /// Memakai letak kursor dari salinannya.
+    pub fn follow_mask(&mut self, m: &Field) {
+        let at = |i: usize| self.text.char_indices().nth(i / DOT.len()).map_or(self.text.len(), |c| c.0);
+        (self.caret, self.anchor, self.shift) = (at(m.caret), at(m.anchor), m.shift);
     }
     pub fn range(&self) -> (usize, usize) {
         (self.caret.min(self.anchor), self.caret.max(self.anchor))
@@ -200,5 +212,26 @@ mod tests {
         assert_eq!(f.range().0, 0);
         f.go(Go::End, false);
         assert_eq!(f.range().0, 4);
+    }
+}
+
+#[cfg(test)]
+mod mask {
+    use super::*;
+
+    #[test]
+    fn kata_sandi_hanya_berupa_bulatan() {
+        let mut f = Field::default();
+        f.set("rahasiaé1");
+        f.go(Go::WordLeft, false);
+        f.go(Go::Finish, false);
+        f.go(Go::Left, true);
+        let m = f.masked();
+        assert_eq!((m.text.chars().count(), m.text.contains('r')), (9, false));
+        assert_eq!(m.chosen(), DOT);
+        // Letak kursornya kembali ke huruf yang sama, termasuk huruf yang lebih dari satu byte.
+        let mut g = Field { text: f.text.clone(), ..Default::default() };
+        g.follow_mask(&m);
+        assert_eq!((g.chosen(), g.range()), ("1", f.range()));
     }
 }

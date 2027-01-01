@@ -3,6 +3,7 @@ use crate::{
     Act, Daya,
     app::App,
     geom::{Rect, rect},
+    parts::links::Links,
     gfx::Txt,
     pages::volume_icon,
     settings::{ControlModule, ControlSize},
@@ -38,10 +39,10 @@ pub fn module_name(m: ControlModule) -> &'static str {
     }
 }
 
-fn units(m: ControlModule) -> usize {
+fn units(m: ControlModule, columns: usize) -> usize {
     match m {
         ControlModule::Wifi | ControlModule::Bluetooth => 2,
-        ControlModule::Display | ControlModule::Sound => 3,
+        ControlModule::Display | ControlModule::Sound => if columns == 6 { 3 } else { columns },
         ControlModule::Music => 4,
         _ => 1,
     }
@@ -58,7 +59,7 @@ fn tall(a: &App) -> f32 {
 fn flow(modules: &[ControlModule], columns: usize) -> (Vec<(ControlModule, usize, usize, usize)>, usize) {
     let (mut all, mut column, mut row) = (vec![], 0, 0);
     for m in modules {
-        let n = units(*m);
+        let n = units(*m, columns);
         if column + n > columns {
             (column, row) = (0, row + 1);
         }
@@ -68,9 +69,17 @@ fn flow(modules: &[ControlModule], columns: usize) -> (Vec<(ControlModule, usize
     (all, row + 1)
 }
 
+/// Daftar yang sedang menggantikan ubinnya.
+fn list(a: &App) -> Option<&Links> {
+    a.part::<Links>().filter(|l| l.shown.is_some())
+}
+
 pub fn height(a: &App) -> f32 {
     if a.power_menu {
         return 190.0;
+    }
+    if let Some(tall) = list(a).and_then(|l| l.tall()) {
+        return 50.0 + 4.0 + tall + 10.0;
     }
     let rows = flow(&a.set.control_modules, grid(a).0).1;
     50.0 + 4.0 + (rows as f32 * (tall(a) + GAP)).max(60.0) + 10.0
@@ -81,6 +90,9 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
         return power(a, ui, r);
     }
     let (columns, unit, side) = grid(a);
+    if let Some(l) = list(a) {
+        return l.paint_list(a, ui, r, side);
+    }
     if a.set.control_modules.is_empty() {
         return ui.text("Semua modul disembunyikan. Pilih yang ingin ditampilkan di Pengaturan, bagian Pusat Kontrol.", rect(side, r.y + 4.0, r.w - 2.0 * side, 40.0), ui.plain(13.0).wrap().top());
     }
@@ -100,8 +112,8 @@ fn module(a: &App, ui: &mut Ui, m: ControlModule, r: Rect) {
     let name = module_name(m);
     let on = ui.th.accent;
     match m {
-        Wifi => wide(ui, r, "\u{E701}", name, a.wifi, if a.network.is_empty() { "Tidak tersambung" } else { &a.network }, Act::Wifi(a.wifi != Some(true))),
-        Bluetooth => wide(ui, r, "\u{E702}", name, a.bluetooth, "Aktif", Act::Bluetooth(a.bluetooth != Some(true))),
+        Wifi => wide(ui, r, "\u{E701}", name, a.wifi, if a.network.is_empty() { "Tidak tersambung" } else { &a.network }, Act::Wifi(a.wifi != Some(true)), "wifi"),
+        Bluetooth => wide(ui, r, "\u{E702}", name, a.bluetooth, "Aktif", Act::Bluetooth(a.bluetooth != Some(true)), "bluetooth"),
         Hotspot => ui.tile(r, "\u{E88A}", name, (a.hotspot == Some(true)).then_some(on), Act::Hotspot(a.hotspot != Some(true)), a.hotspot.is_some()),
         Airplane => {
             let none = a.wifi.is_none() && a.bluetooth.is_none();
@@ -115,9 +127,9 @@ fn module(a: &App, ui: &mut Ui, m: ControlModule, r: Rect) {
         Capture => ui.tile(r, "\u{E722}", name, None, Act::Open("ms-screenclip:"), true),
         Power => ui.tile(r, "\u{E7E8}", name, None, Act::PowerMenu(true), true),
         Cast => ui.tile(r, "\u{EC15}", name, None, Act::WinKey(0x4B), true),
-        Project => ui.tile(r, "\u{EBC6}", name, None, Act::WinKey(0x50), true),
-        Display => slider(ui, r, "\u{E706}", a.brightness.map(|b| b as f32 / 100.0), Act::Brightness, Act::Open("ms-settings:display")),
-        Sound => slider(ui, r, if a.muted { "\u{E74F}" } else { volume_icon(a.volume.unwrap_or(0.0)) }, a.volume, Act::Volume, Act::Mute),
+        Project => ui.tile(r, "\u{EBC6}", name, None, Act::Part("daftar", "proyeksi-pilih", 0), true),
+        Display => slider(ui, r, "\u{E706}", a.brightness.map(|b| b as f32 / 100.0), Act::Brightness, Act::Open("ms-settings:display"), None),
+        Sound => slider(ui, r, if a.muted { "\u{E74F}" } else { volume_icon(a.volume.unwrap_or(0.0)) }, a.volume, Act::Volume, Act::Part("daftar", "suara-pilih", 0), Some(a.muted)),
         Music => music(a, ui, r),
     }
 }
@@ -140,7 +152,7 @@ fn music(a: &App, ui: &mut Ui, mut c: Rect) {
     ui.text(&t.artist, rect(c.x, c.cy() + 1.0, c.w - 8.0, 17.0), ui.dim(12.0));
 }
 
-fn wide(ui: &mut Ui, r: Rect, icon: &str, name: &str, state: Option<bool>, detail: &str, act: Act) {
+fn wide(ui: &mut Ui, r: Rect, icon: &str, name: &str, state: Option<bool>, detail: &str, act: Act, more: &'static str) {
     let on = state == Some(true);
     ui.g.fill(r, 10.0, if on { ui.th.accent } else { ui.th.soft.fade(if state.is_none() { 0.5 } else { 1.0 }) });
     let c = if on { ui.th.on_accent } else { ui.th.fg }.fade(if state.is_none() { 0.5 } else { 1.0 });
@@ -151,7 +163,8 @@ fn wide(ui: &mut Ui, r: Rect, icon: &str, name: &str, state: Option<bool>, detai
         ui.hit(r, act);
     }
     ui.glyph(icon, rect(r.x + 14.0, r.y, 24.0, r.h), 19.0, c);
-    let text = rect(r.x + 50.0, r.y, r.w - 60.0, r.h);
+    ui.icon_button(rect(r.right() - 38.0, r.cy() - 17.0, 34.0, 34.0), "\u{E76C}", 11.0, c, Act::Part("daftar", more, 0), true);
+    let text = rect(r.x + 50.0, r.y, r.w - 88.0, r.h);
     ui.text(name, rect(text.x, r.cy() - 19.0, text.w, 20.0), Txt::new(13.5, c).bold());
     let status = match state {
         None => "Tidak tersedia",
@@ -161,11 +174,16 @@ fn wide(ui: &mut Ui, r: Rect, icon: &str, name: &str, state: Option<bool>, detai
     ui.text(status, rect(text.x, r.cy() + 1.0, text.w, 17.0), Txt::new(12.0, c.fade(0.8)));
 }
 
-fn slider(ui: &mut Ui, mut r: Rect, icon: &str, value: Option<f32>, act: Act, click: Act) {
+/// `muted` untuk volume: di sebelah angkanya ada tombol senyap.
+fn slider(ui: &mut Ui, mut r: Rect, icon: &str, value: Option<f32>, act: Act, click: Act, muted: Option<bool>) {
     ui.card(r);
     r.cut_left(6.0);
     let b = r.cut_left(38.0).center(34.0, 30.0);
-    ui.icon_button(b, icon, 15.0, ui.th.fg, click, value.is_some());
+    ui.icon_button(b, icon, 15.0, ui.th.fg, click, value.is_some() || muted.is_some());
+    if let Some(muted) = muted {
+        let b = r.cut_right(38.0).center(34.0, 30.0);
+        ui.icon_button(rect(b.x - 4.0, b.y, b.w, b.h), if muted { "\u{E995}" } else { "\u{E74F}" }, 15.0, ui.th.fg, Act::Mute, value.is_some());
+    }
     let number = r.cut_right(58.0);
     ui.slider(r.center(r.w, 30.0), value.unwrap_or(0.0), act, value.is_some());
     if let Some(v) = value {

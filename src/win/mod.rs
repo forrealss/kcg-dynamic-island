@@ -3,11 +3,14 @@ pub mod appbar;
 pub mod apps;
 pub mod appwindows;
 pub mod audio;
+pub mod bluetooth;
 pub mod brightness;
 pub mod camera;
 pub mod http;
 pub mod layer;
 pub mod media;
+pub mod outputs;
+pub mod project;
 pub mod radio;
 pub mod shell;
 pub mod sound;
@@ -15,6 +18,7 @@ pub mod speech;
 pub mod system;
 pub mod tone;
 pub mod wallpaper;
+pub mod wifi;
 pub mod window;
 
 /// Mengubah volume dan kecerahan laptop ini sekejap, lalu mengembalikannya: `cargo test laptop -- --ignored`.

@@ -832,6 +832,12 @@ impl App {
     pub fn hwnd(&self) -> HWND {
         self.win.hwnd
     }
+    pub fn read_radios(&self) {
+        radio::run(self.link.clone(), None);
+    }
+    pub fn change_radio(&self, c: Change) {
+        radio::run(self.link.clone(), Some(c));
+    }
     /// Ada permainan, video, atau presentasi satu layar penuh.
     pub fn fullscreen(&self) -> bool {
         window::fullscreen(&self.mon).is_some()
@@ -1292,7 +1298,8 @@ impl App {
     }
     fn layout(&self, id: FieldId) -> Option<windows::Win32::Graphics::DirectWrite::IDWriteTextLayout> {
         let f = self.fields.get(&id)?;
-        self.g.layout(&f.text, &note_text(), if self.lines(id) { self.room(id).w } else { 100_000.0 }, 100_000.0).ok()
+        let text = if secret(id) { f.masked().text } else { f.text.clone() };
+        self.g.layout(&text, &note_text(), if self.lines(id) { self.room(id).w } else { 100_000.0 }, 100_000.0).ok()
     }
 
     pub fn focus_on(&mut self, id: FieldId) {
@@ -1331,7 +1338,13 @@ impl App {
         let Some(l) = self.layout(id) else { return };
         let Some(f) = self.fields.get_mut(&id) else { return };
         let (x, y) = if lines { (m.0 - room.x, m.1 - room.y + f.shift) } else { (m.0 - room.x + f.shift, 5.0) };
-        f.point(&l, x, y, extend);
+        if secret(id) {
+            let mut m = f.masked();
+            m.point(&l, x, y, extend);
+            f.follow_mask(&m);
+        } else {
+            f.point(&l, x, y, extend);
+        }
         self.typed = self.now();
     }
 
@@ -1386,6 +1399,7 @@ impl App {
             VK_DELETE => f.erase(if ctrl { Go::WordRight } else { Go::Right }),
             VK_RETURN => f.insert("\n", MOST_TEXT),
             VK_A if ctrl => f.all(),
+            VK_C | VK_X if ctrl && secret(id) => return,
             VK_C | VK_X if ctrl && !f.chosen().is_empty() => {
                 shell::copy(hwnd, f.chosen());
                 if k == VK_X {
@@ -1424,7 +1438,13 @@ impl App {
         let (room, layout) = (self.room(id), self.layout(id));
         let lines = self.lines(id);
         if let (Some(l), Some(f)) = (layout, self.fields.get_mut(&id)) {
-            f.follow(&l, room.w, room.h, lines);
+            if secret(id) {
+                let mut m = f.masked();
+                m.follow(&l, room.w, room.h, lines);
+                f.follow_mask(&m);
+            } else {
+                f.follow(&l, room.w, room.h, lines);
+            }
         }
         if changed {
             match id {
@@ -1437,8 +1457,10 @@ impl App {
     }
     /// Menggambar kolom ketik dengan isi dan fokusnya yang sekarang.
     pub fn paint_field(&self, ui: &mut Ui, r: Rect, id: FieldId, hint: &str, lines: bool) {
-        let empty = Field::default();
-        ui.field(r, id, self.fields.get(&id).unwrap_or(&empty), hint, self.focus == Some(id), self.caret_on(), lines);
+        let plain = Field::default();
+        let f = self.fields.get(&id).unwrap_or(&plain);
+        let hidden = f.masked();
+        ui.field(r, id, if secret(id) { &hidden } else { f }, hint, self.focus == Some(id), self.caret_on(), lines);
     }
     pub fn caret_on(&self) -> bool {
         ((self.now() - self.typed) / 530.0) as i64 % 2 == 0
@@ -1927,6 +1949,10 @@ impl App {
 /// Batas panjang satu catatan, dalam byte.
 const MOST_TEXT: usize = 40_000;
 
+/// Kolom kata sandi: isinya digambar sebagai bulatan dan tidak bisa disalin.
+fn secret(id: FieldId) -> bool {
+    matches!(id, FieldId::Part(n) if n.ends_with(".sandi"))
+}
 fn note_text() -> Txt {
     Txt::new(14.0, BLUE).wrap().top()
 }
@@ -1987,6 +2013,16 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
             let _ = std::fs::write(to.join(format!("{name}.bmp")), bmp(&s));
         }
     }
+    use crate::settings::ControlModule as M;
+    a.set_field(FieldId::Part("daftar.sandi"), "contoh123");
+    a.page = Page::Control;
+    for (m, name) in [(M::Wifi, "wifi"), (M::Bluetooth, "bluetooth"), (M::Sound, "suara"), (M::Project, "proyeksi")] {
+        if let Some(l) = a.part_mut::<parts::links::Links>() {
+            l.sample(m);
+        }
+        shot(&mut a, &format!("daftar-{name}"));
+    }
+    a.order(("daftar", "kembali", 0));
     a.show_all = true;
     shot(&mut a, "semua-halaman");
     a.show_all = false;
