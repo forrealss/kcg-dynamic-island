@@ -6,6 +6,7 @@
 pub mod color;
 pub mod menu;
 pub mod prompter;
+pub mod tasks;
 
 use crate::{
     FieldId, Page,
@@ -93,6 +94,7 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(menu::Menu::default())),
         Some(Box::new(prompter::Prompter::new(store.0.clone()))),
         Some(Box::new(color::ColorCamera::default())),
+        Some(Box::new(tasks::TaskAlerts::default())),
     ]
 }
 

@@ -58,11 +58,19 @@ pub struct Alert {
     pub actions: Vec<(String, Call)>,
     /// Yang dijalankan saat kartunya diklik.
     pub click: Option<Call>,
+    /// Penting: tampil empat kali lebih lama.
+    pub persistent: bool,
+    /// Nadanya diulang selama pesannya belum ditanggapi.
+    pub repeat_sound: bool,
+    /// Juga dikirim sebagai notifikasi Windows, yang tetap ada di pusat notifikasinya.
+    pub desktop: bool,
+    /// Tampil di halaman ini, bukan sebagai kartu; fiturnya yang menggambar `App::alert`.
+    pub page: Option<Page>,
 }
 
 impl Alert {
     pub fn new(icon: &'static str, title: impl Into<String>, text: impl Into<String>) -> Alert {
-        Alert { icon, title: title.into(), text: text.into(), warn: false, sound: None, actions: vec![], click: None }
+        Alert { icon, title: title.into(), text: text.into(), warn: false, sound: None, actions: vec![], click: None, persistent: false, repeat_sound: false, desktop: false, page: None }
     }
 }
 
@@ -595,14 +603,6 @@ impl App {
         self.power(now);
         self.each_part(|p, a| p.second(a, now));
         self.refresh_glass();
-        let local = clock::local();
-        for t in self.tasks.due(local, self.set.task_morning_hour) {
-            if self.set.task_alerts {
-                let when = t.schedule(local);
-                self.announce(Alert::new("\u{E9D5}", t.title, when), now);
-            }
-            self.store.save("tugas.json", &self.tasks);
-        }
         let (from, unix) = (self.prayed, unix_ms() / 1000);
         self.prayed = unix;
         // Lewat dari lima menit, misalnya karena laptop tidur, pengingatnya tidak lagi berguna.
@@ -1617,8 +1617,8 @@ impl App {
             Act::EditTask(id) => {
                 let Some(t) = self.tasks.items.iter().find(|t| t.id == id && t.done.is_none()) else { return };
                 self.editing = Some(id);
-                let title = t.title.clone();
-                self.fields.entry(FieldId::Task).or_default().set(&title);
+                let text = t.editable();
+                self.fields.entry(FieldId::Task).or_default().set(&text);
                 self.focus_on(FieldId::Task);
             }
             Act::RemoveTask(id) => {
@@ -1719,12 +1719,11 @@ impl App {
         if f.text.trim().is_empty() {
             return;
         }
-        let q = quick::read(&f.text, local);
+        let q = quick::task(&f.text, local);
         f.set("");
-        match self.editing.take().and_then(|id| self.tasks.remove(id)) {
-            // Kalau kalimat barunya tanpa jadwal, jadwal lamanya dipertahankan.
-            Some(old) if q.when.is_none() => self.tasks.restore(Task { title: q.title, ..old }),
-            _ => self.tasks.add(q, local),
+        match self.editing.take() {
+            Some(id) => self.tasks.update(id, q, local),
+            None => drop(self.tasks.add(q, local)),
         }
         self.store.save("tugas.json", &self.tasks);
         self.dirty = true;
@@ -2135,7 +2134,7 @@ impl App {
         (self.volume, self.brightness, self.wifi, self.bluetooth, self.network) = (Some(0.62), Some(70), Some(true), Some(false), "Rumah".into());
         if self.tasks.items.is_empty() {
             for t in ["Rapat tim besok jam 10", "Bayar listrik hari ini", "Buang sampah setiap senin dan kamis jam 6", "Beli lampu meja"] {
-                self.tasks.add(quick::read(t, local), local);
+                self.tasks.add(quick::task(t, local), local);
             }
             self.tasks.set_done(4, true, local);
             for t in ["Ide kado\nbuku, lampu meja", "Daftar belanja\nsusu\ntelur\nkopi\nroti tawar"] {

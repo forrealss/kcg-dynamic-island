@@ -1,322 +1,229 @@
-//! Membaca jadwal dari kalimat biasa, misalnya "rapat besok jam 10" atau "buang sampah setiap senin".
-use crate::clock::{DAY, date, day_of, days, weekday};
-use serde::{Deserialize, Serialize};
+//! Membaca jadwal, pengulangan, dan uang dari kalimat biasa dalam bahasa tampilan atau bahasa Inggris.
+mod grammar;
+mod money;
+mod regex;
+mod reminders;
+mod tasks;
+mod words;
 
-#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
-pub enum Repeat {
-    Daily,
-    /// Bit 0 = Minggu.
-    Weekly(u8),
-    Monthly(u8),
-}
+use super::{
+    culture::{self, Habits},
+    repeat::Repeat,
+};
+use crate::clock::{DAY, day_of};
+use grammar::Grammar;
+pub use money::UNIT;
+use std::{cell::RefCell, rc::Rc};
 
-impl Repeat {
-    pub fn text(self) -> String {
-        match self {
-            Repeat::Daily => "setiap hari".into(),
-            Repeat::Weekly(0b0111110) => "setiap hari kerja".into(),
-            Repeat::Weekly(set) => {
-                let names: Vec<_> = (0..7).filter(|i| set >> i & 1 == 1).map(|i| crate::clock::DAYS[i]).collect();
-                format!("setiap {}", names.join(", "))
-            }
-            Repeat::Monthly(d) => format!("setiap tanggal {d}"),
-        }
-    }
-    /// Kejadian pertama sesudah `after`, pada jam yang sama dengan `when`.
-    pub fn next(self, when: i64, after: i64) -> i64 {
-        let time = when.rem_euclid(DAY);
-        let mut d = day_of(after);
-        loop {
-            if self.on(d) && d * DAY + time > after {
-                return d * DAY + time;
-            }
-            d += 1;
-        }
-    }
-    fn on(self, d: i64) -> bool {
-        match self {
-            Repeat::Daily => true,
-            Repeat::Weekly(set) => set >> weekday(d) & 1 == 1,
-            Repeat::Monthly(n) => {
-                let (y, m, today) = date(d);
-                // Bulan yang lebih pendek memakai hari terakhirnya.
-                today == (n as i64).min(month_length(y, m))
-            }
-        }
-    }
-}
-
-fn month_length(y: i64, m: i64) -> i64 {
-    if m == 12 { 31 } else { days(y, m + 1, 1) - days(y, m, 1) }
-}
-
+/// Semua waktu adalah jam setempat, detik sejak 1970.
 #[derive(Clone, PartialEq, Debug, Default)]
-pub struct Quick {
+pub struct QuickTask {
     pub title: String,
-    pub when: Option<i64>,
+    pub start: Option<i64>,
+    pub due: Option<i64>,
     pub all_day: bool,
+    /// Aturan pengulangannya; jadwalnya adalah kejadian yang pertama.
     pub repeat: Option<Repeat>,
 }
 
-const SHORT: [&[&str]; 7] = [&["minggu", "ahad"], &["senin"], &["selasa"], &["rabu"], &["kamis"], &["jumat", "jum'at"], &["sabtu"]];
-const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "mei", "jun", "jul", "ag", "sep", "okt", "nov", "des"];
-
-fn month(w: &str) -> Option<i64> {
-    let full = crate::clock::MONTHS.iter().position(|m| m.eq_ignore_ascii_case(w));
-    let short = || MONTHS.iter().position(|m| w == *m || *m == "ag" && ["agu", "agt", "ags"].contains(&w));
-    full.or_else(short).map(|i| i as i64 + 1)
+impl QuickTask {
+    pub fn when(&self) -> Option<i64> {
+        self.start.or(self.due)
+    }
 }
 
-/// "10", "10.30", "07:15" menjadi detik dalam sehari.
-fn time(w: &str) -> Option<i64> {
-    let (h, m) = w.split_once(['.', ':']).unwrap_or((w, "0"));
-    if h.is_empty() || h.len() > 2 || m.is_empty() || m.len() > 2 || !w.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b':') {
-        return None;
-    }
-    let (h, m): (i64, i64) = (h.parse().ok()?, m.parse().ok()?);
-    (h < 24 && m < 60).then_some(h * 3600 + m * 60)
+#[derive(Clone, PartialEq, Debug)]
+pub struct QuickReminder {
+    pub text: String,
+    /// Jarak pengulangan; nol bila jamnya tetap.
+    pub minutes: i64,
+    /// Jam tetap sebagai detik sejak tengah malam, setiap hari atau menurut `repeat`.
+    pub times: Vec<i64>,
+    pub repeat: Option<Repeat>,
 }
 
-pub fn read(text: &str, now: i64) -> Quick {
-    let words: Vec<&str> = text.split_whitespace().collect();
-    let low: Vec<String> = words.iter().map(|w| w.to_lowercase().trim_matches([',', '.', ';']).to_owned()).collect();
-    let get = |i: usize| low.get(i).map_or("", String::as_str);
-    let today = day_of(now);
-    let (mut used, mut day, mut clock, mut exact, mut repeat) = (vec![false; words.len()], None, None, None, None);
-    let mut i = 0;
-    while i < words.len() {
-        let w = get(i);
-        // Banyaknya kata yang terpakai mulai dari sini.
-        let n = match w {
-            "besok" if day.is_none() => {
-                day = Some(today + 1);
-                1
-            }
-            "lusa" if day.is_none() => {
-                day = Some(today + 2);
-                1
-            }
-            "hari" if get(i + 1) == "ini" && day.is_none() => {
-                day = Some(today);
-                2
-            }
-            "nanti" | "malam" | "pagi" | "siang" | "sore" if get(i + 1) == "ini" && w != "nanti" && day.is_none() => {
-                day = Some(today);
-                clock = clock.or(Some(3600 * match w { "pagi" => 8, "siang" => 12, "sore" => 16, _ => 19 }));
-                2
-            }
-            "minggu" if get(i + 1) == "depan" && day.is_none() => {
-                day = Some(today + 7);
-                2
-            }
-            "setiap" | "tiap" if repeat.is_none() => every(&low, i, &mut repeat),
-            "jam" | "pukul" if clock.is_none() && time(get(i + 1)).is_some() => {
-                let t = time(get(i + 1)).unwrap_or_default();
-                let (part, n) = match get(i + 2) {
-                    p @ ("pagi" | "siang" | "sore" | "petang" | "malam") => (p, 3),
-                    _ => ("", 2),
-                };
-                clock = Some(half(t, part));
-                n
-            }
-            "tanggal" | "tgl" if day.is_none() => match get(i + 1).parse::<i64>() {
-                Ok(d @ 1..=31) => match dated(d, get(i + 2), get(i + 3), today) {
-                    Some((at, n)) => {
-                        day = Some(at);
-                        n + 2
-                    }
-                    None => {
-                        day = Some(Repeat::Monthly(d as u8).next(0, today * DAY - 1) / DAY);
-                        2
-                    }
-                },
-                _ => 0,
-            },
-            _ => {
-                if let Ok(count @ 1..=1000) = w.parse::<i64>() {
-                    let unit = match get(i + 1) {
-                        "menit" | "mnt" => 60,
-                        "jam" => 3600,
-                        "hari" => DAY,
-                        "minggu" => 7 * DAY,
-                        _ => 0,
-                    };
-                    if unit > 0 && get(i + 2) == "lagi" && exact.is_none() && day.is_none() {
-                        if unit >= DAY { day = Some(today + count * unit / DAY) } else { exact = Some(now + count * unit) }
-                        3
-                    } else if let (true, Some((at, n))) = (day.is_none(), dated(count, get(i + 1), get(i + 2), today)) {
-                        day = Some(at);
-                        n + 1
-                    } else {
-                        0
-                    }
-                } else if day.is_none() && repeat.is_none()
-                    && let Some(d) = weekday_of(w)
-                {
-                    // "minggu" saja terlalu sering berarti "pekan", jadi butuh kata "hari" atau "depan" di dekatnya.
-                    let marked = i > 0 && get(i - 1) == "hari";
-                    if w == "minggu" && !marked {
-                        0
-                    } else {
-                        let ahead = (d as i64 - weekday(today) as i64).rem_euclid(7);
-                        let next = get(i + 1) == "depan";
-                        day = Some(today + if ahead == 0 { 7 } else { ahead });
-                        if marked {
-                            used[i - 1] = true;
-                        }
-                        1 + usize::from(next)
-                    }
-                } else if w.contains([':', '.']) && clock.is_none() && time(w).is_some() {
-                    clock = time(w);
-                    1
-                } else {
-                    0
-                }
-            }
-        };
-        used[i..i + n].fill(true);
-        i += n.max(1);
-    }
+#[derive(Clone, PartialEq, Debug)]
+pub struct QuickMoney {
+    /// Dalam perseribu; pengeluaran bernilai negatif.
+    pub amount: i64,
+    pub category: String,
+    pub note: String,
+}
 
-    // Kata penghubung yang ditinggalkan jadwalnya ikut dibuang, misalnya "pada" dalam "rapat pada besok".
-    for i in 0..words.len() {
-        if !used[i] && ["pada", "di", "untuk"].contains(&get(i)) && used.get(i + 1) == Some(&true) {
-            used[i] = true;
+thread_local! {
+    static GRAMMAR: RefCell<Option<Rc<Grammar>>> = const { RefCell::new(None) };
+}
+
+/// Aturan bahasa yang dipakai sekarang. Disusun saat pertama dibutuhkan.
+fn grammar() -> Rc<Grammar> {
+    now(crate::lang::code(), culture::habits())
+}
+fn now(code: &'static str, habits: Habits) -> Rc<Grammar> {
+    GRAMMAR.with_borrow_mut(|g| match g {
+        Some(g) if g.code == code && g.habits == habits => g.clone(),
+        _ => g.insert(Rc::new(Grammar::new(code, habits))).clone(),
+    })
+}
+/// Melepas aturannya; dipanggil saat halaman yang memakainya ditutup.
+pub fn forget() {
+    GRAMMAR.set(None);
+}
+
+/// "rapat besok jam 10 sampai 11", "bayar pajak 28 des", "angkat jemuran 10 menit lagi", "buang sampah setiap senin dan kamis".
+pub fn task(text: &str, now: i64) -> QuickTask {
+    grammar().read_task(text, now)
+}
+/// Tugas yang ditulis di halaman kalender; tanpa tanggal berarti tanggal yang sedang dipilih.
+pub fn task_on(text: &str, day: i64, now: i64) -> QuickTask {
+    grammar().read_task_on(text, day, now)
+}
+/// "minum obat setiap 2 jam", "jurnal setiap hari 21.00", "futsal setiap rabu jam 7 malam".
+pub fn reminder(text: &str) -> Option<QuickReminder> {
+    grammar().read_reminder(text)
+}
+/// "kopi 25rb", "+5jt gaji", "makan siang 32.000 #kantor".
+pub fn money(text: &str, decimals: u32) -> Option<QuickMoney> {
+    grammar().read_money(text, decimals)
+}
+/// Kata untuk menulis waktu mulai yang bisa dibaca kembali.
+pub fn start_word() -> String {
+    grammar().start_word().to_owned()
+}
+
+impl Grammar {
+    fn read_task_on(&self, text: &str, day: i64, now: i64) -> QuickTask {
+        let (day, same, dated) = (day_of(day) * DAY, day_of(day) == day_of(now), self.has_date(text, now));
+        if !same && !dated && self.repeats(text) {
+            return self.read_task(text, day);
         }
+        let task = self.read_task(text, if same || dated { now } else { day - 1 });
+        if task.when().is_none() { QuickTask { due: Some(day), all_day: true, ..task } } else { task }
     }
-    let title: Vec<&str> = words.iter().zip(&used).filter(|(_, u)| !**u).map(|(w, _)| *w).collect();
-    let mut title = title.join(" ").trim_matches([' ', ',', '-']).to_owned();
-    if title.is_empty() {
-        title = text.trim().to_owned();
-    }
-
-    let (when, all_day) = match (exact, day, clock) {
-        (Some(t), ..) => (Some(t), false),
-        (_, Some(d), Some(t)) => (Some(d * DAY + t), false),
-        // Jam yang sudah lewat hari ini berarti besok.
-        (_, None, Some(t)) if repeat.is_none() => (Some(today * DAY + t + if today * DAY + t <= now { DAY } else { 0 }), false),
-        (_, Some(d), None) => (Some(d * DAY), true),
-        _ => (None, false),
-    };
-    let (when, all_day) = match repeat {
-        Some(r) => (Some(r.next(clock.unwrap_or(0), if clock.is_some() { now } else { today * DAY - 1 })), clock.is_none()),
-        None => (when, all_day),
-    };
-    Quick { title, when, all_day, repeat }
-}
-
-fn weekday_of(w: &str) -> Option<usize> {
-    SHORT.iter().position(|names| names.contains(&w))
-}
-
-/// "jam 7 malam" berarti 19.00, sedangkan "jam 12 malam" berarti 00.00.
-fn half(t: i64, part: &str) -> i64 {
-    let h = t / 3600;
-    match part {
-        "malam" if h == 12 => t - 12 * 3600,
-        "siang" if (1..=5).contains(&h) => t + 12 * 3600,
-        "sore" | "petang" | "malam" if (1..12).contains(&h) => t + 12 * 3600,
-        _ => t,
-    }
-}
-
-/// Tanggal "28 des" atau "28 desember 2027", beserta banyaknya kata sesudah tanggalnya.
-fn dated(d: i64, name: &str, year: &str, today: i64) -> Option<(i64, usize)> {
-    let m = month(name)?;
-    let (now, ..) = date(today);
-    let given = year.parse::<i64>().ok().filter(|y| (2000..2200).contains(y));
-    let y = given.unwrap_or(now);
-    if d < 1 || d > month_length(y, m) {
-        return None;
-    }
-    let at = days(y, m, d);
-    Some((if given.is_none() && at < today { days(y + 1, m, d.min(month_length(y + 1, m))) } else { at }, 1 + usize::from(given.is_some())))
-}
-
-/// "setiap hari", "setiap senin dan kamis", "setiap tanggal 5". Mengembalikan banyaknya kata yang terpakai.
-fn every(low: &[String], i: usize, repeat: &mut Option<Repeat>) -> usize {
-    let get = |k: usize| low.get(i + k).map_or("", String::as_str);
-    match (get(1), get(2)) {
-        ("hari", "kerja") => {
-            *repeat = Some(Repeat::Weekly(0b0111110));
-            return 3;
-        }
-        ("tanggal" | "tgl", d) => {
-            if let Ok(d @ 1..=31) = d.parse::<u8>() {
-                *repeat = Some(Repeat::Monthly(d));
-                return 3;
-            }
-        }
-        _ => {}
-    }
-    let (mut k, mut set, mut end) = (1 + usize::from(get(1) == "hari" && weekday_of(get(2)).is_some()), 0u8, 0);
-    while let Some(d) = weekday_of(get(k)) {
-        set |= 1 << d;
-        end = k + 1;
-        k += 1 + usize::from(["dan", "&"].contains(&get(k + 1)) && weekday_of(get(k + 2)).is_some());
-    }
-    if set != 0 {
-        *repeat = Some(Repeat::Weekly(set));
-        return end;
-    }
-    if ["hari", "pagi", "malam"].contains(&get(1)) {
-        *repeat = Some(Repeat::Daily);
-        return 1 + usize::from(get(1) == "hari");
-    }
-    0
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::clock::{hm, long_date};
+    use crate::clock::{date, days};
+    use serde_json::Value;
 
-    /// Jumat, 1 Januari 2027, 14.00.
+    /// Kamis, 24 Desember 2026 pukul 14.05.
     fn now() -> i64 {
-        days(2027, 1, 1) * DAY + 14 * 3600
+        days(2026, 12, 24) * DAY + 14 * 3600 + 300
     }
-    fn check(text: &str, title: &str, when: &str) {
-        let q = read(text, now());
-        let got = q.when.map_or("-".into(), |t| if q.all_day { long_date(t) } else { format!("{} {}", long_date(t), hm(t)) });
-        assert_eq!((q.title.as_str(), got.as_str()), (title, when), "{text}");
+    fn show(t: Option<i64>, all_day: bool) -> String {
+        let Some(t) = t else { return String::new() };
+        let ((y, m, d), s) = (date(day_of(t)), t.rem_euclid(DAY));
+        if all_day { format!("{y}-{m:02}-{d:02}") } else { format!("{y}-{m:02}-{d:02} {:02}:{:02}", s / 3600, s / 60 % 60) }
+    }
+
+    /// Kalimat contoh yang sama dengan tes versi C#.
+    #[test]
+    fn kalimat_biasa_terbaca_dalam_semua_bahasa() {
+        let mut wrong = vec![];
+        for code in ["id", "en", "ms", "ru", "es"] {
+            let _bahasa = crate::lang::only(code);
+            let g = Grammar::new(code, Habits::of(code));
+            let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(format!("tests/data/kalimat.{code}.json")).unwrap()).unwrap();
+            for x in all {
+                let read = |name: &str| x[name].as_str().unwrap_or_default().to_owned();
+                let whole = |name: &str| x[name].as_i64().unwrap_or(0);
+                let text = read("text");
+                let (want, got) = match read("type").as_str() {
+                    "task" => {
+                        let t = g.read_task(&text, now());
+                        (
+                            format!("{}|{}|{}|{}", read("title"), read("start"), read("due"), read("repeat")),
+                            format!("{}|{}|{}|{}", t.title, show(t.start, t.all_day), show(t.due, t.all_day), t.repeat.map_or(String::new(), Repeat::text)),
+                        )
+                    }
+                    "reminder" => {
+                        let want = if x["title"].is_null() {
+                            "tidak ada".into()
+                        } else {
+                            format!("{}|{} menit|{} bulan|hari {}|tanggal {}|{}", read("title"), whole("every"), whole("months"), read("days"), whole("date"), read("at"))
+                        };
+                        let got = g.read_reminder(&text).map_or("tidak ada".into(), |r| {
+                            use crate::core::repeat::Unit;
+                            // Aturannya diuraikan lagi: beberapa hari atau pekan sekali menjadi menit, sisanya bulan, hari, atau tanggal.
+                            let u = r.repeat.unwrap_or(Repeat::new(Unit::Day, 0, 0, 0));
+                            let span = if u.unit == Unit::Day { u.every * 1440 } else if u.unit == Unit::Week && u.days == 0 { u.every * 10_080 } else { 0 };
+                            let days: String = (1..=7).filter(|d| u.days >> (d % 7) & 1 == 1).map(|d| d.to_string()).collect();
+                            let times: Vec<String> = r.times.iter().map(|t| format!("{:02}:{:02}", t / 3600, t / 60 % 60)).collect();
+                            format!("{}|{} menit|{} bulan|hari {days}|tanggal {}|{}", r.text, r.minutes + span as i64, if u.unit == Unit::Month && u.date == 0 { u.every } else { 0 }, u.date, times.join(", "))
+                        });
+                        (want, got)
+                    }
+                    _ => {
+                        let want = x["amount"].as_f64().map_or("tidak ada".into(), |a| format!("{}|{}|{}", (a * 1000.0).round() as i64, read("category"), read("note")));
+                        let got = g.read_money(&text, x["decimals"].as_u64().unwrap_or(2) as u32).map_or("tidak ada".into(), |m| format!("{}|{}|{}", m.amount, m.category, m.note));
+                        (want, got)
+                    }
+                };
+                if want != got {
+                    wrong.push(format!("[{code}] {text}\n    harus {want}\n    dapat {got}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} salah\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    /// Kalimat dibaca di setiap ketikan, jadi yang setengah jadi atau tidak masuk akal pun tidak boleh menggagalkan apa-apa.
+    #[test]
+    fn kalimat_acak_tidak_pernah_menggagalkan() {
+        const ODD: &str = "1 12 31 29 24 00 99 2027 1/2 31.12 29.02.2027 2027-02-30 9.30 25:61 24:00 0930 - – , . ( ) / : @ + % 1.000 0,5 99999999999999999999 ½ ٣ İ";
+        let mut seed = 24_122_026u32;
+        let mut random = |most: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as usize % most
+        };
+        for code in ["id", "ru"] {
+            let _bahasa = crate::lang::only(code);
+            let g = Grammar::new(code, Habits::of(code));
+            let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(format!("tests/data/kalimat.{code}.json")).unwrap()).unwrap();
+            let words: Vec<&str> = all.iter().filter_map(|x| x["text"].as_str()).flat_map(|t| t.split(' ')).chain(ODD.split(' ')).collect();
+            for _ in 0..400 {
+                let text = (0..=random(10)).map(|_| words[random(words.len())]).collect::<Vec<_>>().join(" ");
+                let now = [now(), days(2027, 1, 31) * DAY + 86_399, days(2028, 2, 29) * DAY][random(3)];
+                let task = g.read_task(&text, now);
+                assert!(task.start.is_none_or(|a| task.due.is_none_or(|b| a <= b)), "{text}: selesai sebelum mulai");
+                assert!(!task.title.contains('\u{1}'), "{text}");
+                g.read_task_on(&text, now + 40 * DAY, now);
+                g.read_money(&text, 3);
+                if let Some(r) = g.read_reminder(&text) {
+                    let item = crate::core::reminders::Reminder::new(r, 1, now);
+                    assert!(item.next() > now && !item.interval().is_empty(), "{text}");
+                }
+            }
+        }
     }
 
     #[test]
-    fn jadwal_sekali() {
-        check("rapat besok jam 10", "rapat", "Sabtu, 2 Januari 2027 10.00");
-        check("Rapat tim jam 7 malam", "Rapat tim", "Jumat, 1 Januari 2027 19.00");
-        check("sarapan jam 7", "sarapan", "Sabtu, 2 Januari 2027 07.00");
-        check("bayar pajak 28 des", "bayar pajak", "Selasa, 28 Desember 2027");
-        check("perpanjang SIM tanggal 5 maret 2028", "perpanjang SIM", "Minggu, 5 Maret 2028");
-        check("angkat jemuran 10 menit lagi", "angkat jemuran", "Jumat, 1 Januari 2027 14.10");
-        check("telepon ibu lusa pukul 09.30", "telepon ibu", "Minggu, 3 Januari 2027 09.30");
-        check("futsal hari minggu jam 4 sore", "futsal", "Minggu, 3 Januari 2027 16.00");
-        check("servis motor senin depan", "servis motor", "Senin, 4 Januari 2027");
-        check("nonton malam ini", "nonton", "Jumat, 1 Januari 2027 19.00");
+    fn jam_dengan_zona_waktu_diubah_ke_waktu_setempat() {
+        let _bahasa = crate::lang::only("id");
+        let (g, day) = (Grammar::new("id", Habits::of("id")), days(2026, 12, 25) * DAY);
+        let here = crate::core::zones::here(day);
+        assert_eq!(g.read_task("rapat besok pukul 19.00 WIB", now()).due, Some(day + 12 * 3600 + here));
+        assert_eq!(g.read_task("rapat besok jam 10 pagi wit", now()).due, Some(day + 3600 + here));
     }
 
     #[test]
-    fn angka_biasa_bukan_jadwal() {
-        check("beli 2 susu", "beli 2 susu", "-");
-        check("baca 10 halaman", "baca 10 halaman", "-");
-        check("rencana minggu", "rencana minggu", "-");
-        check("besok", "besok", "Sabtu, 2 Januari 2027");
-        check("rapat 31 feb", "rapat 31 feb", "-");
-    }
-
-    #[test]
-    fn berulang() {
-        let q = read("buang sampah setiap senin dan kamis jam 6", now());
-        assert_eq!((q.title.as_str(), q.repeat), ("buang sampah", Some(Repeat::Weekly(0b0010010))));
-        assert_eq!(long_date(q.when.unwrap()), "Senin, 4 Januari 2027");
-        let next = q.repeat.unwrap().next(q.when.unwrap(), q.when.unwrap());
-        assert_eq!((long_date(next), hm(next)), ("Kamis, 7 Januari 2027".into(), "06.00".into()));
-
-        let q = read("minum obat setiap hari jam 21.00", now());
-        assert_eq!((q.title.as_str(), q.repeat, hm(q.when.unwrap())), ("minum obat", Some(Repeat::Daily), "21.00".into()));
-        let q = read("bayar kos setiap tanggal 31", now());
-        let after = days(2027, 2, 1) * DAY;
-        assert_eq!(long_date(q.repeat.unwrap().next(0, after)), "Minggu, 28 Februari 2027");
-        assert_eq!(read("lapor setiap hari kerja", now()).repeat.unwrap().text(), "setiap hari kerja");
+    fn tugas_di_hari_kalender_yang_dipilih() {
+        let _bahasa = crate::lang::only("id");
+        let day = days(2026, 12, 28) * DAY;
+        for (text, due, all_day) in [
+            ("rapat jam 10", day + 10 * 3600, false),
+            ("beli kado", day, true),
+            ("rapat besok jam 10", day - 3 * DAY + 10 * 3600, false),
+            ("jemput adik jumat", day - 3 * DAY, true),
+            ("siram tanaman setiap hari", day, true),
+            ("lari setiap hari jam 7", day + 7 * 3600, false),
+        ] {
+            let t = task_on(text, day, now());
+            assert_eq!((t.due, t.all_day), (Some(due), all_day), "{text}");
+        }
+        forget();
     }
 }

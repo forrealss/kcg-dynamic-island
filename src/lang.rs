@@ -43,6 +43,23 @@ pub fn code() -> &'static str {
     CODE.read().map_or("id", |c| *c)
 }
 
+/// Memakai bahasa ini sampai hasilnya dilepas; tes yang bergantung pada bahasa jadi berjalan bergantian.
+#[cfg(test)]
+pub fn only(code: &'static str) -> Only {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let lock = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    set(code);
+    Only(lock)
+}
+#[cfg(test)]
+pub struct Only(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+#[cfg(test)]
+impl Drop for Only {
+    fn drop(&mut self) {
+        set("id");
+    }
+}
+
 /// Menerjemahkan teks tetap. Teks buatan pengguna tidak boleh lewat sini.
 pub fn t(text: &str) -> String {
     MAP.read().ok().and_then(|m| m.as_ref()?.get(text).cloned()).unwrap_or_else(|| text.to_owned())
