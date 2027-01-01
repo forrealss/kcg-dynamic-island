@@ -216,6 +216,7 @@ fn main() {
         program::wait(old);
     }
     let launch = app::Launch { by_windows: args.iter().any(|a| a == win::shell::BY_WINDOWS), language: after("--bahasa").map(str::to_owned) };
+    win::keep_com();
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);

@@ -1552,8 +1552,12 @@ mod tests {
     fn press(a: &mut App, want: Hit) {
         let o = a.options.as_ref().unwrap();
         let (section, k) = (o.section, o.frame.scale());
-        a.option_photo(section).unwrap();
-        let r = a.options.as_ref().unwrap().hits.iter().find(|h| h.1 == want).expect("tempatnya tidak bisa ditekan").0;
+        // Di layar yang kecil barisnya bisa berada di bawah tepi jendela, jadi digulir dulu sampai terlihat.
+        let seen = (0..30).find_map(|i| {
+            a.option_photo_at(section, i as f32 * 60.0).unwrap();
+            a.options.as_ref().unwrap().hits.iter().find(|h| h.1 == want && h.0.h > 12.0).map(|h| h.0)
+        });
+        let r = seen.expect("tempatnya tidak bisa ditekan");
         let (x, y) = ((r.cx() * k) as i32, (r.cy() * k) as i32);
         a.options_input(Pane::Down(x, y));
         a.options_input(Pane::Up(x, y));
@@ -1617,10 +1621,11 @@ mod tests {
             a.options_input(Pane::Key(VK_RETURN.0));
         }
         write(&mut a, "ya");
-        let before = a.options.as_ref().unwrap().typing_box().unwrap().0.h;
-        a.option_photo(a.options.as_ref().unwrap().section).unwrap();
-        let after = a.options.as_ref().unwrap().typing_box().unwrap();
-        assert!(after.1 && after.0.h > before + 40.0 && after.0.h <= 160.0, "{before} {after:?}");
+        // Tinggi barisnya, karena kolomnya sendiri bisa terpotong tepi jendela yang kecil.
+        let tall = |a: &App| a.options.as_ref().unwrap().rows_at[text].h;
+        let (before, o) = (tall(&a), a.options.as_ref().unwrap());
+        a.option_photo_at(o.section, o.scroll).unwrap();
+        assert!(tall(&a) > before + 40.0 && tall(&a) <= 220.0, "{before} {}", tall(&a));
         a.options_input(Pane::Blur);
         assert_eq!(a.set.chat_instructions, "Jawab singkat\n\n\n\n\n\n\nya");
         let _ = std::fs::remove_dir_all(a.folder());

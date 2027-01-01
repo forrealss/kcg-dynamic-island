@@ -18,7 +18,7 @@ use windows::{
     Storage::Streams::{DataReader, IRandomAccessStreamReference},
     Win32::{
         Graphics::Imaging::*,
-        System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
+        System::Com::{COINIT_MULTITHREADED, CoInitializeEx},
         UI::Shell::SHCreateMemStream,
     },
     core::*,
@@ -198,7 +198,7 @@ fn picture(from: &IRandomAccessStreamReference) -> Result<(Picture, Color)> {
 /// Membaca gambar dan langsung mengecilkannya, supaya sampul besar tidak menetap di memori.
 pub fn decode(bytes: &[u8], most: u32) -> Result<(u32, u32, Vec<u8>)> {
     unsafe {
-        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let wic = super::images::wic()?;
         let stream = SHCreateMemStream(Some(bytes)).ok_or_else(Error::empty)?;
         let frame = wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?.GetFrame(0)?;
         let (mut w, mut h) = (0, 0);

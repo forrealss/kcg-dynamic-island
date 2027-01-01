@@ -158,11 +158,22 @@ mod tests {
     /// Hanya membaca daftar proses: satu salinan program uji ini dijalankan, lalu terlihat.
     #[test]
     fn proses_dari_berkas_yang_sama_ketahuan() {
-        let mut copy = std::process::Command::new(std::env::current_exe().unwrap()).args(["--list"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
-        // Salinannya tertahan selama keluarannya belum dibaca.
-        assert!((0..250).any(|_| others() > 0 || { std::thread::sleep(std::time::Duration::from_millis(20)); false }));
-        drop(copy.stdout.take());
-        let _ = copy.wait();
+        use std::process::{Command, Stdio};
+        let mut copy = Command::new(std::env::current_exe().unwrap()).args(["cleanup::tests::salinan_yang_menunggu", "--exact", "--ignored"]).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
+        let seen = (0..250).any(|_| {
+            others() > 0 || {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                false
+            }
+        });
+        // Salinannya selesai begitu masukannya ditutup.
+        drop(copy.stdin.take());
+        assert!(copy.wait().unwrap().success() && seen);
+    }
+    #[test]
+    #[ignore = "dijalankan oleh proses_dari_berkas_yang_sama_ketahuan"]
+    fn salinan_yang_menunggu() {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
     }
 
     #[test]

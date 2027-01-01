@@ -161,6 +161,7 @@ pub struct Gfx {
 
 impl Gfx {
     pub fn new() -> Result<Gfx> {
+        crate::win::keep_com();
         unsafe {
             let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;

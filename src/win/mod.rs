@@ -112,3 +112,14 @@ mod laptop {
         assert!(now.abs_diff(wanted) <= 2 && after.abs_diff(before) <= 2, "{before} -> {now} -> {after}");
     }
 }
+
+/// Menjaga COM tetap hidup sampai programnya selesai.
+///
+/// Thread yang tidak menyiapkan COM sendiri menumpang milik thread lain. Tanpa penjaga ini, begitu thread terakhir yang
+/// menyiapkannya pergi, Windows melepas pustaka yang sedang dipakai penumpangnya, dan programnya mati.
+pub fn keep_com() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let _ = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() };
+    });
+}

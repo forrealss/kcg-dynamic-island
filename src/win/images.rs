@@ -13,6 +13,12 @@ use windows::{
     core::{GUID, PWSTR, Result, w},
 };
 
+/// Pembaca dan penulis gambar bawaan Windows.
+pub fn wic() -> Result<IWICImagingFactory> {
+    super::keep_com();
+    unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
+}
+
 /// Foto yang sudah ditegakkan menurut arah kameranya dan dikecilkan seperlunya.
 pub struct Photo {
     /// Ukuran aslinya setelah ditegakkan.
@@ -24,7 +30,7 @@ pub struct Photo {
 /// Galat bila datanya bukan gambar yang dikenali. Hasilnya muat dalam `room` piksel tanpa diperbesar.
 pub fn photo(bytes: &[u8], room: (f64, f64)) -> Result<Photo> {
     unsafe {
-        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let wic = wic()?;
         let stream = SHCreateMemStream(Some(bytes)).ok_or_else(windows::core::Error::empty)?;
         let frame = wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?.GetFrame(0)?;
         let (mut w, mut h) = (0, 0);
@@ -75,7 +81,7 @@ pub fn scale(size: (u32, u32), px: &[u8], to: (u32, u32)) -> Result<Vec<u8>> {
 }
 fn resize(format: &GUID, (w, h): (u32, u32), px: &[u8], (tw, th): (u32, u32)) -> Result<Vec<u8>> {
     unsafe {
-        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let wic = wic()?;
         let from = wic.CreateBitmapFromMemory(w, h, format, w * 4, px)?;
         let to = wic.CreateBitmapScaler()?;
         to.Initialize(&from, tw, th, if tw < w { WICBitmapInterpolationModeFant } else { WICBitmapInterpolationModeCubic })?;
@@ -132,7 +138,7 @@ pub fn jpeg(size: (u32, u32), px: &[u8], quality: f32) -> Result<Vec<u8>> {
 }
 fn pack(kind: &GUID, (w, h): (u32, u32), px: &[u8], quality: Option<f32>) -> Result<Vec<u8>> {
     unsafe {
-        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let wic = wic()?;
         let stream = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
         let encoder = wic.CreateEncoder(kind, std::ptr::null())?;
         encoder.Initialize(&stream, WICBitmapEncoderNoCache)?;
@@ -176,6 +182,33 @@ mod tests {
         let p = photo(&png((30, 20), &px).unwrap(), (15.0, 100.0)).unwrap();
         assert_eq!((p.size, p.shown, p.pixels.len()), ((30, 20), (15, 10), 600));
         assert!(photo(b"bukan gambar", (9.0, 9.0)).is_err());
+    }
+
+    /// Dulu pustaka gambarnya dilepas di tengah pemakaian begitu thread lain yang menyiapkan COM selesai.
+    #[test]
+    fn gambar_diolah_selagi_thread_lain_datang_dan_pergi() {
+        use std::time::{Duration, Instant};
+        use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+        let (px, end) = (vec![90u8; 90 * 30 * 4], Instant::now() + Duration::from_millis(400));
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                while Instant::now() < end {
+                    let guest = std::thread::spawn(|| unsafe {
+                        if CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() {
+                            CoUninitialize();
+                        }
+                    });
+                    guest.join().unwrap();
+                }
+            });
+            for _ in 0..3 {
+                s.spawn(|| {
+                    while Instant::now() < end {
+                        jpeg((90, 30), &px, 0.5).unwrap();
+                    }
+                });
+            }
+        });
     }
 
     #[test]

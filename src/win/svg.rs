@@ -8,7 +8,6 @@ use windows::{
             Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
             Imaging::*,
         },
-        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
         UI::Shell::SHCreateMemStream,
     },
     core::{Error, Interface, Result},
@@ -44,7 +43,7 @@ fn bounds(p: &Picture) -> Option<(u32, u32, u32, u32)> {
 fn draw(text: &str, px: u32) -> Result<Picture> {
     unsafe {
         let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let wic = super::images::wic()?;
         let bitmap = wic.CreateBitmap(px, px, &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad)?;
         let target = factory.CreateWicBitmapRenderTarget(
             &bitmap,
