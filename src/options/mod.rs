@@ -71,6 +71,7 @@ pub enum List {
     Pages,
     Modules,
     Shortcuts,
+    Pins,
 }
 
 pub struct Item {
@@ -672,6 +673,7 @@ impl App {
                 List::Pages => shift(&mut s.pages, from, to),
                 List::Modules => shift(&mut s.control_modules, from, to),
                 List::Shortcuts => shift(&mut s.shortcuts, from, to),
+                List::Pins => shift(&mut s.start_pins, from, to),
             });
         }
     }

@@ -73,6 +73,14 @@ impl Board {
     pub fn set_focus(&mut self, id: Option<FieldId>) {
         self.focus = id;
     }
+    pub fn scrolled_to(&self, id: ScrollId) -> f32 {
+        self.scrolls.get(&id).copied().unwrap_or(0.0)
+    }
+    /// Ada yang bisa diklik di titik ini (piksel jendela).
+    pub fn hits_at(&self, (z, ox, oy): View, x: i32, y: i32) -> bool {
+        let m = ((x as f32 - ox) / z, (y as f32 - oy) / z);
+        self.hits.iter().any(|h| h.area.has(m))
+    }
     pub fn scroll_to(&mut self, id: ScrollId, at: f32) {
         self.scrolls.insert(id, at);
     }

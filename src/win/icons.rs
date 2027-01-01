@@ -203,7 +203,10 @@ pub fn sample(path: &str, size: u32) {
             [(b as f32 * k).min(255.0 * a) as u8, (g as f32 * k).min(255.0 * a) as u8, (r as f32 * k).min(255.0 * a) as u8, (255.0 * a) as u8]
         })
         .collect();
-    kept(|k| keep(k, (path.to_owned(), size, false), Some(Arc::new(picture(size, size, px)))));
+    let made = Arc::new(picture(size, size, px));
+    for plain in [false, true] {
+        kept(|k| keep(k, (path.to_owned(), size, plain), Some(made.clone())));
+    }
 }
 
 #[cfg(test)]

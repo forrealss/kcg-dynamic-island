@@ -17,6 +17,7 @@ pub mod repeat;
 pub mod script;
 pub mod search;
 pub mod shelf;
+pub mod start;
 pub mod tasks;
 pub mod timers;
 pub mod water;

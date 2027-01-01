@@ -1,9 +1,33 @@
 //! Bahasa tampilan. Teks sumbernya bahasa Indonesia, dan menjadi kunci di berkas terjemahannya.
 use crate::settings::AppLanguage;
-use std::{collections::HashMap, sync::RwLock};
+use std::collections::HashMap;
 
-static MAP: RwLock<Option<HashMap<String, String>>> = RwLock::new(None);
-static CODE: RwLock<&'static str> = RwLock::new("id");
+/// Kode bahasa dan terjemahannya; kosong untuk bahasa Indonesia.
+type State = (&'static str, Option<HashMap<String, String>>);
+
+#[cfg(not(test))]
+static STATE: std::sync::RwLock<State> = std::sync::RwLock::new(("id", None));
+#[cfg(not(test))]
+fn with<T>(f: impl FnOnce(&State) -> T) -> T {
+    f(&STATE.read().unwrap_or_else(|e| e.into_inner()))
+}
+#[cfg(not(test))]
+fn put(s: State) {
+    *STATE.write().unwrap_or_else(|e| e.into_inner()) = s;
+}
+// Tes berjalan bersamaan, jadi setiap tes punya bahasanya sendiri.
+#[cfg(test)]
+thread_local! {
+    static STATE: std::cell::RefCell<State> = const { std::cell::RefCell::new(("id", None)) };
+}
+#[cfg(test)]
+fn with<T>(f: impl FnOnce(&State) -> T) -> T {
+    STATE.with_borrow(f)
+}
+#[cfg(test)]
+fn put(s: State) {
+    STATE.set(s);
+}
 
 /// Bahasa yang punya terjemahan lengkap.
 pub const AVAILABLE: [(AppLanguage, &str, &str); 5] = [
@@ -34,13 +58,10 @@ pub fn set(code: &'static str) {
         "es" => include_str!("../aset/bahasa/es.json"),
         _ => "",
     };
-    if let (Ok(mut map), Ok(mut now)) = (MAP.write(), CODE.write()) {
-        *map = serde_json::from_str(file).ok();
-        *now = code;
-    }
+    put((code, serde_json::from_str(file).ok()));
 }
 pub fn code() -> &'static str {
-    CODE.read().map_or("id", |c| *c)
+    with(|s| s.0)
 }
 
 /// Memakai bahasa ini sampai hasilnya dilepas; tes yang bergantung pada bahasa jadi berjalan bergantian.
@@ -62,7 +83,7 @@ impl Drop for Only {
 
 /// Menerjemahkan teks tetap. Teks buatan pengguna tidak boleh lewat sini.
 pub fn t(text: &str) -> String {
-    MAP.read().ok().and_then(|m| m.as_ref()?.get(text).cloned()).unwrap_or_else(|| text.to_owned())
+    with(|s| s.1.as_ref().and_then(|m| m.get(text).cloned())).unwrap_or_else(|| text.to_owned())
 }
 
 /// Bentuk jamak untuk jumlah ini menurut aturan CLDR.

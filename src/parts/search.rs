@@ -28,7 +28,7 @@ use std::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
-const FIELD: FieldId = FieldId::Part("cari.teks");
+pub const FIELD: FieldId = FieldId::Part("cari.teks");
 const ROW: f32 = 44.0;
 /// Paling banyak baris yang tampil, termasuk baris "di web".
 const MOST: usize = 7;
@@ -84,9 +84,39 @@ pub struct Search {
     tried: i64,
     busy: bool,
     failed: bool,
+    /// Banyaknya hasil yang pernah dibuka, supaya Menu Mulai tahu kapan harus menutup.
+    pub ran: u32,
 }
 
 impl Search {
+    pub fn empty(&self) -> bool {
+        self.query.is_empty()
+    }
+    /// Baris hasilnya saja, tanpa kolom ketiknya; dipakai juga Menu Mulai. Mengembalikan tinggi semuanya.
+    pub fn paint_list(&self, a: &App, ui: &mut Ui, r: Rect) -> f32 {
+        for (i, found) in self.shown.iter().enumerate() {
+            let row = rect(r.x, r.y + i as f32 * ROW, r.w, ROW);
+            ui.row(row, i == self.at, Act::Part("cari", "buka", i as i64));
+            let badge = rect(row.x + 14.0, row.y, 24.0, ROW);
+            match &found.icon {
+                Some(path) => {
+                    if let Some(p) = icons::get(&a.link(), "cari", path, 48) {
+                        ui.g.picture(&p, icons::inside(&p, badge.center(24.0, 24.0)), 0.0);
+                    }
+                }
+                None => ui.glyph(found.glyph, badge, 17.0, ui.th.fg),
+            }
+            let mut text = rect(badge.right() + 14.0, row.y, row.right() - badge.right() - 24.0, ROW);
+            if i == self.at {
+                let w = ui.g.width("Enter", ui.dim(12.0)) + 1.0;
+                ui.text("Enter", text.cut_right(w), ui.dim(12.0));
+                text.cut_right(10.0);
+            }
+            ui.text(&found.title, rect(text.x, row.y + 4.0, text.w, 20.0), ui.plain(14.0));
+            ui.text(&found.detail, rect(text.x, row.y + 23.0, text.w, 17.0), ui.dim(12.0));
+        }
+        self.shown.len() as f32 * ROW
+    }
     fn update(&mut self, a: &mut App, now: f64) {
         self.query = a.field(FIELD).trim().to_owned();
         self.quick = if self.query.is_empty() { vec![] } else { self.look(a) };
@@ -202,6 +232,7 @@ impl Search {
 
     fn run(&mut self, a: &mut App, i: usize, now: f64) {
         let Some(found) = self.shown.get(i).cloned() else { return };
+        self.ran += u32::from(found.run != Run::Nothing);
         if !matches!(found.run, Run::Page(_) | Run::Nothing) {
             a.blur(true);
             a.close_notch();
@@ -237,27 +268,7 @@ impl Part for Search {
             let hint = t("Contoh: nama aplikasi, nama berkas, cuaca, 12.500 x 4, atau 15% dari 80rb.");
             return ui.text(&hint, rect(field.x + 14.0, field.bottom() + 14.0, field.w - 28.0, r.bottom() - field.bottom() - 14.0), ui.dim(13.0).wrap().top());
         }
-        for (i, found) in self.shown.iter().enumerate() {
-            let row = rect(field.x, field.bottom() + 8.0 + i as f32 * ROW, field.w, ROW);
-            ui.row(row, i == self.at, Act::Part("cari", "buka", i as i64));
-            let badge = rect(row.x + 14.0, row.y, 24.0, ROW);
-            match &found.icon {
-                Some(path) => {
-                    if let Some(p) = icons::get(&a.link(), "cari", path, 48) {
-                        ui.g.picture(&p, icons::inside(&p, badge.center(24.0, 24.0)), 0.0);
-                    }
-                }
-                None => ui.glyph(found.glyph, badge, 17.0, ui.th.fg),
-            }
-            let mut text = rect(badge.right() + 14.0, row.y, row.right() - badge.right() - 24.0, ROW);
-            if i == self.at {
-                let w = ui.g.width("Enter", ui.dim(12.0)) + 1.0;
-                ui.text("Enter", text.cut_right(w), ui.dim(12.0));
-                text.cut_right(10.0);
-            }
-            ui.text(&found.title, rect(text.x, row.y + 4.0, text.w, 20.0), ui.plain(14.0));
-            ui.text(&found.detail, rect(text.x, row.y + 23.0, text.w, 17.0), ui.dim(12.0));
-        }
+        self.paint_list(a, ui, rect(field.x, field.bottom() + 8.0, field.w, r.bottom() - field.bottom() - 8.0));
     }
     fn act(&mut self, a: &mut App, what: &str, n: i64, now: f64) {
         if what == "buka" {

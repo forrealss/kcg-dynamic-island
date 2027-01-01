@@ -13,6 +13,7 @@ pub mod running;
 pub mod watch;
 pub mod search;
 pub mod shelf;
+pub mod start;
 pub mod tasks;
 
 use crate::{
@@ -122,6 +123,7 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(notices::Notices::default())),
         Some(Box::new(shelf::Shelf::default())),
         Some(Box::new(search::Search::default())),
+        Some(Box::new(start::Start::default())),
         Some(Box::new(prompter::Prompter::new(store.0.clone()))),
         Some(Box::new(color::ColorCamera::default())),
         Some(Box::new(tasks::TaskAlerts::default())),

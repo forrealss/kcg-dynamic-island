@@ -1626,8 +1626,10 @@ impl App {
     }
     /// Kolom satu baris dengan ukuran huruf dan jarak tepi sendiri.
     pub fn paint_field_sized(&self, ui: &mut Ui, r: Rect, id: FieldId, hint: &str, size: f32, pad: f32) {
-        let empty = Field::default();
-        ui.field_at(Drawn { id, area: r, lines: false, size, pad }, self.fields.get(&id).unwrap_or(&empty), hint, self.focus == Some(id), self.caret_on());
+        let plain = Field::default();
+        let f = self.fields.get(&id).unwrap_or(&plain);
+        let hidden = f.masked();
+        ui.field_at(Drawn { id, area: r, lines: false, size, pad }, if secret(id) { &hidden } else { f }, hint, self.focus == Some(id), self.caret_on());
     }
     pub fn caret_on(&self) -> bool {
         ((self.now() - self.typed) / 530.0) as i64 % 2 == 0
@@ -2195,6 +2197,17 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     shot(&mut a, "semua-halaman");
     a.show_all = false;
     parts::photos(&mut a, &shot);
+    for (style, size, text, name) in [(crate::settings::StartStyle::Classic, crate::settings::StartSize::Medium, "", "klasik"), (crate::settings::StartStyle::Classic, crate::settings::StartSize::Large, "kal", "cari"), (crate::settings::StartStyle::Drawer, crate::settings::StartSize::Medium, "", "laci")] {
+        (a.set.start_style, a.set.start_size) = (style, size);
+        let mut made = None;
+        a.with::<parts::start::Start>(|s, a| {
+            s.sample(a);
+            made = s.photo(a, text);
+        });
+        if let Some(s) = made {
+            let _ = std::fs::write(to.join(format!("mulai-{name}.bmp")), bmp(&s));
+        }
+    }
     a.sample();
     a.page = Page::Music;
     shot(&mut a, "lagu-musik");

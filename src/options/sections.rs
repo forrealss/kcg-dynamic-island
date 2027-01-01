@@ -92,6 +92,11 @@ impl Rows {
     pub fn range(&mut self, label: &str, (min, max, step): (i32, i32, i32), value: i32, show: fn(i32) -> String, set: fn(&mut Settings, i32)) -> &mut Item {
         self.item(label, Editor::Range { min, max, step, value, show, set: Rc::new(set) as SetNumber, enabled: true })
     }
+    /// Isi daftar yang bisa diurutkan, dengan tombol untuk membuangnya.
+    pub fn listed(&mut self, name: &str, list: List, i: usize, remove: fn(&mut Settings, usize)) {
+        let item = self.item(name, Editor::Buttons(vec![("Hapus", Action::Set(Rc::new(move |s| remove(s, i))))]));
+        item.grip = Some((list, Some(i)));
+    }
     pub fn action(&mut self, label: impl Into<String>, button: &'static str, c: Cmd) {
         self.item(label, Editor::Buttons(vec![(button, Action::Do(c))]));
     }
