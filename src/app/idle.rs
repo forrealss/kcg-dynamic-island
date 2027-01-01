@@ -25,7 +25,7 @@ const THIN_WIDTH: f32 = 116.0;
 const THIN_HEIGHT: f32 = 12.0;
 const LYRIC_WIDTH: f32 = 240.0;
 const LYRIC_LEAST: f32 = 150.0;
-const LYRIC_MOST: f32 = 480.0;
+pub const LYRIC_MOST: f32 = 480.0;
 /// Lama notch mengintip, milidetik.
 const GLANCE: f64 = 6000.0;
 const GREET_AT: f64 = 500.0;

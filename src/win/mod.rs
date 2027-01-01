@@ -27,6 +27,7 @@ pub mod notices;
 pub mod region;
 pub mod shell;
 pub mod shortcuts;
+pub mod snapshot;
 pub mod sound;
 pub mod speech;
 pub mod svg;

@@ -39,7 +39,7 @@ use windows::{
 mod idle;
 mod shade;
 pub use shade::{Board, View};
-pub use idle::{Hud, Look};
+pub use idle::{LYRIC_MOST, Hud, Look};
 use idle::{Eyes, Glancer};
 
 /// Ruang tambahan di bawah dan samping untuk pantulan saat membuka.
@@ -144,6 +144,8 @@ pub struct App {
     pub later: Vec<Call>,
     /// Semua halaman sedang ditampilkan sebagai ubin.
     pub show_all: bool,
+    /// 1 berarti notch tertutup menyingkir ke atas bersama bar.
+    tuck: Anim,
     /// Halaman yang dibuka atas permintaan, walau disembunyikan dari baris navigasi.
     guest: Option<Page>,
     /// Kolom ketik yang terakhir digambar.
@@ -296,6 +298,7 @@ impl App {
             owed: vec![],
             later: vec![],
             show_all: false,
+            tuck: Anim::still(0.0),
             guest: None,
             fields_at: vec![],
             rights: vec![],
@@ -531,7 +534,7 @@ impl App {
     }
 
     fn moving(&self, now: f64) -> bool {
-        [&self.progress, &self.closed_h, &self.closed_w, &self.open_h, &self.fade, &self.slide, &self.glow].iter().any(|a| a.moving(now))
+        [&self.tuck, &self.progress, &self.closed_h, &self.closed_w, &self.open_h, &self.fade, &self.slide, &self.glow].iter().any(|a| a.moving(now))
     }
 
     /// Kapan paling lambat harus bangun lagi.
@@ -841,6 +844,9 @@ impl App {
     fn opened(&mut self, now: f64) {
         self.was_open = self.ctl.open;
         let open = self.ctl.open;
+        if open {
+            self.tuck_notch(false, now);
+        }
         let time = self.ms(if open { 420.0 } else { 280.0 });
         self.progress.go(now, if open { 1.0 } else { 0.0 }, time, if open { Ease::Springy } else { Ease::Smooth });
         self.dirty = true;
@@ -959,6 +965,23 @@ impl App {
             Daya::ShutDown => shell::shut_down(),
         }
     }
+    /// Notch tertutup ikut menyingkir ke atas bersama bar yang bersembunyi.
+    pub fn tuck_notch(&mut self, on: bool, now: f64) {
+        let on = on && !self.ctl.open && self.look != Look::Hidden;
+        let to = if on { 1.0 } else { 0.0 };
+        if self.tuck.to() != to {
+            self.tuck.go(now, to, self.ms(if on { 180.0 } else { 245.0 }), if on { Ease::Smooth } else { Ease::Springy });
+            self.dirty = true;
+        }
+    }
+    /// Notch-nya sedang dipakai atau memberi kabar, jadi bar di layar yang sama tetap tampil.
+    pub fn keeps_bar(&self, now: f64) -> bool {
+        self.look != Look::Hidden && (self.ctl.open || self.mouse.is_some() || self.grab.is_some() || self.hud.as_ref().is_some_and(|h| now < h.1) || self.greeting(now) || self.alert.is_some())
+    }
+    /// Menaruh jendela ini tepat di bawah notch, supaya notch-nya tidak tertutup.
+    pub fn behind_notch(&self, hwnd: HWND) {
+        window::place_below(hwnd, self.win.hwnd);
+    }
     /// Notch tidak terlihat, misalnya karena ada aplikasi satu layar penuh.
     pub fn hidden(&self) -> bool {
         self.look == Look::Hidden
@@ -1064,7 +1087,8 @@ impl App {
     fn draw(&mut self, s: &Surface, now: f64, p: f32, k: f32) -> windows::core::Result<()> {
         let g = &self.g;
         g.begin(s)?;
-        let (c, top, mid) = (self.compact(), self.top(), s.w as f32 / 2.0);
+        let away = self.tuck.at(now) * (self.top() + self.closed_h.at(now).max(64.0) + 3.0);
+        let (c, top, mid) = (self.compact(), self.top() - away, s.w as f32 / 2.0);
         let (cw, ch, oh) = (self.closed_w.at(now), self.closed_h.at(now), self.open_h.at(now) * c);
         let width = (cw + (PANEL_WIDTH * c - cw) * p).max(0.0);
         // Tingginya sedikit menyusul lebarnya, jadi notch terasa mengalir turun, bukan sekadar membesar.
@@ -2198,6 +2222,11 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     shot(&mut a, "semua-halaman");
     a.show_all = false;
     parts::photos(&mut a, &shot);
+    for (right, name) in [(false, "kiri"), (true, "kanan")] {
+        if let Some(s) = parts::stage::Stage::photo(&mut a, right) {
+            let _ = std::fs::write(to.join(format!("jajar-{name}.bmp")), bmp(&s));
+        }
+    }
     for (style, size, text, name) in [(crate::settings::StartStyle::Classic, crate::settings::StartSize::Medium, "", "klasik"), (crate::settings::StartStyle::Classic, crate::settings::StartSize::Large, "kal", "cari"), (crate::settings::StartStyle::Drawer, crate::settings::StartSize::Medium, "", "laci")] {
         (a.set.start_style, a.set.start_size) = (style, size);
         let mut made = None;
