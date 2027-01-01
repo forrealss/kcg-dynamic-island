@@ -1,6 +1,6 @@
 # HanzDeck versi Rust
 
-Notch di tengah atas layar **Windows 10/11** yang terbuka menjadi panel saat ditunjuk, ditambah Dock, bar atas, Menu Mulai, widget, dan perkakas lain. Ini penulisan ulang [HanzDeck](https://github.com/hanzhighmekaniq/Lekuk) (C# + WPF) dengan Rust supaya jauh lebih ringan: satu berkas `.exe` kurang dari 5 MB, dengan RAM sekitar 40 MB saat hanya notch yang tampil, dan sekitar 86 MB dengan Dock, bar atas, Stage Manager, dan tiga widget menyala sekaligus.
+Notch di tengah atas layar **Windows 10/11** yang terbuka menjadi panel saat ditunjuk, ditambah Dock, bar atas, Menu Mulai, widget, dan perkakas lain. Ini penulisan ulang [HanzDeck](https://github.com/hanzhighmekaniq/Lekuk) (C# + WPF) dengan Rust supaya jauh lebih ringan: satu berkas `.exe` kurang dari 5 MB, dengan RAM sekitar 40 MB saat hanya notch yang tampil, dan sekitar 85 MB dengan Dock, bar atas, Stage Manager, dan tiga widget menyala sekaligus.
 
 <p align="center">
   <img src="docs/gambar/demo.gif" width="720" alt="Notch tertutup menampilkan jam, lirik, dan baterai, lalu terbuka dan berpindah ke Beranda, Hari ini, Pusat Kontrol, Musik, Kalender, Salat, Cuaca, dan Sistem">
