@@ -3,7 +3,8 @@
 //! Sensornya hanya dibaca selama ada yang menampilkannya, di thread latar. Tampilan memanggil `want` (suhu, GPU, kipas)
 //! atau `want_details` (jaringan, disk) setiap kali menggambar, lalu membaca angkanya:
 //! `if let Some(s) = a.part::<Sensors>() { s.want(); s.hardware().temperature }`.
-//! Tiga detik setelah panggilan terakhir, threadnya selesai dan semua sensornya dilepas.
+//! Tiga detik setelah panggilan terakhir, threadnya selesai dan semua sensornya dilepas. Jadi yang hanya menggambar
+//! saat ada perubahan, misalnya bar atas, memanggilnya tiap detik dari `Part::second`, dan membandingkan `version`.
 use super::Part;
 use crate::{
     app::{Alert, App},
