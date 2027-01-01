@@ -535,7 +535,7 @@ impl App {
             let now = self.now();
             self.step(now);
             let (moving, stale) = (self.moving(now), self.dirty);
-            let fast = moving || self.parts.iter().flatten().any(|p| p.moving(now));
+            let fast = moving || self.parts.iter().flatten().any(|p| self.awake(p.name()) && p.moving(now));
             // Keadaan akhir setelah gerakannya selesai juga harus digambar, supaya jendelanya kembali kecil.
             if (self.dirty || moving || self.moved) && self.look != Look::Hidden {
                 self.dirty = false;
@@ -605,7 +605,7 @@ impl App {
         if let Some(t) = self.options.as_ref().and_then(|o| o.wake(now)) {
             soon(t);
         }
-        for p in self.parts.iter().flatten() {
+        for p in self.parts.iter().flatten().filter(|p| self.awake(p.name())) {
             if let Some(t) = p.wake(self, now) {
                 soon(t);
             }

@@ -608,7 +608,8 @@ impl Part for Intro {
                 }
                 _ => {}
             },
-            Pane::Paint | Pane::Char(_) | Pane::Blur => {}
+            // Di sini tidak ada yang digulir; tanpa ini, halaman notch yang aslilah yang bergeser.
+            Pane::Paint | Pane::Char(_) | Pane::Blur | Pane::Wheel(_) => {}
             pane => {
                 let mut free = false;
                 match pane {

@@ -237,6 +237,7 @@ impl Part for Tour {
                 VK_TAB => self.focus = Some(0),
                 _ => {}
             },
+            Pane::Wheel(_) => {}
             pane => {
                 if let Pane::Down(..) = pane {
                     self.focus = None;

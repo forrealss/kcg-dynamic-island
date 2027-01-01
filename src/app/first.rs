@@ -117,7 +117,7 @@ impl App {
 mod tests {
     use super::*;
 
-    /// Fitur karangan yang mencatat kapan ia dipanggil.
+    /// Fitur karangan yang mencatat kapan ia dipanggil, dan selalu minta segera dibangunkan.
     #[derive(Default)]
     struct Witness(u32);
     impl Part for Witness {
@@ -135,6 +135,9 @@ mod tests {
         }
         fn settings_changed(&mut self, _a: &mut App, _before: &Settings, _now: f64) {
             self.0 += 1;
+        }
+        fn wake(&self, _a: &App, now: f64) -> Option<f64> {
+            Some(now)
         }
     }
     fn seen(a: &App) -> u32 {
@@ -155,12 +158,14 @@ mod tests {
             a.input(Input::Look);
             a.input(Input::Display);
             assert!(a.set.dock_on && a.set.dock_hide_taskbar && seen(a) == 0, "Dock baru muncul sesudah pengenalan ditutup");
+            a.step(9000.0);
+            assert!(a.wake(9000.0) >= 9500.0, "tidak berputar terus menunggu fitur yang belum berjalan");
             a.input(Input::Show);
             assert!(!a.ctl.open && a.look == Look::Hidden);
             (0..3).for_each(|_| a.order(("perkenalan", "lanjut", 0)));
             a.run_soon();
             assert!(!a.resting && a.set.dock_on && a.part::<Tour>().is_some_and(Tour::is_running));
-            a.step(5000.0);
+            a.step(15_000.0);
             assert!(seen(a) > 0);
         });
         for (first, by_windows) in [(false, false), (true, true)] {
