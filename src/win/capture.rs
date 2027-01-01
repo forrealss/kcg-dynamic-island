@@ -175,6 +175,24 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "menangkap layar di memori saja; isinya tidak dilihat dan tidak disimpan"]
+    fn layar_ditangkap_dan_notch_disembunyikan() {
+        let start = std::time::Instant::now();
+        let shot = grab().unwrap();
+        println!("{} x {} dalam {:?}", shot.area.w, shot.area.h, start.elapsed());
+        assert!(shot.area.w >= 640 && shot.pixels.len() == (shot.area.w * shot.area.h * 4) as usize);
+        assert!(windows().iter().all(|w| w.w > 40 && w.h > 20));
+        // Jendela notch yang sebenarnya, tetapi tidak pernah ditampilkan.
+        let notch = crate::win::window::Window::new().unwrap();
+        for (hidden, wanted) in [(true, WDA_EXCLUDEFROMCAPTURE), (false, WDA_NONE)] {
+            hide(notch.hwnd, hidden);
+            let mut now = 0;
+            unsafe { GetWindowDisplayAffinity(notch.hwnd, &mut now) }.unwrap();
+            assert_eq!(now, wanted.0);
+        }
+    }
+
+    #[test]
     #[ignore = "memakai pengenal teks Windows pada gambar buatan"]
     fn tulisan_terbaca() {
         use crate::{geom::rect, gfx::{Gfx, Surface, Txt}, theme::{BLACK, WHITE}};

@@ -283,6 +283,78 @@ mod tests {
         assert!(!forbidden(&[1, 0, 0, 0]) && !forbidden(&[0, 0]));
     }
 
+    /// Window station lain punya papan klip sendiri, jadi milik pengguna tidak tersentuh.
+    /// Seluruh prosesnya berpindah ke sana; karena itu tes ini hanya boleh dijalankan sendirian.
+    fn own_clipboard() {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn CreateWindowStationW(name: *const u16, flags: u32, access: u32, security: *const u8) -> *mut u8;
+            fn SetProcessWindowStation(station: *mut u8) -> i32;
+            fn CreateDesktopW(name: *const u16, device: *const u16, mode: *const u8, flags: u32, access: u32, security: *const u8) -> *mut u8;
+            fn SetThreadDesktop(desktop: *mut u8) -> i32;
+        }
+        let name: Vec<u16> = "uji\0".encode_utf16().collect();
+        unsafe {
+            let station = CreateWindowStationW(std::ptr::null(), 0, 0x37F, std::ptr::null());
+            assert!(!station.is_null() && SetProcessWindowStation(station) != 0, "{:?}", GetLastError());
+            let desktop = CreateDesktopW(name.as_ptr(), std::ptr::null(), std::ptr::null(), 0, 0x1FF, std::ptr::null());
+            assert!(!desktop.is_null() && SetThreadDesktop(desktop) != 0, "{:?}", GetLastError());
+        }
+    }
+
+    #[test]
+    #[ignore = "pindah ke papan klip terpisah; jalankan sendirian: cargo test -- --ignored salinan_bolak_balik"]
+    fn salinan_bolak_balik() {
+        own_clipboard();
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let (to, from) = std::sync::mpsc::channel();
+        let link = Link::new(to, HWND::default());
+        let listener = Listener::new(link.clone(), "rak").unwrap();
+        let next = || loop {
+            unsafe {
+                let mut m = MSG::default();
+                while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&m);
+                }
+            }
+            match from.recv_timeout(Duration::from_millis(900)) {
+                Ok(News::Part(_, n)) => return Some(n),
+                _ => return None,
+            }
+        };
+        // Semua kabar "berubah" dihabiskan, lalu isinya dibaca seperti saat dipakai sungguhan.
+        let read_now = || {
+            while next().is_some() {}
+            read(link.clone(), "rak", true);
+            next().and_then(|n| n.downcast::<Copied>().ok()).map(|c| *c)
+        };
+        assert!(write_text(listener.0, "satu\ndua é") && next().is_some_and(|n| n.is::<Changed>()), "pendengarnya dikabari");
+        assert!(matches!(read_now(), Some(Copied::Text(t)) if t == "satu\ndua é"));
+        assert_eq!(files(listener.0), ["satu", "dua é"]);
+
+        // Jendelanya milik thread lain, seperti saat menyalin gambar.
+        let (owner, px) = (listener.0.0 as isize, (0..300 * 200).flat_map(|i| [(i % 300 / 2) as u8, (i / 300) as u8, 9, 0]).collect::<Vec<u8>>());
+        let sent = px.clone();
+        assert!(std::thread::spawn(move || write_image(HWND(owner as *mut _), (300, 200), &sent)).join().unwrap());
+        let Some(Copied::Image(image)) = read_now() else { panic!("gambarnya tidak terbaca") };
+        let (w, h, back) = media::decode(&image.png, 30_000).unwrap();
+        assert!((w, h) == (300, 200) && back.chunks(4).zip(px.chunks(4)).all(|(a, b)| a[..3] == b[..3]), "tidak terbalik dan warnanya tetap");
+
+        // Isi dengan penanda rahasia tidak pernah dibaca.
+        for (format, value) in [(SECRET[0], 1u32), (SECRET[1], 1), (HISTORY, 0)] {
+            assert!(write_text(listener.0, "rahasia"));
+            unsafe {
+                let _open = Open::new(Some(listener.0), 5).unwrap();
+                let memory = GlobalAlloc(GMEM_MOVEABLE, 4).unwrap();
+                *(GlobalLock(memory) as *mut u32) = value;
+                let _ = GlobalUnlock(memory);
+                SetClipboardData(RegisterClipboardFormatW(format), Some(HANDLE(memory.0))).unwrap();
+            }
+            assert!(read_now().is_none());
+        }
+        drop(listener);
+    }
+
     #[test]
     fn gambar_dipadatkan_untuk_riwayat() {
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
