@@ -3,7 +3,7 @@ mod sections;
 mod window;
 
 use crate::{
-    Field,
+    Field, FieldId,
     app::App,
     core::weather,
     field::Go,
@@ -15,8 +15,8 @@ use crate::{
     theme::{Color, WHITE, hex, rgb, rgba},
     win::{shell, window::{self as keys, Pane}},
 };
-pub use sections::{Rows, SECTIONS};
-use std::rc::Rc;
+pub use sections::{Rows, SECTIONS, filled};
+use std::{borrow::Cow, rc::Rc};
 use window::Frame;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
@@ -55,6 +55,17 @@ pub enum Editor {
     Entry { now: String, hint: &'static str, set: SetText, valid: fn(&str) -> bool },
     /// Beberapa baris teks, memenuhi lebar barisnya.
     Lines { now: String, set: SetText },
+    /// Beberapa baris teks dengan judul di atasnya; tingginya mengikuti isinya.
+    Text { now: String, set: SetText },
+    /// Keterangan singkat diikuti tombolnya, misalnya "Tersimpan" dan Hapus.
+    Said(String, Vec<(&'static str, Action)>),
+    /// Kolom rahasia: isinya tertutup, tidak bisa disalin, dan tidak pernah masuk setelan. Yang diketik disimpan di
+    /// `App::fields`; Enter sama dengan menekan tombol pertamanya. `long` panjang isinya sekarang.
+    Secret { id: FieldId, long: usize, enabled: bool, buttons: Vec<(&'static str, Action)> },
+    /// Kolom selebar barisnya dengan tombol di ujungnya. Yang diketik disimpan di `App::fields`; Enter sama dengan tombolnya.
+    Ask { id: FieldId, now: String, enabled: bool, button: (&'static str, Call) },
+    /// Isi daftar yang bisa dimatikan dan dihapus.
+    Listed { on: bool, switch: Call, remove: Call },
     None,
 }
 
@@ -76,16 +87,27 @@ pub enum List {
 pub struct Item {
     pub label: String,
     pub note: Option<&'static str>,
+    /// Keterangan yang isinya berubah-ubah, ditulis di tempat `note`.
+    pub status: String,
+    /// Titik berwarna di depan namanya.
+    pub dot: Option<Color>,
     pub icon: Option<(&'static str, &'static str)>,
     /// Daftar dan nomornya; None di nomor berarti sedang disembunyikan.
     pub grip: Option<(List, Option<usize>)>,
     pub editor: Editor,
 }
 
+impl Item {
+    /// Keterangan di bawah namanya.
+    fn about(&self) -> Option<&str> {
+        self.note.or((!self.status.is_empty()).then_some(self.status.as_str()))
+    }
+}
+
 pub enum Row {
     Preview,
     Header(&'static str),
-    Note(&'static str),
+    Note(Cow<'static, str>),
     Item(Item),
 }
 
@@ -128,6 +150,10 @@ pub struct Options {
     found: Option<Vec<(usize, Option<String>)>>,
     find: Field,
     field: Field,
+    /// Baris yang terakhir diketik rahasia, jadi hanya tampak sebagai titik-titik.
+    hidden: bool,
+    /// Enter di kolom ini sama dengan menekan tombolnya.
+    sends: bool,
     typing: Option<Typing>,
     typed: f64,
     scroll: f32,
@@ -231,6 +257,8 @@ impl App {
             found: None,
             find: Field::default(),
             field: Field::default(),
+            hidden: false,
+            sends: false,
             typing: None,
             typed: 0.0,
             scroll: 0.0,
@@ -416,11 +444,14 @@ impl App {
         if o.typing != Some(to) {
             if let (Typing::Row(row), true) = (to, true) {
                 let text = match rows.get(row) {
-                    Some(Row::Item(Item { editor: Editor::Entry { now, .. } | Editor::Lines { now, .. } | Editor::Color { now, .. }, .. })) => now.clone(),
+                    Some(Row::Item(Item { editor: Editor::Entry { now, .. } | Editor::Lines { now, .. } | Editor::Text { now, .. } | Editor::Color { now, .. } | Editor::Ask { now, .. }, .. })) => now.clone(),
+                    Some(Row::Item(Item { editor: Editor::Secret { id, .. }, .. })) => self.fields.get(id).map_or(String::new(), |f| f.text.clone()),
                     _ => return,
                 };
                 o.field.set(&text);
             }
+            o.hidden = matches!(to, Typing::Row(r) if matches!(rows.get(r), Some(Row::Item(Item { editor: Editor::Secret { .. }, .. }))));
+            o.sends = o.hidden || matches!(to, Typing::Row(r) if matches!(rows.get(r), Some(Row::Item(Item { editor: Editor::Ask { .. }, .. }))));
             o.typing = Some(to);
         }
         o.typed = now;
@@ -430,7 +461,8 @@ impl App {
     fn point_option(&mut self, m: (f32, f32), extend: bool) {
         let Some(mut o) = self.options.take() else { return };
         if let Some((r, lines)) = o.typing_box() {
-            let text = o.active().map(|f| f.text.clone()).unwrap_or_default();
+            let hidden = o.covered();
+            let text = o.active().map(|f| shown(&f.text, hidden).into_owned()).unwrap_or_default();
             if let Ok(l) = self.gfx().layout(&text, &entry_text(WHITE, lines), if lines { r.w - 20.0 } else { 100_000.0 }, 100_000.0)
                 && let Some(f) = o.active()
             {
@@ -443,11 +475,11 @@ impl App {
 
     fn edit_option(&mut self, f: impl FnOnce(&mut Field), now: f64) {
         let Some(mut o) = self.options.take() else { return };
-        let place = o.typing_box();
+        let (place, hidden) = (o.typing_box(), o.covered());
         if let Some(field) = o.active() {
             f(field);
             if let Some((r, lines)) = place
-                && let Ok(l) = self.gfx().layout(&field.text, &entry_text(WHITE, lines), if lines { r.w - 20.0 } else { 100_000.0 }, 100_000.0)
+                && let Ok(l) = self.gfx().layout(&shown(&field.text, hidden), &entry_text(WHITE, lines), if lines { r.w - 20.0 } else { 100_000.0 }, 100_000.0)
             {
                 field.follow(&l, r.w - 20.0, r.h - 16.0, lines);
             }
@@ -483,7 +515,7 @@ impl App {
             for r in sections::build(self, i) {
                 let label = match r {
                     Row::Header(h) if h != s.title => h.to_owned(),
-                    Row::Item(x) => x.label,
+                    Row::Item(x) if !x.label.is_empty() => x.label,
                     _ => continue,
                 };
                 if fits(&label) && !all.contains(&(i, Some(label.clone()))) {
@@ -505,9 +537,18 @@ impl App {
         let Typing::Row(row) = typing else { return };
         let text = o.field.text.trim().to_owned();
         let Some(Row::Item(item)) = rows.into_iter().nth(row) else { return };
+        // Ketikan rahasia tidak pernah disimpan ke baris lain, yang isinya masuk berkas setelan.
+        if o.hidden != matches!(item.editor, Editor::Secret { .. }) {
+            return;
+        }
         match item.editor {
             Editor::Entry { now, set, valid, .. } if text != now && valid(&text) => self.change(|s| set(s, text)),
-            Editor::Lines { now, set } if text != now => self.change(|s| set(s, text)),
+            Editor::Lines { now, set } | Editor::Text { now, set } if text != now => self.change(|s| set(s, text)),
+            Editor::Secret { id, .. } => {
+                o.field.set("");
+                self.set_field(id, &text);
+            }
+            Editor::Ask { id, .. } => self.set_field(id, &text),
             Editor::Color { now, set } => {
                 let text = if text.starts_with('#') { text } else { format!("#{text}") }.to_uppercase();
                 if crate::settings::is_hex(&text) && !text.eq_ignore_ascii_case(&now) {
@@ -550,9 +591,16 @@ impl App {
                 }
             }
             VK_RETURN if o.typing == Some(Typing::City) => o.city_ask = Some(now),
-            VK_RETURN if !lines => self.commit(),
+            VK_RETURN if !lines => {
+                let pressed = o.typing.filter(|_| o.covered() || o.sends);
+                self.commit();
+                if let Some(Typing::Row(row)) = pressed {
+                    self.run_option(Hit::Button(row, 0), now);
+                }
+            }
             VK_RETURN => self.edit_option(|f| f.insert("\n", 2000), now),
             VK_A if ctrl => self.edit_option(Field::all, now),
+            VK_C | VK_X if ctrl && o.covered() => {}
             VK_C | VK_X if ctrl => {
                 if let Some(f) = o.active().filter(|f| !f.chosen().is_empty()) {
                     shell::copy(hwnd, f.chosen());
@@ -610,6 +658,7 @@ impl App {
                     self.change(|s| set(s));
                 }
                 Some(Editor::Startup(on)) => self.command(Cmd::Startup(!on), now),
+                Some(Editor::Listed { switch, .. }) => self.order(*switch),
                 _ => {}
             },
             Hit::Open(row) => o.menu = if o.menu.is_some_and(|m| m.0 == row) { None } else { Some((row, 0.0, 0.0)) },
@@ -632,8 +681,13 @@ impl App {
                     self.change(|s| set(s, BACK[n].1.into()));
                 }
             }
+            Hit::Button(row, _) if matches!(item(row).map(|i| &i.editor), Some(Editor::Ask { .. } | Editor::Listed { .. })) => {
+                if let Some(Editor::Ask { button: (_, call), enabled: true, .. } | Editor::Listed { remove: call, .. }) = item(row).map(|i| &i.editor) {
+                    self.order(*call);
+                }
+            }
             Hit::Button(row, n) => {
-                if let Some(Editor::Buttons(all)) = item(row).map(|i| &i.editor)
+                if let Some(Editor::Buttons(all) | Editor::Said(_, all) | Editor::Secret { buttons: all, .. }) = item(row).map(|i| &i.editor)
                     && let Some((_, act)) = all.get(n)
                 {
                     match act.clone() {
@@ -708,6 +762,10 @@ impl Options {
     }
     fn active(&mut self) -> Option<&mut Field> {
         Some(if self.typing? == Typing::Find { &mut self.find } else { &mut self.field })
+    }
+    /// Yang sedang diketik rahasia.
+    fn covered(&self) -> bool {
+        self.hidden && matches!(self.typing, Some(Typing::Row(_)))
     }
     fn typing_box(&self) -> Option<(Rect, bool)> {
         let want = match self.typing? {
@@ -812,7 +870,7 @@ impl Options {
             self.hits.push((clear, Hit::ClearFind));
         }
         let caret = typing.then_some(now - self.typed);
-        draw_field(g, look, &self.find, inner, false, caret);
+        draw_field(g, look, &self.find, inner, false, false, caret);
 
         let mut list = rect(12.0, 116.0, r.w - 21.0, r.h - 126.0);
         g.clip(list);
@@ -910,7 +968,8 @@ impl Options {
         let mut y = r.y;
         self.rows_at.clear();
         // Tinggi tiap lembar dihitung dulu, karena latarnya digambar sebelum isinya.
-        let heights: Vec<f32> = rows.iter().map(|x| row_height(g, x, r.w)).collect();
+        let live = |i: usize| (self.typing == Some(Typing::Row(i))).then_some(self.field.text.as_str());
+        let heights: Vec<f32> = rows.iter().enumerate().map(|(i, x)| row_height(g, x, r.w, live(i))).collect();
         let mut first = true;
         for (i, row) in rows.iter().enumerate() {
             match row {
@@ -957,7 +1016,7 @@ impl Options {
                     if let Some((_, y)) = self.sorting.filter(|s| s.0 == i) {
                         at.y = y - at.h / 2.0;
                         g.fill(at.inset(-8.0, 1.0), 10.0, look.menu);
-                    } else if !matches!(rows.get(i.wrapping_sub(1)), Some(Row::Header(_))) {
+                    } else if !matches!(rows.get(i.wrapping_sub(1)), Some(Row::Header(_))) && !matches!(item.editor, Editor::Text { .. }) {
                         g.fill(rect(at.x, at.y, at.w, 1.0), 0.0, look.hair);
                     }
                     if self.mark.as_ref().is_some_and(|m| m.0 == item.label) {
@@ -977,6 +1036,20 @@ impl Options {
             let b = at.inset(0.0, 8.0);
             return self.draw_entry(g, look, i, text, "", b, now);
         }
+        if let Editor::Text { now: text, .. } = &item.editor {
+            g.text(&item.label, at.cut_top(TITLE), Txt::new(14.0, look.ink));
+            at.cut_bottom(10.0);
+            return self.draw_entry(g, look, i, text, "", at, now);
+        }
+        if let Editor::Ask { now: text, enabled, button, .. } = &item.editor {
+            let b = rect(at.x, at.y + 10.0, at.w, 33.0);
+            let wide = button_width(g, button.0);
+            self.draw_entry(g, look, i, text, "", rect(b.x, b.y, b.w - wide - 8.0, b.h), now);
+            if !enabled {
+                self.hits.pop();
+            }
+            return self.button(g, look, rect(b.right() - wide, b.y + 1.0, wide, 31.0), button.0, Hit::Button(i, 0), *enabled);
+        }
         let side = editor_width(g, &item.editor, at.w);
         let editor = at.cut_right(side);
         at.cut_right(16.0);
@@ -991,8 +1064,12 @@ impl Options {
             let b = at.cut_left(42.0);
             tile(g, rect(b.x, b.cy() - 16.0, 32.0, 32.0), icon);
         }
+        if let Some(c) = item.dot {
+            g.dot(at.x + 5.0, at.cy(), 5.0, c);
+            at.cut_left(20.0);
+        }
         let label = Txt::new(14.0, look.ink).wrap();
-        match item.note {
+        match item.about() {
             None => g.text(&item.label, at, label),
             Some(note) => {
                 let (a, b) = (g.measure(&item.label, label.bold(), at.w).1, g.measure(note, Txt::new(12.5, look.muted).wrap(), at.w).1);
@@ -1005,6 +1082,12 @@ impl Options {
         match &item.editor {
             Editor::Switch { on, enabled, .. } => self.draw_switch(g, look, rect(editor.right() - 46.0, mid - 13.0, 46.0, 26.0), *on, *enabled, i),
             Editor::Startup(on) => self.draw_switch(g, look, rect(editor.right() - 46.0, mid - 13.0, 46.0, 26.0), *on, true, i),
+            Editor::Listed { on, .. } => {
+                let b = rect(editor.x, mid - 14.0, 30.0, 28.0);
+                self.button(g, look, b, "", Hit::Button(i, 0), true);
+                g.text("\u{E74D}", b, Txt::icon(12.0, look.ink));
+                self.draw_switch(g, look, rect(editor.right() - 46.0, mid - 13.0, 46.0, 26.0), *on, true, i);
+            }
             Editor::Choice { options, now } => {
                 let b = rect(editor.x, mid - 16.5, editor.w, 33.0);
                 g.fade_fill(b, 8.0, look.button.0, look.button.1);
@@ -1063,7 +1146,29 @@ impl Options {
                 self.draw_entry(g, look, i, text, "", rect(editor.x, editor.y + 50.0, 96.0, 33.0), now);
             }
             Editor::Entry { now: text, hint, .. } => self.draw_entry(g, look, i, text, hint, rect(editor.x, mid - 16.5, editor.w, 33.0), now),
-            Editor::Lines { .. } | Editor::None => {}
+            Editor::Said(text, all) => {
+                g.text(text, editor, Txt::new(13.5, look.ink.fade(0.72)));
+                let mut x = editor.right() - all.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>() + 8.0;
+                for (n, (label, _)) in all.iter().enumerate() {
+                    let w = button_width(g, label);
+                    self.button(g, look, rect(x, mid - 15.5, w, 31.0), label, Hit::Button(i, n), true);
+                    x += w + 8.0;
+                }
+            }
+            Editor::Secret { long, enabled, buttons, .. } => {
+                let filled = if self.typing == Some(Typing::Row(i)) { !self.field.text.is_empty() } else { *long > 0 };
+                self.draw_entry(g, look, i, &"●".repeat(*long), "", rect(editor.x, mid - 16.5, SECRET, 33.0), now);
+                if !enabled {
+                    self.hits.pop();
+                }
+                let mut x = editor.x + SECRET + 8.0;
+                for (n, (label, _)) in buttons.iter().enumerate() {
+                    let w = button_width(g, label);
+                    self.button(g, look, rect(x, mid - 15.5, w, 31.0), label, Hit::Button(i, n), *enabled && (n > 0 || filled));
+                    x += w + 8.0;
+                }
+            }
+            Editor::Lines { .. } | Editor::Text { .. } | Editor::Ask { .. } | Editor::None => {}
         }
     }
 
@@ -1088,11 +1193,11 @@ impl Options {
         if !typing {
             shown.set(text);
         }
-        let f = if typing { &self.field } else { &shown };
+        let (f, hidden) = if typing { (&self.field, self.hidden) } else { (&shown, false) };
         if f.text.is_empty() {
             g.text(hint, inner, Txt::new(13.5, look.muted));
         }
-        draw_field(g, look, f, inner, lines, caret);
+        draw_field(g, look, f, inner, lines, hidden, caret);
     }
 
     fn draw_menu(&mut self, g: &Gfx, look: &Look, rows: &[Row], all: Rect) {
@@ -1146,7 +1251,7 @@ impl Options {
         if self.field.text.is_empty() {
             g.text("Cari kota, misalnya: Jakarta", field.inset(10.0, 0.0), Txt::new(13.5, look.muted));
         }
-        draw_field(g, look, &self.field, field.inset(10.0, 0.0), false, Some(now - self.typed));
+        draw_field(g, look, &self.field, field.inset(10.0, 0.0), false, false, Some(now - self.typed));
         let note = match &found {
             _ if offline => "Pencarian tidak bisa dijalankan. Periksa koneksi internet.",
             None => "Nama yang diketik dikirim ke Open-Meteo untuk mencari koordinatnya.",
@@ -1194,9 +1299,14 @@ fn tile(g: &Gfx, r: Rect, (glyph, color): (&str, &str)) {
     g.text(glyph, r, Txt::icon(r.w * 0.58, WHITE));
 }
 
-fn draw_field(g: &Gfx, look: &Look, f: &Field, r: Rect, lines: bool, caret: Option<f64>) {
+/// Isi kolom seperti yang terlihat. Yang tertutup sama banyak hurufnya, jadi letak kursornya tetap tepat.
+fn shown(text: &str, hidden: bool) -> Cow<'_, str> {
+    if hidden { "●".repeat(text.encode_utf16().count()).into() } else { text.into() }
+}
+
+fn draw_field(g: &Gfx, look: &Look, f: &Field, r: Rect, lines: bool, hidden: bool, caret: Option<f64>) {
     let t = entry_text(look.ink, lines);
-    let Ok(l) = g.layout(&f.text, &t, if lines { r.w } else { 100_000.0 }, 100_000.0) else { return };
+    let Ok(l) = g.layout(&shown(&f.text, hidden), &t, if lines { r.w } else { 100_000.0 }, 100_000.0) else { return };
     let (x, y) = if lines { (r.x, r.y - f.shift) } else { (r.x - f.shift, r.cy() - 9.0) };
     g.clip(r.inset(-2.0, 0.0));
     if caret.is_some() {
@@ -1219,26 +1329,37 @@ fn button_width(g: &Gfx, label: &str) -> f32 {
 fn editor_width(g: &Gfx, e: &Editor, room: f32) -> f32 {
     match e {
         Editor::Switch { .. } | Editor::Startup(_) => 46.0,
+        Editor::Listed { .. } => 88.0,
         Editor::Choice { options, .. } => options.iter().map(|o| g.width(&o.0, Txt::new(13.5, WHITE)) + 52.0).fold(222.0, f32::max).min(320.0).min(room * 0.6),
         Editor::Range { min, max, value, show, .. } => 166.0 + [*min, *max, *value].iter().map(|v| g.width(&show(*v), Txt::new(13.0, WHITE).bold())).fold(62.0, f32::max),
         Editor::Buttons(all) => all.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>() - 8.0,
         Editor::Accent(_) => 206.0,
         Editor::Color { .. } => 284.0,
         Editor::Entry { .. } => 260.0,
-        Editor::Lines { .. } | Editor::None => 0.0,
+        Editor::Said(text, all) => g.width(text, Txt::new(13.5, WHITE)) + 10.0 + all.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>() - 8.0,
+        Editor::Secret { buttons, .. } => SECRET + buttons.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>(),
+        Editor::Lines { .. } | Editor::Text { .. } | Editor::Ask { .. } | Editor::None => 0.0,
     }
 }
 
-fn row_height(g: &Gfx, r: &Row, w: f32) -> f32 {
+/// Tinggi judul di atas kolom `Editor::Text`, dan lebar kolom rahasia.
+const TITLE: f32 = 34.0;
+const SECRET: f32 = 196.0;
+
+/// `live` isi kolomnya selagi diketik.
+fn row_height(g: &Gfx, r: &Row, w: f32, live: Option<&str>) -> f32 {
     match r {
         Row::Preview => 106.0,
         Row::Header(_) => 0.0,
+        Row::Note(text) if text.is_empty() => 0.0,
         Row::Note(text) => g.measure(text, Txt::new(12.5, WHITE).wrap(), (w - 34.0).min(620.0)).1 + 15.0,
         Row::Item(Item { editor: Editor::Lines { .. }, .. }) => 150.0,
+        Row::Item(Item { editor: Editor::Ask { .. }, .. }) => 50.0,
+        Row::Item(Item { editor: Editor::Text { now, .. }, .. }) => TITLE + (g.measure(live.unwrap_or(now), entry_text(WHITE, true), w - 54.0).1 + 18.0).clamp(74.0, 160.0).ceil() + 10.0,
         Row::Item(i) => {
-            let lead = if i.grip.is_some() { 26.0 } else { 0.0 } + if i.icon.is_some() { 42.0 } else { 0.0 };
+            let lead = if i.grip.is_some() { 26.0 } else { 0.0 } + if i.icon.is_some() { 42.0 } else { 0.0 } + if i.dot.is_some() { 20.0 } else { 0.0 };
             let room = w - 34.0 - editor_width(g, &i.editor, w - 34.0) - 16.0 - lead;
-            let label = g.measure(&i.label, Txt::new(14.0, WHITE).wrap(), room).1 + i.note.map_or(0.0, |n| g.measure(n, Txt::new(12.5, WHITE).wrap(), room).1 + 2.0);
+            let label = g.measure(&i.label, Txt::new(14.0, WHITE).wrap(), room).1 + i.about().map_or(0.0, |n| g.measure(n, Txt::new(12.5, WHITE).wrap(), room).1 + 2.0);
             let least = if matches!(i.editor, Editor::Color { .. }) { 92.0 } else { 47.0 };
             (label + 20.0).max(least).ceil()
         }
@@ -1249,18 +1370,118 @@ fn row_height(g: &Gfx, r: &Row, w: f32) -> f32 {
 impl App {
     /// Satu bagian Pengaturan seperti yang terlihat di jendelanya.
     pub fn option_photo(&mut self, section: usize) -> Option<Surface> {
+        self.option_photo_at(section, 0.0)
+    }
+    /// Bagian yang panjang digulir dulu; nilai yang terlalu besar berarti sampai ke bawah.
+    pub fn option_photo_at(&mut self, section: usize, scroll: f32) -> Option<Surface> {
         if self.options.is_none() {
             self.open_options(None);
         }
         let mut o = self.options.take()?;
-        (o.section, o.scroll) = (section, 0.0);
+        (o.section, o.scroll) = (section, scroll);
         let (w, h) = o.frame.size();
         let s = Surface::new(w, h).ok()?;
         self.options = Some(o);
         // Barisnya disusun menurut bagian yang sedang dibuka, jadi keadaannya harus ada selagi digambar.
         let mut o = self.options.take()?;
         o.draw(self, &s, 0.0).ok()?;
+        if scroll > 0.0 {
+            o.draw(self, &s, 0.0).ok()?;
+        }
         self.options = Some(o);
         Some(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        parts::chat::tests::{KEY, app},
+        win::http::fake::{answer, serve},
+    };
+
+    fn rows(a: &App) -> Vec<Row> {
+        a.option_rows()
+    }
+    fn is(r: &Row, label: &str) -> bool {
+        matches!(r, Row::Item(i) if i.label == label)
+    }
+    /// Menggambar ulang, lalu menekan tempat ini seperti dengan mouse.
+    fn press(a: &mut App, want: Hit) {
+        let o = a.options.as_ref().unwrap();
+        let (section, k) = (o.section, o.frame.scale());
+        a.option_photo(section).unwrap();
+        let r = a.options.as_ref().unwrap().hits.iter().find(|h| h.1 == want).expect("tempatnya tidak bisa ditekan").0;
+        let (x, y) = ((r.cx() * k) as i32, (r.cy() * k) as i32);
+        a.options_input(Pane::Down(x, y));
+        a.options_input(Pane::Up(x, y));
+    }
+    fn write(a: &mut App, text: &str) {
+        for c in text.encode_utf16() {
+            a.options_input(Pane::Char(c));
+        }
+    }
+
+    #[test]
+    fn kolom_rahasia() {
+        let (server, seen) = serve(|n, _, s| if n == 0 { answer(s, 401, "", "{}") } else { answer(s, 200, "", r#"{"data":[{"id":"gpt-6","created":1}]}"#) });
+        let mut a = app("rahasia", server);
+        a.open_options(Some("Tanya AI"));
+        let count = rows(&a).len();
+        let row = rows(&a).iter().position(|r| is(r, "OpenAI")).unwrap();
+        press(&mut a, Hit::Type(row));
+        let o = a.options.as_ref().unwrap();
+        assert!(o.covered() && o.typing == Some(Typing::Row(row)));
+        assert!(!o.hits.iter().any(|h| h.1 == Hit::Button(row, 0)), "belum ada yang bisa disimpan");
+        write(&mut a, KEY);
+        assert_eq!(a.options.as_ref().unwrap().field.text, KEY);
+        assert_eq!(shown(KEY, true).chars().count(), KEY.len());
+
+        // Enter sama dengan Simpan. Kuncinya ditolak, tetapi tetap ada di kolomnya untuk diperbaiki.
+        a.options_input(Pane::Key(VK_RETURN.0));
+        assert!(a.options.as_ref().unwrap().field.text.is_empty() && matches!(&rows(&a)[row + 1], Row::Note(t) if t.contains("OpenAI")));
+        assert_eq!(rows(&a).len(), count, "baris lain tidak bergeser selagi diketik");
+        a.until("ditolak", |a| matches!(&rows(a)[row + 1], Row::Note(t) if t.contains("ditolak")));
+        assert_eq!(rows(&a).len(), count);
+
+        // Lalu dengan tombolnya, dan kali ini diterima.
+        press(&mut a, Hit::Type(row));
+        a.options_input(Pane::Key(VK_END.0));
+        write(&mut a, "-lagi");
+        press(&mut a, Hit::Button(row, 0));
+        a.until("tersimpan", |a| matches!(&rows(a)[row], Row::Item(Item { editor: Editor::Said(..), .. })));
+        assert_eq!(rows(&a).len(), count);
+        let sent = seen.lock().unwrap().last().unwrap().0.clone();
+        assert!(sent.contains(&format!("Bearer {KEY}-lagi")), "ketikan kedua melanjutkan yang pertama");
+        assert!(!serde_json::to_string(&a.set).unwrap().contains(KEY));
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn ketikan_rahasia_tidak_mendarat_di_setelan() {
+        let mut a = App::trial("rahasia-nyasar");
+        a.open_options(Some("Tanya AI"));
+        let text = rows(&a).iter().position(|r| is(r, "Petunjuk tambahan untuk AI")).unwrap();
+        let o = a.options.as_mut().unwrap();
+        (o.hidden, o.typing) = (true, Some(Typing::Row(text)));
+        o.field.set(KEY);
+        a.commit();
+        assert!(a.set.chat_instructions.is_empty());
+
+        // Kolom biasa di bagian yang sama: tingginya mengikuti isinya, dan disimpan saat ditinggalkan.
+        press(&mut a, Hit::Type(text));
+        write(&mut a, "Jawab singkat");
+        for _ in 0..7 {
+            a.options_input(Pane::Key(VK_RETURN.0));
+        }
+        write(&mut a, "ya");
+        let before = a.options.as_ref().unwrap().typing_box().unwrap().0.h;
+        a.option_photo(a.options.as_ref().unwrap().section).unwrap();
+        let after = a.options.as_ref().unwrap().typing_box().unwrap();
+        assert!(after.1 && after.0.h > before + 40.0 && after.0.h <= 160.0, "{before} {after:?}");
+        a.options_input(Pane::Blur);
+        assert_eq!(a.set.chat_instructions, "Jawab singkat\n\n\n\n\n\n\nya");
+        let _ = std::fs::remove_dir_all(a.folder());
     }
 }

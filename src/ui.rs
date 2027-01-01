@@ -18,6 +18,18 @@ pub struct Scrolled {
     pub most: f32,
 }
 
+/// Kolom ketik yang digambar: letaknya, apakah berbaris banyak, ukuran huruf, dan jarak tepinya.
+#[derive(Clone, Copy)]
+pub struct Drawn {
+    pub id: FieldId,
+    pub area: Rect,
+    pub lines: bool,
+    pub size: f32,
+    pub pad: f32,
+    /// Ruang tambahan di kanan, untuk tombol di dalam kolomnya.
+    pub tail: f32,
+}
+
 pub struct Ui<'a> {
     pub g: &'a Gfx,
     pub th: Theme,
@@ -29,14 +41,15 @@ pub struct Ui<'a> {
     pub scrolled: Vec<Scrolled>,
     /// Daerah yang punya menu klik kanan.
     pub rights: Vec<Hit>,
-    /// Kolom ketik yang digambar: letaknya dan apakah berbaris banyak.
-    pub fields: Vec<(FieldId, Rect, bool)>,
+    pub fields: Vec<Drawn>,
+    /// Petunjuk untuk yang sedang ditunjuk mouse: daerahnya, teksnya, dan berapa lama mouse harus diam.
+    pub tip: Option<(Rect, String, f64)>,
     clip: Option<Rect>,
 }
 
 impl<'a> Ui<'a> {
     pub fn new(g: &'a Gfx, th: Theme, mouse: Option<(f32, f32)>, pressed: Option<Act>, scrolls: &'a HashMap<ScrollId, f32>) -> Ui<'a> {
-        Ui { g, th, mouse, pressed, scrolls, hits: vec![], scrolled: vec![], rights: vec![], fields: vec![], clip: None }
+        Ui { g, th, mouse, pressed, scrolls, hits: vec![], scrolled: vec![], rights: vec![], fields: vec![], tip: None, clip: None }
     }
 
     pub fn over(&self, r: Rect) -> bool {
@@ -55,6 +68,12 @@ impl<'a> Ui<'a> {
         let area = self.clip.map_or(r, |c| c.cross(&r));
         if area.w > 0.0 && area.h > 0.0 {
             self.rights.push(Hit { area, act });
+        }
+    }
+    /// Petunjuk yang muncul bila mouse diam sejenak di kotak ini. Di grafik, `soon` memunculkannya lebih cepat.
+    pub fn tip(&mut self, r: Rect, text: impl Into<String>, soon: bool) {
+        if self.over(r) {
+            self.tip = Some((r, text.into(), if soon { 120.0 } else { 400.0 }));
         }
     }
     pub fn strong(&self, size: f32) -> Txt {
@@ -186,20 +205,25 @@ impl<'a> Ui<'a> {
 
     /// Kolom ketik. `focus` benar bila sedang diketik.
     pub fn field(&mut self, r: Rect, id: FieldId, f: &Field, hint: &str, focus: bool, caret: bool, lines: bool) {
+        self.field_at(Drawn { id, area: r, lines, size: 14.0, pad: 13.0, tail: 0.0 }, f, hint, focus, caret);
+    }
+    pub fn field_at(&mut self, d: Drawn, f: &Field, hint: &str, focus: bool, caret: bool) {
+        let Drawn { id, area: r, lines, size, pad, tail } = d;
         self.g.fill(r, 10.0, self.th.soft);
         if focus {
             self.g.frame(r.inset(0.75, 0.75), 10.0, self.th.accent, 1.5);
         }
         self.hit(r, Act::Focus(id));
-        self.fields.push((id, r, lines));
-        let inner = r.inset(13.0, if lines { 9.0 } else { 0.0 });
-        let t = if lines { self.plain(14.0).wrap().top() } else { self.plain(14.0) };
+        self.fields.push(d);
+        let mut inner = r.inset(pad, if lines { 9.0 } else { 0.0 });
+        inner.cut_right(tail);
+        let t = if lines { self.plain(size).wrap().top() } else { self.plain(size) };
         if f.text.is_empty() {
             self.text(hint, inner, Txt { wrap: false, color: self.th.faint, ..t });
         }
         let shift = f.shift;
         let Ok(l) = self.g.layout(&f.text, &Txt { wrap: true, top: true, ..t }, if lines { inner.w } else { 100_000.0 }, 100_000.0) else { return };
-        let y = if lines { inner.y - shift } else { inner.cy() - 9.5 };
+        let y = if lines { inner.y - shift } else { inner.cy() - size * 0.68 };
         let x = if lines { inner.x } else { inner.x - shift };
         self.g.clip(inner.inset(-2.0, 0.0));
         if focus {
@@ -228,6 +252,11 @@ impl<'a> Ui<'a> {
 }
 
 impl Ui<'_> {
+    /// Tombol tanpa latar dengan huruf biasa, misalnya "Bersihkan".
+    pub fn text_button(&mut self, r: Rect, label: &str, act: Act, on: bool) {
+        let share = self.face(r, 10.0, None, act, on);
+        self.text(label, r, self.faded(self.plain(13.0), share).center());
+    }
     /// Tombol teks tanpa latar, misalnya "Ganti kota".
     pub fn icon_text(&mut self, r: Rect, label: &str, act: Act) {
         let share = self.face(r, 10.0, None, act, true);

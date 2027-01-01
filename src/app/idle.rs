@@ -5,10 +5,12 @@ use crate::{
     core::lyrics::Found,
     geom::{Rect, rect},
     gfx::{Gfx, Txt},
+    lang,
     motion::Ease,
     pages,
+    parts::water::Drink,
     settings::{EyeStyle, FullscreenMode, IdleSlot, NotchTrigger, StatusRing},
-    theme::{ORANGE, RED, Theme, WHITE, rgba},
+    theme::{Color, ORANGE, RED, Theme, WHITE, rgba},
     win::window,
 };
 
@@ -209,6 +211,19 @@ struct Activity {
     icon: &'static str,
     text: String,
     sings: bool,
+    /// Titik status sesi AI, sendirian atau di sebelah kegiatan lain.
+    dot: Option<Color>,
+}
+
+/// Kegiatan yang hanya berupa titik dan teksnya.
+const ONLY_DOT: &str = " ";
+
+impl Activity {
+    /// Ruang untuk titik, lalu sampul atau ikon, di kiri teksnya.
+    fn lead(&self) -> f32 {
+        let dot = if self.dot.is_some() { 15.0 } else { 0.0 };
+        dot + if self.icon == ONLY_DOT { 0.0 } else if self.icon.is_empty() { 28.0 } else { 20.0 }
+    }
 }
 
 /// Isi notch tertutup pada satu saat.
@@ -220,6 +235,8 @@ struct Parts {
     /// Nilai cincin, baterai lemah, dan petir.
     ring: Option<(f32, bool, bool)>,
     eyes: bool,
+    /// Banyaknya pengingat yang terlewat; kosong bila tidak ada.
+    missed: String,
 }
 
 impl App {
@@ -234,7 +251,8 @@ impl App {
         let special = full.is_some_and(|name| s.fullscreen_browsers || !BROWSERS.contains(&name.as_str()));
         let split = s.thin_on_split && !special && window::split(&self.mon);
         let base = match s.fullscreen {
-            FullscreenMode::Hide if special => Look::Hidden,
+            // Halaman yang diminta pengguna tetap tampil di atas aplikasi layar penuh sampai ditutup.
+            FullscreenMode::Hide if special && self.guest.is_none() => Look::Hidden,
             FullscreenMode::Thin if special => Look::Thin,
             _ if split => Look::Thin,
             _ if s.notch_minimal => Look::Minimal,
@@ -260,6 +278,10 @@ impl App {
         self.dirty = true;
         self.idle_seen.clear();
         if look == Look::Hidden {
+            // Peringatan yang sedang tampil ikut hilang sebelum sempat dilihat.
+            if let (false, Some(key)) = (self.alert_seen, self.alert.as_ref().map(|a| a.key)) {
+                self.miss(key);
+            }
             self.ctl.close();
             self.surface = None;
         }
@@ -279,6 +301,7 @@ impl App {
             IdleSlot::Cpu => self.stats.cpu.map_or(String::new(), |c| format!("CPU {c}%")),
             IdleSlot::Ram => format!("RAM {}%", self.stats.ram),
             IdleSlot::Tasks => format!("{} tugas", self.tasks.left_today(local)),
+            IdleSlot::Water => self.part::<Drink>().map_or(String::new(), |d| format!("{} {}%", lang::t("Air"), (d.progress(&self.set) * 100.0) as i32)),
             _ => String::new(),
         }
     }
@@ -287,12 +310,19 @@ impl App {
         let (s, unix) = (&self.set, unix_ms());
         let music = self.track.as_ref().filter(|t| t.playing && s.show_music_in_bar);
         let note = if self.cover.is_some() { "" } else { "\u{E8D6}" };
+        // Sesi AI yang butuh jawaban mengalahkan semuanya; selain itu cukup berupa titik selama ada kegiatan lain.
+        let light = self.parts.iter().flatten().find_map(|p| p.light(self));
+        let dot = light.as_ref().map(|l| l.0);
+        let alone = |l: (Color, String, bool)| Activity { icon: ONLY_DOT, text: l.1, sings: false, dot: Some(l.0) };
+        if let Some(l) = light.clone().filter(|l| l.2) {
+            return Some(alone(l));
+        }
         if let (true, Some(t), Found::Ready(l)) = (s.lyrics_in_bar, music, &self.lyrics) {
             let at = t.now(unix) + s.lyrics_offset_ms as i64;
             let line = l.preview(at, t.length).map_or(t.title.as_str(), |i| if l.lines[i].1.is_empty() { "♪" } else { &l.lines[i].1 });
-            return Some(Activity { icon: note, text: if l.synced { line.to_owned() } else { format!("≈ {line}") }, sings: true });
+            return Some(Activity { icon: note, text: if l.synced { line.to_owned() } else { format!("≈ {line}") }, sings: true, dot });
         }
-        let plain = |icon, text| Some(Activity { icon, text, sings: false });
+        let plain = |icon, text| Some(Activity { icon, text, sings: false, dot: None });
         if let Some(t) = self.timers.running_text(unix).filter(|_| s.show_timer_in_bar) {
             return plain("\u{E916}", t);
         }
@@ -306,7 +336,7 @@ impl App {
         {
             return plain("\u{E823}", format!("{} {}", a.times[a.next].name, clock::left(at - now)));
         }
-        music.and_then(|t| plain(note, t.title.clone()))
+        music.map(|t| Activity { icon: note, text: t.title.clone(), sings: false, dot }).or_else(|| light.map(alone))
     }
 
     fn parts(&self) -> Parts {
@@ -317,6 +347,7 @@ impl App {
         let ring = match s.ring {
             StatusRing::Battery => self.stats.battery.map(|b| (b as f32 / 100.0, self.stats.low(), self.stats.plugged)),
             StatusRing::Tasks => Some((self.tasks.progress(local), false, false)),
+            StatusRing::Water => self.part::<Drink>().map(|d| (d.progress(s), false, false)),
             _ => None,
         };
         Parts {
@@ -324,6 +355,12 @@ impl App {
             right: if full { self.slot(s.right_slot, local) } else { String::new() },
             eyes: s.idle_eyes && full && activity.is_none() && center.is_empty(),
             ring: ring.filter(|_| full),
+            missed: match self.missed() {
+                0 => String::new(),
+                _ if !full => String::new(),
+                n if n > 9 => "9+".into(),
+                n => n.to_string(),
+            },
             center,
             activity,
         }
@@ -336,10 +373,20 @@ impl App {
         let t = self.text_style();
         let (text, slot) = if right { (&p.right, self.set.right_slot) } else { (&p.left, self.set.left_slot) };
         let mut w = if text.is_empty() { 0.0 } else { g.width(text, t) + if self.bolt(slot) { 16.0 } else { 0.0 } };
+        if right && !p.missed.is_empty() {
+            w += 8.0 + self.pill_width(g, p);
+        }
         if let (false, Some((v, ..))) = (right, p.ring) {
             w += 23.0 + if self.set.ring_percent { g.width(&format!("{:.0}%", v * 100.0), t) + 8.0 } else { 0.0 };
         }
         if w > 0.0 { w + 14.0 } else { 0.0 }
+    }
+    /// Lebar lencana jumlah pengingat yang terlewat.
+    fn pill_width(&self, g: &Gfx, p: &Parts) -> f32 {
+        (g.width(&p.missed, self.pill_style()) + 8.0).max(16.0)
+    }
+    fn pill_style(&self) -> Txt {
+        Txt::new(10.5, self.th.on_accent).bold().center()
     }
     fn bolt(&self, slot: IdleSlot) -> bool {
         slot == IdleSlot::Battery && self.stats.plugged && self.stats.battery.is_some()
@@ -355,8 +402,8 @@ impl App {
         }
         let extra = if p.activity.is_some() && !p.center.is_empty() { g.width(&p.center, t) + 12.0 + if self.bolt(self.set.center_slot) { 16.0 } else { 0.0 } } else { 0.0 };
         let (mut text, lead) = match &p.activity {
-            Some(a) if a.sings => (LYRIC_WIDTH, if a.icon.is_empty() { 28.0 } else { 20.0 }),
-            Some(a) => (g.width(&a.text, t).min(260.0), if a.icon.is_empty() { 28.0 } else { 20.0 }),
+            Some(a) if a.sings => (LYRIC_WIDTH, a.lead()),
+            Some(a) => (g.width(&a.text, t).min(260.0), a.lead()),
             None if p.eyes => (if self.set.eye_style == EyeStyle::Glow { 66.0 } else { 40.0 }, 0.0),
             None if p.center.is_empty() => return ((2.0 * side + 24.0).max(LEAST_WIDTH).ceil(), side, 0.0),
             None => (g.width(&p.center, t) + if self.bolt(self.set.center_slot) { 16.0 } else { 0.0 }, 0.0),
@@ -382,8 +429,8 @@ impl App {
         } else {
             (self.measure_idle(&self.g, &p).0, normal)
         };
-        let act = p.activity.as_ref().map(|a| (a.icon, a.text.as_str()));
-        let seen = format!("{:?}{greeting}|{hud:?}|{}|{}|{}|{act:?}|{:?}|{}|{}", self.look, p.left, p.center, p.right, p.ring, self.stats.plugged, self.cover.as_ref().map_or(0, |c| c.0.id));
+        let act = p.activity.as_ref().map(|a| (a.icon, a.text.as_str(), a.dot));
+        let seen = format!("{:?}{greeting}|{hud:?}|{}|{}|{}|{act:?}|{:?}|{}|{}|{}", self.look, p.left, p.center, p.right, p.ring, self.stats.plugged, self.cover.as_ref().map_or(0, |c| c.0.id), p.missed);
         if seen != self.idle_seen {
             (self.idle_seen, self.dirty) = (seen, true);
         }
@@ -462,19 +509,29 @@ impl App {
         }
         write(&p.left, self.set.left_slot, x);
         write(&p.right, self.set.right_slot, r.right() - self.side_width(g, &p, true));
+        if !p.missed.is_empty() {
+            let w = self.pill_width(g, &p);
+            let pill = rect(r.right() - 14.0 - w, r.cy() - 8.0, w, 16.0);
+            g.fill(pill, 8.0, th.accent);
+            g.text(&p.missed, pill, self.pill_style());
+        }
 
         let mid = rect(r.x + side + 14.0, r.y, (r.w - 2.0 * side - 28.0).max(0.0), r.h);
         if p.eyes {
             return self.eyes.paint(g, th, self.set.eye_style, (mid.cx(), mid.cy()), now);
         }
         let Some(a) = &p.activity else { return write(&p.center, self.set.center_slot, mid.cx() - text / 2.0) };
-        let lead = if a.icon.is_empty() { 28.0 } else { 20.0 };
+        let lead = a.lead();
         let extra = if p.center.is_empty() { 0.0 } else { g.width(&p.center, t) + 12.0 + if self.bolt(self.set.center_slot) { 16.0 } else { 0.0 } };
         let x = mid.cx() - (lead + text + extra) / 2.0;
+        if let Some(c) = a.dot {
+            g.dot(x + 4.0, r.cy() + 0.5, 4.0, c);
+        }
+        let next = x + if a.dot.is_some() { 15.0 } else { 0.0 };
         if let (true, Some((pic, _))) = (a.icon.is_empty(), &self.cover) {
-            g.picture(pic, rect(x, r.cy() - 10.0, 20.0, 20.0), 5.0);
-        } else {
-            g.text(a.icon, rect(x, r.y + 1.0, 14.0, r.h), Txt::icon(13.0, th.fg));
+            g.picture(pic, rect(next, r.cy() - 10.0, 20.0, 20.0), 5.0);
+        } else if a.icon != ONLY_DOT {
+            g.text(a.icon, rect(next, r.y + 1.0, 14.0, r.h), Txt::icon(13.0, th.fg));
         }
         g.text(&a.text, rect(x + lead, r.y, text + 1.0, r.h), if a.sings { t.center() } else { t });
         if extra > 0.0 {

@@ -26,7 +26,7 @@ pub fn resolve(wanted: AppLanguage) -> &'static str {
     AVAILABLE.iter().find(|l| name.starts_with(l.1)).map_or("en", |l| l.1)
 }
 
-pub fn set(code: &'static str) {
+fn read(code: &str) -> Option<HashMap<String, String>> {
     let file = match code {
         "en" => include_str!("../aset/bahasa/en.json"),
         "ms" => include_str!("../aset/bahasa/ms.json"),
@@ -34,17 +34,49 @@ pub fn set(code: &'static str) {
         "es" => include_str!("../aset/bahasa/es.json"),
         _ => "",
     };
+    serde_json::from_str(file).ok()
+}
+pub fn set(code: &'static str) {
     if let (Ok(mut map), Ok(mut now)) = (MAP.write(), CODE.write()) {
-        *map = serde_json::from_str(file).ok();
-        *now = code;
+        (*map, *now) = (read(code), code);
     }
 }
 pub fn code() -> &'static str {
+    #[cfg(test)]
+    if let Some(own) = OWN.with_borrow(|o| o.as_ref().map(|o| o.0)) {
+        return own;
+    }
     CODE.read().map_or("id", |c| *c)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Bahasa untuk satu tes saja; tes lain yang berjalan bersamaan tidak ikut berubah.
+    static OWN: std::cell::RefCell<Own> = const { std::cell::RefCell::new(None) };
+}
+/// Memakai bahasa ini di thread ini sampai hasilnya dilepas.
+#[cfg(test)]
+pub fn only(code: &'static str) -> Only {
+    Only(OWN.replace(Some((code, read(code)))))
+}
+/// Mengembalikan bahasa sebelumnya saat dilepas.
+#[cfg(test)]
+pub struct Only(Own);
+#[cfg(test)]
+type Own = Option<(&'static str, Option<HashMap<String, String>>)>;
+#[cfg(test)]
+impl Drop for Only {
+    fn drop(&mut self) {
+        OWN.set(self.0.take());
+    }
 }
 
 /// Menerjemahkan teks tetap. Teks buatan pengguna tidak boleh lewat sini.
 pub fn t(text: &str) -> String {
+    #[cfg(test)]
+    if let Some(own) = OWN.with_borrow(|o| o.as_ref().map(|o| o.1.as_ref().and_then(|m| m.get(text).cloned()).unwrap_or_else(|| text.to_owned()))) {
+        return own;
+    }
     MAP.read().ok().and_then(|m| m.as_ref()?.get(text).cloned()).unwrap_or_else(|| text.to_owned())
 }
 

@@ -1,14 +1,15 @@
 //! Halaman di dalam notch. Masing-masing hanya membaca keadaan aplikasi dan mencatat perintah lewat klik.
 use crate::{
     Act, Page, ScrollId,
-    app::{Alert, App, HEADER},
+    app::{Alert, App, Badge, HEADER},
     geom::{Rect, rect},
-    gfx::{Gfx, Txt},
+    gfx::{Gfx, Picture, Txt},
     lang::t,
     notch::PANEL_WIDTH,
     settings::AlertStyle,
     theme::ORANGE,
     ui::{Scrolled, Ui},
+    win::icons,
 };
 
 pub mod control;
@@ -95,6 +96,12 @@ pub fn header(a: &App, ui: &mut Ui) {
         return ui.text(&name, rect(32.0, 15.0, 400.0, 30.0), ui.strong(17.0));
     }
     ui.icon_button(gear, "\u{E713}", 15.0, ui.th.fg, Act::Settings, true);
+    // Lonceng selama ada pengingat yang belum sempat dilihat.
+    if a.missed() > 0 && a.page != Page::Notifications {
+        let bell = row.cut_right(34.0);
+        ui.icon_button(bell, "\u{EA8F}", 15.0, ui.th.fg, Act::Nav(Page::Notifications), true);
+        ui.g.dot(bell.cx() + 6.5, bell.cy() - 6.5, 3.5, ui.th.accent);
+    }
     let pinned = a.pinned();
     ui.icon_button(pin, if pinned { "\u{E77A}" } else { "\u{E718}" }, 15.0, if pinned { ui.th.accent_text } else { ui.th.fg }, Act::Pin, true);
 
@@ -141,26 +148,43 @@ pub fn header(a: &App, ui: &mut Ui) {
 
 const BODY: Txt = Txt { wrap: true, top: true, ..Txt::new(13.0, ORANGE) };
 
+/// Lebar dan tinggi lencana kartu; tangkapan layar tampil sesuai bentuknya.
+fn badge_size(a: &Alert) -> (f32, f32) {
+    match &a.image {
+        Some(Badge::Shot(p)) => ((58.0 * p.w as f32 / p.h.max(1) as f32).clamp(44.0, 104.0), 58.0),
+        _ => (44.0, 44.0),
+    }
+}
+
 /// Tinggi peringatan; kartu dengan isi panjang memakai dua baris.
 pub fn alert_height(g: &Gfx, a: &Alert, style: AlertStyle) -> f32 {
     if style == AlertStyle::Line && a.actions.is_empty() {
         return 58.0;
     }
-    let body = if a.text.is_empty() { 0.0 } else { g.measure(&a.text, BODY, PANEL_WIDTH - 144.0).1.min(36.0) + 2.0 };
-    (14.0 + 20.0 + body + 14.0f32 + if a.actions.is_empty() { 0.0 } else { 40.0 }).max(76.0).ceil()
+    let (wide, tall) = badge_size(a);
+    let body = if a.text.is_empty() { 0.0 } else { g.measure(&a.text, BODY, PANEL_WIDTH - 100.0 - wide).1.min(36.0) + 2.0 };
+    (14.0 + 20.0 + body + 14.0f32 + if a.actions.is_empty() { 0.0 } else { 40.0 }).max(76.0).max(tall + 28.0).ceil()
 }
 
-pub fn alert(ui: &mut Ui, a: &Alert, style: AlertStyle, r: Rect) {
+pub fn alert(ui: &mut Ui, a: &Alert, image: Option<&Picture>, style: AlertStyle, r: Rect) {
     // Seluruh kartunya bisa diklik untuk menutup.
-    if ui.over(r) {
+    if ui.over(r) && (a.click.is_some() || a.actions.is_empty()) {
         ui.g.fill(r, 24.0, ui.th.wash);
     }
     ui.hit(r, Act::Dismiss);
     let line = style == AlertStyle::Line && a.actions.is_empty();
-    let side = if line { 30.0 } else { 44.0 };
-    let badge = rect(18.0, if line { r.cy() - side / 2.0 } else { 14.0 }, side, side);
+    let (wide, tall) = if line { (30.0, 30.0) } else { badge_size(a) };
+    let badge = rect(18.0, if line { r.cy() - tall / 2.0 } else { 14.0 }, wide, tall);
     ui.g.fill(badge, 12.0, ui.th.soft);
-    ui.glyph(a.icon, badge, if line { 15.0 } else { 20.0 }, if a.warn { ORANGE } else { ui.th.accent });
+    match (&a.image, image) {
+        (Some(Badge::Shot(_)), Some(p)) => ui.g.picture(p, badge, 12.0),
+        (Some(Badge::App(_)), Some(p)) => {
+            let side = if line { 20.0 } else { 28.0 };
+            ui.g.picture(p, icons::inside(p, badge.center(side, side)), 0.0);
+        }
+        (Some(Badge::App(_)), None) => {}
+        _ => ui.glyph(a.icon, badge, if line { 15.0 } else { 20.0 }, if a.warn { ORANGE } else { ui.th.accent }),
+    }
     let (x, w) = (badge.right() + 14.0, r.w - badge.right() - 62.0);
     if line {
         let text = if a.text.is_empty() { a.title.clone() } else { format!("{}  ·  {}", a.title, a.text) };
@@ -182,6 +206,18 @@ pub fn alert(ui: &mut Ui, a: &Alert, style: AlertStyle, r: Rect) {
 }
 
 /// Bilah kecil di bawah setelah sesuatu dihapus.
+/// Petunjuk di dekat mouse, tetap di dalam panelnya.
+pub fn tip(ui: &Ui, text: &str, (x, y): (f32, f32), panel: Rect) {
+    let t = ui.plain(12.0).wrap().top();
+    let (w, h) = ui.g.measure(text, t, 420.0);
+    let (w, h) = (w.ceil() + 21.0, h.ceil() + 12.0);
+    let top = if y + 22.0 + h > panel.h - 6.0 { (y - h - 8.0).max(6.0) } else { y + 22.0 };
+    let b = rect(x.min(panel.w - w - 10.0).max(10.0), top, w, h);
+    ui.g.fill(b, 8.0, ui.th.panel);
+    ui.g.frame(b.inset(0.5, 0.5), 8.0, ui.th.track, 1.0);
+    ui.text(text, b.inset(10.0, 6.0), t);
+}
+
 pub fn undo(ui: &mut Ui, text: &str, r: Rect) {
     let wide = (ui.g.width(text, ui.plain(13.0)) + 124.0).min(480.0);
     let bar = r.center(wide, 36.0);

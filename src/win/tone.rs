@@ -43,7 +43,7 @@ fn wave(sound: AlertSound, volume: i32) -> Vec<u8> {
 }
 
 pub fn play(sound: AlertSound, volume: i32) {
-    if sound == AlertSound::None || volume == 0 {
+    if sound == AlertSound::None || volume == 0 || cfg!(test) {
         return;
     }
     // Diputar sampai habis di thread sendiri, karena datanya harus tetap ada selama berbunyi.

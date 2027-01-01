@@ -4,7 +4,7 @@ use crate::gfx::Surface;
 use std::{
     cell::RefCell,
     collections::VecDeque,
-    sync::atomic::{AtomicU32, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
 use windows::{
     Win32::{
@@ -52,6 +52,8 @@ pub enum Input {
     Look,
     /// Caps Lock baru saja ditekan.
     Caps,
+    /// Tombol lain di aplikasi mana pun, dan apakah sedang ditekan; hanya datang bila diminta lewat `hear_keys`.
+    Raw(u16, bool),
     /// Dari jendela Pengaturan.
     Pane(Pane),
     /// Dari jendela `Layer` dengan nomor ini.
@@ -63,6 +65,8 @@ pub enum Input {
 }
 
 static TASKBAR: AtomicU32 = AtomicU32::new(u32::MAX);
+/// Semua tombol diteruskan, bukan hanya Caps Lock.
+static RAW: AtomicBool = AtomicBool::new(false);
 
 /// Masukan untuk jendela biasa.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -201,6 +205,11 @@ impl Window {
         self.tracking = on;
     }
 
+    /// Letak mouse dihitung dari sudut kiri atas jendelanya, dalam piksel.
+    pub fn cursor(&self) -> (f32, f32) {
+        let (c, r) = (cursor(), bounds(self.hwnd));
+        ((c.0 - r.left) as f32, (c.1 - r.top) as f32)
+    }
     /// Mouse benar-benar di atas bagian notch yang terlihat.
     pub fn under_mouse(&self) -> bool {
         let mut p = POINT::default();
@@ -213,7 +222,8 @@ impl Window {
             let style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
             let flag = WS_EX_NOACTIVATE.0 as isize;
             SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, if on { style & !flag } else { style | flag });
-            if on {
+            // Saat menguji, jendela yang sedang dipakai pengguna tidak boleh kehilangan fokus.
+            if on && !cfg!(test) {
                 let _ = SetForegroundWindow(self.hwnd);
                 let _ = SetFocus(Some(self.hwnd));
             }
@@ -235,6 +245,17 @@ pub fn held(key: VIRTUAL_KEY) -> bool {
     unsafe { GetKeyState(key.0 as i32) < 0 }
 }
 
+/// Sejauh ini mouse harus bergeser, dalam piksel, sebelum tekanannya menjadi seretan.
+pub fn drag_distance() -> f32 {
+    unsafe { GetSystemMetrics(SM_CXDRAG) }.max(4) as f32
+}
+/// Gerakan hiasan diizinkan di Pengaturan Windows, bagian Aksesibilitas.
+pub fn lively() -> bool {
+    let mut on = BOOL(1);
+    let _ = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    on.as_bool()
+}
+
 pub fn cursor() -> (i32, i32) {
     let mut p = POINT::default();
     let _ = unsafe { GetCursorPos(&mut p) };
@@ -250,14 +271,18 @@ fn style(hwnd: HWND, which: WINDOW_LONG_PTR_INDEX) -> u32 {
     unsafe { GetWindowLongPtrW(hwnd, which) as u32 }
 }
 
+pub fn class_of(hwnd: HWND) -> String {
+    let mut name = [0u16; 128];
+    let n = unsafe { GetClassNameW(hwnd, &mut name) } as usize;
+    String::from_utf16_lossy(&name[..n])
+}
+
 /// Jendela milik aplikasi lain, bukan desktop atau taskbar.
 fn is_app(hwnd: HWND) -> bool {
     unsafe {
         let mut id = 0;
         GetWindowThreadProcessId(hwnd, Some(&mut id));
-        let mut name = [0u16; 64];
-        let n = GetClassNameW(hwnd, &mut name) as usize;
-        !hwnd.is_invalid() && hwnd != GetShellWindow() && id != std::process::id() && !["WorkerW", "Progman", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"].contains(&String::from_utf16_lossy(&name[..n]).as_str())
+        !hwnd.is_invalid() && hwnd != GetShellWindow() && id != std::process::id() && !["WorkerW", "Progman", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"].contains(&class_of(hwnd).as_str())
     }
 }
 
@@ -341,16 +366,20 @@ fn side_by_side(a: [i32; 4], b: [i32; 4], (l, t, r, bottom): (i32, i32, i32, i32
     side(a) && side(b) && (a[0] - l).abs() <= 16 && (b[2] - r).abs() <= 16 && (a[2] - b[0]).abs() <= 24
 }
 
-/// Mendengar Caps Lock dari semua aplikasi. Windows mengirim setiap ketukan, tetapi hanya Caps Lock yang diperiksa.
-pub fn hear_caps(hwnd: HWND, on: bool) {
+/// Mendengar Caps Lock dari semua aplikasi, dan tombol lain bila `all`, misalnya untuk pratinjau Spasi.
+/// Windows mengirim setiap ketukan, tetapi tidak ada yang disimpan atau dicatat.
+pub fn hear_keys(hwnd: HWND, caps: bool, all: bool) {
+    RAW.store(all, Ordering::Relaxed);
+    let on = caps || all;
     let device = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: if on { RIDEV_INPUTSINK } else { RIDEV_REMOVE }, hwndTarget: if on { hwnd } else { HWND::default() } };
     let _ = unsafe { RegisterRawInputDevices(&[device], size_of::<RAWINPUTDEVICE>() as u32) };
 }
-fn is_caps(l: LPARAM) -> bool {
+/// Kode tombolnya, dan apakah sedang ditekan.
+fn raw_key(l: LPARAM) -> Option<(u16, bool)> {
     let (mut raw, mut size) = (RAWINPUT::default(), size_of::<RAWINPUT>() as u32);
     unsafe {
         let n = GetRawInputData(HRAWINPUT(l.0 as *mut _), RID_INPUT, Some((&raw mut raw).cast()), &mut size, size_of::<RAWINPUTHEADER>() as u32);
-        n != u32::MAX && raw.header.dwType == RIM_TYPEKEYBOARD.0 && raw.data.keyboard.VKey == VK_CAPITAL.0 && raw.data.keyboard.Flags & 1 != 0
+        (n != u32::MAX && raw.header.dwType == RIM_TYPEKEYBOARD.0).then(|| (raw.data.keyboard.VKey, raw.data.keyboard.Flags & 1 == 0))
     }
 }
 pub fn caps_on() -> bool {
@@ -388,8 +417,14 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
         WM_TRAY => push(Input::Tray(l.0 as u32)),
         WM_SHOW => push(Input::Show),
         WM_INPUT => {
-            if is_caps(l) {
-                push(Input::Caps);
+            match raw_key(l) {
+                Some((key, down)) if key == VK_CAPITAL.0 => {
+                    if !down {
+                        push(Input::Caps);
+                    }
+                }
+                Some((key, down)) if RAW.load(Ordering::Relaxed) => push(Input::Raw(key, down)),
+                _ => {}
             }
             return unsafe { DefWindowProcW(hwnd, msg, w, l) };
         }

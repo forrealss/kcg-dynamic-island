@@ -95,7 +95,6 @@ pub struct Surface {
     old: HGDIOBJ,
     pub w: i32,
     pub h: i32,
-    #[cfg_attr(not(test), allow(dead_code))]
     bits: *mut u8,
 }
 
@@ -114,12 +113,17 @@ impl Surface {
         }
     }
 
-    /// Isi pikselnya (BGRA), untuk pemeriksaan tampilan.
-    #[cfg(test)]
+    /// Isi pikselnya (BGRA), baris atas lebih dulu.
     pub fn pixels(&self) -> &[u8] {
         unsafe {
             let _ = GdiFlush();
-            std::slice::from_raw_parts(self.bits, (self.w * self.h * 4) as usize)
+            std::slice::from_raw_parts(self.bits, self.w as usize * self.h as usize * 4)
+        }
+    }
+    pub fn pixels_mut(&mut self) -> &mut [u8] {
+        unsafe {
+            let _ = GdiFlush();
+            std::slice::from_raw_parts_mut(self.bits, self.w as usize * self.h as usize * 4)
         }
     }
 }
@@ -287,6 +291,19 @@ impl Gfx {
         );
     }
 
+    /// Bola dengan cahaya yang memusat di `from` (bagian dari `glow`, 0 sampai 1), misalnya wajah bulan.
+    pub fn ball(&self, x: f32, y: f32, radius: f32, glow: Rect, from: (f32, f32), colors: [(f32, Color); 3]) {
+        let stops = colors.map(|(position, c)| D2D1_GRADIENT_STOP { position, color: D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a * self.alpha.get() } });
+        unsafe {
+            let Ok(stops) = self.target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+            let offset = v((from.0 - 0.5) * glow.w, (from.1 - 0.5) * glow.h);
+            let round = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: v(glow.cx(), glow.cy()), gradientOriginOffset: offset, radiusX: glow.w / 2.0, radiusY: glow.h / 2.0 };
+            if let Ok(brush) = self.target.CreateRadialGradientBrush(&round, None, &stops) {
+                self.target.FillEllipse(&D2D1_ELLIPSE { point: v(x, y), radiusX: radius, radiusY: radius }, &brush);
+            }
+        }
+    }
+
     fn path(&self, build: impl FnOnce(&ID2D1GeometrySink), draw: impl FnOnce(&ID2D1PathGeometry)) -> Result<()> {
         unsafe {
             let path = self.factory.CreatePathGeometry()?;
@@ -423,6 +440,56 @@ impl Gfx {
         unsafe { self.target.FillEllipse(&D2D1_ELLIPSE { point: v(x, y), radiusX: rx, radiusY: ry }, self.ink(c)) }
     }
 
+    /// Bidang dari perintah bergaya SVG (M, L, H, V, A, Z, koordinat mutlak), digeser ke (x, y) lalu diskalakan `k`.
+    pub fn shape(&self, d: &str, x: f32, y: f32, k: f32, c: Color) {
+        let spaced: String = d.chars().flat_map(|c| if c.is_ascii_alphabetic() { vec![' ', c, ' '] } else if c == ',' { vec![' '] } else { vec![c] }).collect();
+        let mut words = spaced.split_whitespace().peekable();
+        let _ = self.path(
+            |p| unsafe {
+                let (mut at, mut what, mut open) = ((0.0f32, 0.0f32), 'M', false);
+                while let Some(word) = words.peek() {
+                    if let Some(c) = word.chars().next().filter(char::is_ascii_alphabetic) {
+                        what = c;
+                        words.next();
+                        if c == 'Z' && std::mem::take(&mut open) {
+                            p.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        }
+                        continue;
+                    }
+                    let mut n = || words.next().and_then(|w| w.parse::<f32>().ok()).unwrap_or(0.0);
+                    let round = (what == 'A').then(|| (n(), n(), n(), n() != 0.0, n() != 0.0));
+                    at = match what {
+                        'H' => (n(), at.1),
+                        'V' => (at.0, n()),
+                        _ => (n(), n()),
+                    };
+                    let to = v(x + at.0 * k, y + at.1 * k);
+                    match round {
+                        Some((rx, ry, turn, large, sweep)) => p.AddArc(&D2D1_ARC_SEGMENT {
+                            point: to,
+                            size: D2D_SIZE_F { width: rx * k, height: ry * k },
+                            rotationAngle: turn,
+                            sweepDirection: if sweep { D2D1_SWEEP_DIRECTION_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE },
+                            arcSize: if large { D2D1_ARC_SIZE_LARGE } else { D2D1_ARC_SIZE_SMALL },
+                        }),
+                        None if what == 'M' => {
+                            if std::mem::replace(&mut open, true) {
+                                p.EndFigure(D2D1_FIGURE_END_OPEN);
+                            }
+                            p.BeginFigure(to, D2D1_FIGURE_BEGIN_FILLED);
+                            what = 'L';
+                        }
+                        None => p.AddLine(to),
+                    }
+                }
+                if open {
+                    p.EndFigure(D2D1_FIGURE_END_CLOSED);
+                }
+            },
+            |path| unsafe { self.target.FillGeometry(path, self.ink(c), None) },
+        );
+    }
+
     /// Logo HanzDeck: huruf H dari tujuh ubin, selebar `w`.
     pub fn logo(&self, x: f32, y: f32, w: f32, c: Color) {
         let k = w / 20.0;
@@ -521,6 +588,11 @@ impl Gfx {
         Ok(made)
     }
 
+    /// Tanda elipsis untuk teks bergaya ini.
+    pub fn ellipsis(&self, t: &Txt) -> Option<IDWriteInlineObject> {
+        self.format(t).ok().map(|f| f.1)
+    }
+
     /// Menata teks dalam kotak. Yang tidak muat diakhiri elipsis, kecuali teks yang boleh turun baris.
     pub fn layout(&self, text: &str, t: &Txt, w: f32, h: f32) -> Result<IDWriteTextLayout> {
         let wide: Vec<u16> = text.encode_utf16().collect();
@@ -550,6 +622,13 @@ impl Gfx {
             return;
         }
         if let Ok(l) = self.layout(text, &t, r.w, r.h) {
+            self.draw(&l, r.x, r.y, t.color);
+        }
+    }
+    /// Teks beberapa baris; baris terakhir yang muat diakhiri elipsis bila masih ada lanjutannya.
+    pub fn paragraph(&self, text: &str, r: Rect, t: Txt) {
+        if let (Ok(l), Ok((_, sign))) = (self.layout(text, &Txt { wrap: true, ..t }, r.w, r.h), self.format(&t)) {
+            let _ = unsafe { l.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() }, &sign) };
             self.draw(&l, r.x, r.y, t.color);
         }
     }

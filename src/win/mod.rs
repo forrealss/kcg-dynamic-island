@@ -1,16 +1,32 @@
 //! Hubungan ke Windows.
+pub mod apps;
 pub mod audio;
 pub mod brightness;
 pub mod camera;
+pub mod capture;
+pub mod clip;
+pub mod drop;
+pub mod explorer;
+pub mod files;
+pub mod film;
+pub mod home;
 pub mod http;
+pub mod icons;
+pub mod images;
 pub mod layer;
 pub mod media;
+pub mod notices;
+pub mod pdf;
 pub mod radio;
+pub mod region;
+pub mod secrets;
+pub mod sheet;
 pub mod shell;
 pub mod sound;
 pub mod speech;
 pub mod system;
 pub mod tone;
+pub mod usage;
 pub mod wallpaper;
 pub mod window;
 
