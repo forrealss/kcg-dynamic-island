@@ -35,7 +35,7 @@ jobs:
         run: |
           rustup toolchain install
           sudo apt-get update -qq
-          sudo apt-get install -yqq --no-install-recommends xvfb openbox picom xdotool x11-utils x11-xserver-utils imagemagick dbus dbus-x11 poppler-utils > /dev/null
+          sudo apt-get install -yqq --no-install-recommends xvfb openbox picom hsetroot xdotool x11-utils x11-xserver-utils imagemagick dbus dbus-x11 poppler-utils > /dev/null
       - name: Tes
         run: uji/tes.sh
       # Tetap dicoba walau ada tes yang gagal, supaya semua masalahnya terlihat sekaligus.
@@ -48,10 +48,10 @@ jobs:
         run: uji/lapor.sh "Uji sungguhan di Linux" uji/linux.sh target/release/hanzdeck foto
       - name: Foto halaman
         if: ${{ !cancelled() }}
-        run: uji/foto.sh foto halaman 900x430 3 560 02 03 1 2 30
+        run: uji/foto.sh foto halaman 900x430 3 560 02 03 1 2 3
       - name: Foto layar
         if: ${{ !cancelled() }}
-        run: uji/foto.sh foto layar - 1 1200 01 40
+        run: uji/foto.sh foto layar - 2 820 01 4
 
   macos:
     runs-on: macos-15
@@ -63,6 +63,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Pasang Rust dan yang dibutuhkan pengujiannya
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
         run: |
           rustup toolchain install
           brew list imagemagick > /dev/null 2>&1 || brew install -q imagemagick
@@ -77,7 +80,7 @@ jobs:
         run: uji/lapor.sh "Uji sungguhan di macOS" uji/mac.sh target/release/hanzdeck foto
       - name: Foto halaman
         if: ${{ !cancelled() }}
-        run: uji/foto.sh foto halaman 900x470 3 560 02 03 1 2 30
+        run: uji/foto.sh foto halaman 900x470 3 560 02 03 1 2 3
       - name: Foto layar
         if: ${{ !cancelled() }}
-        run: uji/foto.sh foto layar - 1 1200 01 40
+        run: uji/foto.sh foto layar - 2 820 01 4

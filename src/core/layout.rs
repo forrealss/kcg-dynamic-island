@@ -424,6 +424,8 @@ mod tests {
         items.iter().map(|i| i.name.as_str()).collect()
     }
 
+    // Kodenya memuat alamat aplikasi Windows, yang di macOS bukan alamat aplikasi.
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn kode_dari_versi_csharp_terbaca_sama() {
         let (own, from) = (read(&write_code(&sample()).unwrap(), &mine()).unwrap(), read(FROM_CSHARP[0], &mine()).unwrap());
@@ -486,6 +488,8 @@ mod tests {
         assert_eq!(gone, [&"HideOnFullscreen"], "hanya ada di berkas versi C# yang lama");
     }
 
+    // Kodenya memuat alamat aplikasi Windows, yang di macOS bukan alamat aplikasi.
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn kode_tidak_bisa_menyelipkan_program_perintah_atau_berkas() {
         let code = forge(

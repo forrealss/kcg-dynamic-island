@@ -17,10 +17,9 @@ klik() { xdotool mousemove "$1" "$2"; sleep 0.15; xdotool click 1; sleep "${3:-0
 
 Xvfb :77 -screen 0 1440x900x24 +extension Composite +extension RANDR +extension XTEST > /dev/null 2>&1 &
 for _ in $(seq 50); do xdpyinfo > /dev/null 2>&1 && break; sleep 0.1; done
-convert -size 1440x900 gradient:'#5a7ca8-#2b3550' "$HOME/latar.png"
 openbox > /dev/null 2>&1 & sleep 0.5
 picom --backend xrender --no-fading-openclose > "$out/picom.txt" 2>&1 & sleep 1
-display -window root "$HOME/latar.png"
+hsetroot -add '#5a7ca8' -add '#2b3550' -gradient 0 > /dev/null 2>&1; sleep 0.5
 
 data=$HOME/data
 mulai() { "$exe" --data "$data" "$@" > "$out/keluaran.txt" 2>&1 & pid=$!; }
@@ -39,12 +38,21 @@ cek "setelannya tersimpan" '[ -s "$data/pengaturan.json" ]'
 mulai; sleep 5
 foto 02-tertutup
 ke 720 6 1.6; foto 03-beranda
+# Tinggi jendela notch-nya; yang terbuka jauh lebih tinggi.
+tinggi() { for w in $(xdotool search --name '^HanzDeck$'); do xdotool getwindowgeometry --shell "$w"; done | sed -n 's/^HEIGHT=//p' | sort -n | tail -1; }
+cek "terbuka saat ditunjuk" '[ "$(tinggi)" -gt 150 ]'
 # Ikon halaman berjajar di baris atas panel, di layar 1440 mulai dari sekitar x = 430.
 n=10
 for x in 470 500 530 560 590 620 650 680 710 740 770; do
   klik "$x" 22 0.7; foto "$n-halaman"; n=$((n + 1))
 done
 ke 720 600 1.2; foto 30-tertutup-lagi
+cek "tertutup saat ditinggalkan" '[ "$(tinggi)" -lt 150 ]'
+# Pintasan global membuka pencarian, dan ketikannya sampai ke kolomnya.
+xdotool key ctrl+alt+f; sleep 1.5
+cek "pintasan global membuka pencarian" '[ "$(tinggi)" -gt 150 ]'
+xdotool type --delay 60 '12*12'; sleep 1.5; foto 31-cari
+xdotool key Escape; sleep 0.5; xdotool key Escape; sleep 1
 cek "masih jalan setelah semua halaman dibuka" hidup
 cat "$data/galat.txt" 2> /dev/null | head -40
 
@@ -68,6 +76,14 @@ mulai; sleep 5
 foto 40-desktop
 cek "Dock dan bar tidak membuatnya berhenti" hidup
 cek "jendela maksimal tidak menutupi bar" 'xprop -root _NET_WORKAREA | grep -vq "= 0, 0, 1440, 900"'
+tutup
+
+# Jendela Pengaturan, langsung di salah satu bagiannya.
+mulai --buka Tampilan; sleep 5
+foto 41-pengaturan
+klik 360 180 0.5; xdotool type --delay 60 'dock'; sleep 1; foto 42-cari-pengaturan
+cek "Pengaturan tidak membuatnya berhenti" hidup
+cat "$data/galat.txt" 2> /dev/null | head -40
 tutup
 echo "$gagal yang gagal"
 exit "$gagal"

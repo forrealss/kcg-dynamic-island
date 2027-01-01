@@ -10,7 +10,7 @@ use crate::{
     settings::{ControlModule, ControlSize},
     theme::DEEP_RED,
     ui::Ui,
-    win::radio::Change,
+    win::{radio::Change, wording},
 };
 
 const GAP: f32 = 8.0;
@@ -57,6 +57,10 @@ fn tall(a: &App) -> f32 {
     }
 }
 
+/// Pilihan pengguna, tanpa yang tidak ada artinya di sistem ini.
+fn modules(a: &App) -> Vec<ControlModule> {
+    a.set.control_modules.iter().copied().filter(|m| !wording::skips(module_name(*m))).collect()
+}
 /// Letak tiap modul: kolom, baris, dan lebarnya dalam satuan ubin. Yang tidak muat turun ke baris berikutnya.
 fn flow(modules: &[ControlModule], columns: usize) -> (Vec<(ControlModule, usize, usize, usize)>, usize) {
     let (mut all, mut column, mut row) = (vec![], 0, 0);
@@ -83,7 +87,7 @@ pub fn height(a: &App) -> f32 {
     if let Some(tall) = list(a).and_then(|l| l.tall()) {
         return 50.0 + 4.0 + tall + 10.0;
     }
-    let rows = flow(&a.set.control_modules, grid(a).0).1;
+    let rows = flow(&modules(a), grid(a).0).1;
     50.0 + 4.0 + (rows as f32 * (tall(a) + GAP)).max(60.0) + 10.0
 }
 
@@ -95,14 +99,14 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
     if let Some(l) = list(a) {
         return l.paint_list(a, ui, r, side);
     }
-    if a.set.control_modules.is_empty() {
+    if modules(a).is_empty() {
         return ui.text(&tr("Semua modul disembunyikan. Pilih yang ingin ditampilkan di Pengaturan, bagian Pusat Kontrol."), rect(side, r.y + 4.0, r.w - 2.0 * side, 60.0), ui.dim(13.0).wrap().top());
     }
     // Ubinnya memakai kepekatan pilihan pengguna.
     let soft = ui.th.soft;
     ui.th.soft = soft.fade(a.set.control_opacity as f32 / 100.0);
     let h = tall(a);
-    for (m, column, row, n) in flow(&a.set.control_modules, columns).0 {
+    for (m, column, row, n) in flow(&modules(a), columns).0 {
         let c = rect(side + column as f32 * (unit + GAP), r.y + 4.0 + row as f32 * (h + GAP), n as f32 * (unit + GAP) - GAP, h);
         module(a, ui, m, c);
     }

@@ -359,7 +359,8 @@ mod tests {
             assert_eq!(titles(a), ["Ini notch Anda", "Pindah halaman", "Biarkan terbuka", "Dari keyboard", "Semua pengaturan"]);
             let all = steps(a);
             assert_eq!(all[0].text, "Arahkan mouse ke notch di atas untuk membukanya.");
-            assert_eq!(all[3].text, "Alt+Spasi untuk mencari, Ctrl+Alt+Spasi untuk Tanya AI. Semua pintasan bisa diganti.");
+            let find = if cfg!(target_os = "linux") { "Ctrl+Alt+F" } else { "Alt+Spasi" };
+            assert_eq!(all[3].text, format!("{find} untuk mencari, Ctrl+Alt+Spasi untuk Tanya AI. Semua pintasan bisa diganti."));
             a.change(|s| {
                 s.trigger = NotchTrigger::Click;
                 s.hotkeys.iter_mut().filter(|k| k.action == HotkeyAction::AskAi).for_each(|k| k.enabled = false);

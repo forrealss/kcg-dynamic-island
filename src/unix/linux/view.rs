@@ -182,6 +182,11 @@ impl Desk {
                 STATE.store(e.state.into(), Relaxed);
                 tell(e.event, Pane::Move(e.event_x as i32, e.event_y as i32));
             }
+            // Mouse yang melompat langsung ke sini hanya dikabarkan masuk, tidak bergerak.
+            Event::EnterNotify(e) if e.mode != NotifyMode::GRAB && e.detail != NotifyDetail::INFERIOR => {
+                STATE.store(e.state.into(), Relaxed);
+                tell(e.event, Pane::Move(e.event_x as i32, e.event_y as i32));
+            }
             Event::LeaveNotify(e) if e.mode != NotifyMode::GRAB && e.detail != NotifyDetail::INFERIOR => tell(e.event, Pane::Leave),
             Event::ButtonPress(e) => {
                 let (x, y) = (e.event_x as i32, e.event_y as i32);

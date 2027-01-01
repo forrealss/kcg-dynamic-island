@@ -1,4 +1,5 @@
-// Mouse dan keyboard tiruan untuk uji/mac.sh: mouse ke|klik|kanan x y, atau mouse ketik "teks".
+// Mouse dan keyboard tiruan untuk uji/mac.sh: mouse ke|klik|kanan x y, mouse ketik "teks", mouse spasi (Option+Spasi), atau mouse latar.
+import AppKit
 import CoreGraphics
 import Foundation
 
@@ -16,6 +17,19 @@ if a.count == 3, a[1] == "ketik" {
             usleep(15_000)
         }
     }
+} else if a.count == 2, a[1] == "spasi" || a[1] == "esc" {
+    for down in [true, false] {
+        let e = CGEvent(keyboardEventSource: nil, virtualKey: a[1] == "esc" ? 53 : 49, keyDown: down)
+        if a[1] == "spasi" { e?.flags = .maskAlternate }
+        e?.post(tap: .cghidEventTap)
+        usleep(40_000)
+    }
+} else if a.count == 2, a[1] == "latar", let screen = NSScreen.main {
+    // Latar polos yang bukan hitam, supaya tepi notch-nya terlihat.
+    let picture = NSImage(size: NSSize(width: 64, height: 64), flipped: false) { NSColor(red: 0.35, green: 0.49, blue: 0.66, alpha: 1).setFill(); $0.fill(); return true }
+    let file = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("latar.tiff")
+    try? picture.tiffRepresentation?.write(to: file)
+    try? NSWorkspace.shared.setDesktopImageURL(file, for: screen, options: [:])
 } else if a.count == 4, let x = Double(a[2]), let y = Double(a[3]) {
     let p = CGPoint(x: x, y: y)
     send(.mouseMoved, p)
@@ -29,6 +43,6 @@ if a.count == 3, a[1] == "ketik" {
     default: break
     }
 } else {
-    print("mouse ke|klik|kanan x y, atau mouse ketik \"teks\"")
+    print("mouse ke|klik|kanan x y, mouse ketik \"teks\", mouse spasi, mouse esc, atau mouse latar")
     exit(2)
 }

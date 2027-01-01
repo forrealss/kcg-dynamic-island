@@ -434,6 +434,10 @@ impl Part for Chat {
         if a.options.is_none() {
             self.forget_drafts(a);
         }
+        // Gantungan kunci di Linux bisa baru dibuka belakangan, jadi jawaban "tidak ada" ditanyakan lagi.
+        if cfg!(target_os = "linux") {
+            self.has.set(self.has.get().map(|h| h.filter(|has| *has)));
+        }
     }
     fn settings_changed(&mut self, a: &mut App, before: &Settings, _now: f64) {
         if before.chat_provider != a.set.chat_provider && self.choosing {

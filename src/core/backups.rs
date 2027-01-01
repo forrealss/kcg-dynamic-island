@@ -63,7 +63,7 @@ const FILES: [Kind; 10] = [
     kind("naskah.txt", |_| true, false),
 ];
 /// Folder yang seluruh berkasnya ikut, menurut jenisnya: salinan kalender, dan pintasan yang disematkan di Dock.
-const FOLDERS: [(&str, &str); 2] = [("kalender", "ics"), ("pintasan", "lnk")];
+const FOLDERS: [(&str, &str); 2] = [("kalender", "ics"), ("pintasan", if cfg!(target_os = "linux") { "desktop" } else { "lnk" })];
 
 pub fn known(name: &str) -> bool {
     FILES.iter().any(|f| f.name == name)

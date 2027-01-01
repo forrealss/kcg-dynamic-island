@@ -180,12 +180,12 @@ pub fn keep(folder: &str, link: &Shortcut, known: &AppMatch) -> DockItem {
     let copy = || -> std::io::Result<String> {
         let (folder, bytes) = (Path::new(folder).join("pintasan"), std::fs::read(&link.path)?);
         std::fs::create_dir_all(&folder)?;
-        let mut to = folder.join(format!("{}.lnk", link.name));
+        let mut to = folder.join(format!("{}{LINK}", link.name));
         for i in 2.. {
             if !to.exists() || std::fs::read(&to)? == bytes {
                 break;
             }
-            to = folder.join(format!("{} {i}.lnk", link.name));
+            to = folder.join(format!("{} {i}{LINK}", link.name));
         }
         std::fs::write(&to, bytes)?;
         Ok(to.to_string_lossy().into_owned())
@@ -201,8 +201,9 @@ pub fn program_of(a: &App, target: &str) -> String {
     if target.to_lowercase().ends_with(".exe") { target.into() } else { a.part::<Running>().map_or(String::new(), |r| r.known.path_of(target)) }
 }
 
+const LINK: &str = if cfg!(target_os = "linux") { ".desktop" } else { ".lnk" };
 fn is_link(path: &str) -> bool {
-    path.to_lowercase().ends_with(".lnk")
+    path.to_lowercase().ends_with(LINK)
 }
 /// Program, pintasan, dan folder disematkan; berkas lain dibuka.
 pub fn pinnable(path: &str) -> bool {

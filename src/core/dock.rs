@@ -202,6 +202,18 @@ pub struct Profile {
 }
 
 /// Program peramban, variabel folder datanya, dan berkas daftar profilnya.
+#[cfg(target_os = "linux")]
+pub const BROWSERS: [(&str, &str, &str); 8] = [
+    ("chrome", "HOME", ".config/google-chrome/Local State"),
+    ("msedge", "HOME", ".config/microsoft-edge/Local State"),
+    ("brave", "HOME", ".config/BraveSoftware/Brave-Browser/Local State"),
+    ("vivaldi-bin", "HOME", ".config/vivaldi/Local State"),
+    ("chromium", "HOME", ".config/chromium/Local State"),
+    ("firefox", "HOME", ".mozilla/firefox/profiles.ini"),
+    ("zen", "HOME", ".zen/profiles.ini"),
+    ("librewolf", "HOME", ".librewolf/profiles.ini"),
+];
+#[cfg(not(target_os = "linux"))]
 pub const BROWSERS: [(&str, &str, &str); 8] = [
     ("chrome.exe", "LOCALAPPDATA", r"Google\Chrome\User Data\Local State"),
     ("msedge.exe", "LOCALAPPDATA", r"Microsoft\Edge\User Data\Local State"),

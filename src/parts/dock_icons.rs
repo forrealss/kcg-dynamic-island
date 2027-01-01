@@ -295,6 +295,7 @@ fn tested(link: &Link, key: Key) -> Icon {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::docking::FOLDER;
 
     #[test]
     fn pinggiran_kosong_dipotong() {
@@ -349,8 +350,8 @@ mod tests {
 
     #[test]
     fn nama_berkas_paket_ikon() {
-        assert_eq!(guesses("Google Chrome", r"shell:AppsFolder\Chrome"), ["googlechrome", "chrome", "chrome"]);
-        assert_eq!(guesses("Kalkulator", r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App")[2], "windowscalculator");
+        assert_eq!(guesses("Google Chrome", &format!("{FOLDER}Chrome")), ["googlechrome", "chrome", "chrome"]);
+        assert_eq!(guesses("Kalkulator", &format!("{FOLDER}Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"))[2], "windowscalculator");
         assert_eq!(guesses("Editor", r"C:\Alat\My-Editor.exe")[1], "myeditor");
         let folder = std::env::temp_dir().join(format!("hanzdeck-paket-{}", std::process::id()));
         std::fs::create_dir_all(folder.join("apps/48")).unwrap();

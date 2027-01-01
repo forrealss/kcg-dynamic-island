@@ -14,7 +14,7 @@ jaga() { if command -v timeout > /dev/null; then timeout 60 "$@"; else perl -e '
     for tes in $gagal; do
       jaga "$exe" --exact "$tes" < /dev/null > satu.txt 2>&1 && { echo "== $tes: lulus bila sendirian"; grep -A3 "^thread '$tes' panicked" hasil.txt; continue; }
       echo "== $tes: kode $?"
-      grep -A6 'panicked at' satu.txt
+      grep -a -A6 'panicked at' satu.txt | cut -c1-600
     done
   fi
 } > ringkas.txt

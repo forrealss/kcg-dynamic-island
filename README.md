@@ -1,6 +1,8 @@
 # HanzDeck versi Rust
 
-Notch di tengah atas layar **Windows 10/11** yang terbuka menjadi panel saat ditunjuk, ditambah Dock, bar atas, Menu Mulai, widget, dan perkakas lain. Ini penulisan ulang [HanzDeck](https://github.com/hanzhighmekaniq/Lekuk) (C# + WPF) dengan Rust supaya jauh lebih ringan: satu berkas `.exe` kurang dari 5 MB, dengan RAM sekitar 40 MB saat hanya notch yang tampil, dan sekitar 75 MB dengan Dock, bar atas, Stage Manager, dan tiga widget menyala sekaligus.
+Notch di tengah atas layar yang terbuka menjadi panel saat ditunjuk, ditambah Dock, bar atas, Menu Mulai, widget, dan perkakas lain. Untuk **Windows 10/11**, dengan versi beta untuk **Linux** dan **macOS**.
+
+Ini penulisan ulang [HanzDeck](https://github.com/hanzhighmekaniq/Lekuk) (C# + WPF) dengan Rust supaya jauh lebih ringan. Di Windows hanya satu berkas `.exe` sekitar 5 MB, dengan RAM sekitar 40 MB saat hanya notch yang tampil, dan sekitar 75 MB dengan Dock, bar atas, Stage Manager, dan tiga widget menyala sekaligus.
 
 <p align="center">
   <img src="docs/gambar/demo.gif" width="720" alt="Notch tertutup menampilkan jam, lirik, dan baterai, lalu terbuka dan berpindah ke Beranda, Hari ini, Pusat Kontrol, Musik, Kalender, Salat, Cuaca, dan Sistem">
@@ -10,13 +12,18 @@ Notch di tengah atas layar **Windows 10/11** yang terbuka menjadi panel saat dit
 
 ## Download
 
-**[Unduh HanzDeck Rust 0.2.0 untuk Windows 10/11 (64-bit)](https://github.com/forrealss/kcg-dynamic-island/releases/download/hanzdeck-rust-v0.2.0/HanzDeck-Rust-0.2.0-windows-x64.exe)** (sekitar 5 MB)
+| Komputer | Unduhan |
+|---|---|
+| **Windows 10/11** (64-bit) | [HanzDeck-Rust-0.2.0-windows-x64.exe](https://github.com/forrealss/kcg-dynamic-island/releases/download/hanzdeck-rust-v0.2.0/HanzDeck-Rust-0.2.0-windows-x64.exe) |
+| **Linux** beta, Intel/AMD | [HanzDeck-Rust-0.2.0-linux-x64.tar.gz](https://github.com/forrealss/kcg-dynamic-island/releases/download/hanzdeck-rust-beta-v0.2.0/HanzDeck-Rust-0.2.0-linux-x64.tar.gz) |
+| **Linux** beta, ARM | [HanzDeck-Rust-0.2.0-linux-arm64.tar.gz](https://github.com/forrealss/kcg-dynamic-island/releases/download/hanzdeck-rust-beta-v0.2.0/HanzDeck-Rust-0.2.0-linux-arm64.tar.gz) |
+| **macOS 11** ke atas beta, Intel dan Apple Silicon | [HanzDeck-Rust-0.2.0-macos.zip](https://github.com/forrealss/kcg-dynamic-island/releases/download/hanzdeck-rust-beta-v0.2.0/HanzDeck-Rust-0.2.0-macos.zip) |
 
 Versi lain dan sidik SHA-256-nya ada di halaman [Releases](../../releases). Versi berikutnya ditawarkan dari dalam aplikasi.
 
-Versi Linux dan macOS sedang disiapkan.
-
 ## Cara pakai
+
+Di Linux dan macOS, lihat dulu [cara memasangnya](#linux-dan-macos-beta). Di Windows:
 
 1. Taruh file `.exe`-nya di folder tetap, misalnya `Dokumen\HanzDeck`, lalu klik dua kali. Tidak ada yang perlu dipasang.
 2. Programnya belum bertanda tangan digital, jadi SmartScreen bisa menampilkan *"Windows protected your PC"*: klik **More info → Run anyway**.
@@ -35,6 +42,50 @@ Versi Linux dan macOS sedang disiapkan.
 | Menutup aplikasi | Klik kanan ikon HanzDeck di dekat jam → **Tutup HanzDeck** |
 
 Kalau file `.exe`-nya dipindah, matikan lalu nyalakan lagi **Mulai saat masuk Windows**.
+
+## Linux dan macOS (beta)
+
+Kodenya sama dengan versi Windows, dengan lapisan sistem sendiri. Setiap perubahan diuji di mesin Linux dan macOS milik GitHub, tetapi **belum banyak dicoba di komputer sungguhan**. Kalau ada yang aneh, tulis di [Issues](../../issues).
+
+### Linux
+
+```sh
+tar xzf HanzDeck-Rust-0.2.0-linux-x64.tar.gz
+./hanzdeck/pasang.sh
+```
+
+Pemasangannya hanya untuk pengguna ini, tanpa `sudo`. Bukanya dari menu aplikasi, menghapusnya dengan `./hanzdeck/pasang.sh --hapus`.
+
+HanzDeck memakai X11. Di Wayland ia berjalan lewat XWayland, jadi letak mouse, pintasan global, dan jendela aplikasi hanya terbaca selama jendela XWayland yang dipakai. Di GNOME, ikonnya di panel butuh ekstensi AppIndicator (sudah ada di Ubuntu).
+
+Sebagian fitur memakai program yang biasanya sudah terpasang. Yang tidak ada hanya mematikan fiturnya sendiri:
+
+| Untuk | Yang dipakai |
+|---|---|
+| Cuaca, lirik, Tanya AI, pembaruan | `curl` |
+| Volume dan perangkat suara | PipeWire atau PulseAudio (`pactl`) |
+| Wi-Fi, hotspot, Bluetooth | NetworkManager, BlueZ |
+| Menyimpan kunci API | GNOME Keyring atau KWallet |
+| Menyalin teks dari layar | `tesseract-ocr` |
+| Ucapan | `speech-dispatcher` atau `espeak-ng` |
+| Pratinjau PDF dan video | `poppler-utils`, `mpv` |
+
+### macOS
+
+1. Buka berkas zip-nya, lalu pindahkan **HanzDeck** ke folder **Applications**.
+2. Programnya belum ditandatangani Apple, jadi saat pertama dibuka macOS menolaknya. Buka **Pengaturan Sistem → Privasi & Keamanan**, lalu klik **Buka Juga**.
+3. Ikonnya ada di bar menu. Klik kanan untuk membuka Pengaturan atau menutupnya.
+
+Izin diminta hanya saat fiturnya dipakai: Perekaman Layar untuk tangkapan layar, Aksesibilitas untuk tempel langsung dan tombol volume, Lokasi untuk nama jaringan Wi-Fi, serta Kamera dan Bluetooth.
+
+### Yang berbeda dari versi Windows
+
+| | Linux | macOS |
+|---|---|---|
+| Dock, bar atas, Stage Manager | ada; panel bawaan desktopnya tetap tampil | tidak ada, karena milik macOS tidak bisa diganti |
+| Notifikasi aplikasi lain | yang datang sejak HanzDeck berjalan | tidak dibuka macOS untuk aplikasi lain |
+| Pratinjau berkas dengan tombol spasi | hanya dari notch dan rak | hanya dari notch dan rak |
+| Menu aplikasi di bar atas, ikon tersembunyi, Cast | tidak ada | tidak ada |
 
 ## Isinya
 
@@ -89,9 +140,9 @@ Semua gambar memakai data dan ikon contoh.
 
 ## Data dan privasi
 
-- Tugas, catatan, dan pengaturan disimpan di `%LOCALAPPDATA%\HanzDeck Rust`, terpisah dari versi C#. Folder lain bisa dipilih dengan `hanzdeck.exe --data <folder>`.
+- Tugas, catatan, dan pengaturan disimpan di `%LOCALAPPDATA%\HanzDeck Rust`, terpisah dari versi C#. Di Linux di `~/.local/share/hanzdeck-rust`, dan di macOS di `~/Library/Application Support/HanzDeck Rust`. Folder lain bisa dipilih dengan `hanzdeck --data <folder>`.
 - Jadwal salat dihitung di komputer, tanpa internet.
-- Kunci API dan alamat langganan kalender disimpan di Credential Manager Windows, tidak di berkas pengaturan.
+- Kunci API dan alamat langganan kalender disimpan di Credential Manager Windows, Keychain macOS, atau keyring Linux, tidak di berkas pengaturan.
 - Datanya dicadangkan sekali sehari ke satu berkas ZIP, dan 14 yang terakhir disimpan. Kunci API dan alamat langganan kalender tidak ikut. Memulihkan dan mengganti foldernya ada di **Pengaturan → Umum**.
 - Pembaruan hanya dipasang bila kamu menekan **Perbarui**, dan hanya bila sidik SHA-256 berkasnya sama dengan yang tercatat di GitHub.
 - Yang dikirim ke internet:
@@ -113,7 +164,7 @@ Butuh [Rust](https://rustup.rs) dan Visual Studio Build Tools (C++ dan Windows S
 cargo build --release
 ```
 
-Hasilnya `target\release\hanzdeck.exe`.
+Hasilnya `target\release\hanzdeck.exe`. Di Linux dan macOS perintahnya sama dan cukup dengan Rust; di Linux dibutuhkan juga penaut bawaan (`build-essential`), dan di macOS Xcode Command Line Tools.
 
 | Bagian | Isi |
 |---|---|
@@ -123,9 +174,10 @@ Hasilnya `target\release\hanzdeck.exe`.
 | `src/parts/` | fitur yang berdiri sendiri: halaman tambahan, Dock, bar, Menu Mulai, widget, lirik, dan lainnya |
 | `src/core/` | logika tanpa tampilan: salat, cuaca, lirik, tugas, timer, catatan |
 | `src/win/` | hubungan ke Windows: jendela, suara, kecerahan, musik, jaringan, tray |
-| `src/gfx.rs`, `src/ui.rs` | Direct2D dan blok bangun tampilan |
+| `src/unix/` | hubungan ke Linux (`linux/`) dan macOS (`mac/`), dengan nama fungsi yang sama seperti `src/win/` |
+| `src/gfx/`, `src/ui.rs` | mesin gambar dan blok bangun tampilan |
 
-Tampilannya dilukis Direct2D perangkat lunak. Kartu grafis sengaja tidak dipakai, karena drivernya saja memakan puluhan MB di setiap proses yang membukanya.
+Tampilannya dilukis Direct2D perangkat lunak di Windows, dan [tiny-skia](https://github.com/linebender/tiny-skia) di Linux dan macOS. Kartu grafis sengaja tidak dipakai, karena drivernya saja memakan puluhan MB di setiap proses yang membukanya.
 
 ### Tes
 
@@ -139,6 +191,8 @@ cargo test
 | Volume, kecerahan, dan mulai saat masuk Windows; diubah sekejap lalu dikembalikan | `cargo test laptop -- --ignored` |
 | Memotret semua halaman dengan data contoh | isi `HANZDECK_FOTO` dengan folder tujuan, lalu `cargo test foto` |
 
+Di GitHub Actions, semua tes dijalankan di Windows, Linux, dan macOS. Di Linux dan macOS programnya juga dibuka sungguhan, dicoba dengan mouse tiruan, lalu dipotret (`uji/linux.sh` dan `uji/mac.sh`).
+
 Jadwal salatnya diuji terhadap 20 jadwal resmi Kemenag: selisihnya paling banyak satu menit, atau dua menit untuk waktu terbit di dataran tinggi.
 
 ### Merilis
@@ -149,6 +203,8 @@ Naikkan `version` di `Cargo.toml` dan tautan di bagian [Download](#download), la
 git tag hanzdeck-rust-v0.2.0
 git push origin hanzdeck-rust-v0.2.0
 ```
+
+Versi Linux dan macOS diterbitkan tersendiri sebagai prarilis, dengan tag `hanzdeck-rust-beta-v0.2.0`.
 
 ## Asal-usul
 

@@ -176,7 +176,8 @@ impl<D: Desk> Job<D> {
         if let Err(problem) = self.backup(&monitors) {
             return Some(f("Wallpaper tidak bisa dipasang: {0}", &[&problem]));
         }
-        let targets: Vec<&Shown> = monitors.iter().filter(|m| everywhere || (m.left, m.top) == (0, 0)).collect();
+        let main = crate::win::window::monitors().iter().find(|m| m.primary).map_or((0, 0), |m| (m.left, m.top));
+        let targets: Vec<&Shown> = monitors.iter().filter(|m| everywhere || (m.left, m.top) == main).collect();
         self.saved.second = !self.saved.second;
         let name = if self.saved.second { "hanzdeck-b" } else { "hanzdeck-a" };
         let mut files: HashMap<(i32, i32), String> = HashMap::new();

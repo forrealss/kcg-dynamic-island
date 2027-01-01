@@ -141,7 +141,8 @@ mod tests {
         kept("sidiknya tidak cocok");
         assert!(replace(&exe, b"versi baru", |_| true, || Err(ErrorKind::PermissionDenied.into())).is_err());
         kept("Windows menolak menjalankannya");
-        // Berkas yang bukan program sungguhan memang tidak bisa dijalankan.
+        // Berkas yang bukan program sungguhan memang tidak bisa dijalankan; macOS mencobanya sebagai skrip.
+        #[cfg(not(target_os = "macos"))]
         assert!(replace(&exe, b"versi baru", |_| true, || start(&exe, &[])).is_err());
         kept("bukan program");
         #[cfg(windows)]

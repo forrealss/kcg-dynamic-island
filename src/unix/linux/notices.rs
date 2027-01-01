@@ -22,16 +22,24 @@ use zbus::{
 };
 
 const FACE: &str = "org.freedesktop.Notifications";
+const GTK: &str = "org.gtk.Notifications";
 const MOST: usize = 60;
 /// Notifikasi yang diperbarui lebih cepat dari ini, misalnya kemajuan unduhan, tetap dianggap notifikasi yang sama.
 const SAME: i64 = 10;
 
 struct Item {
     notice: Notice,
-    /// Pengirim dan nomor urut panggilannya, untuk mengenali jawaban servernya.
-    call: (String, u32),
-    /// Nomor dari server notifikasinya; 0 selama belum diketahui.
-    told: u32,
+    from: Origin,
+}
+/// Cara mengenali notifikasinya lagi, untuk memperbarui atau menutupnya.
+#[derive(Clone, PartialEq, Debug)]
+enum Origin {
+    /// Pengirim dan nomor urut panggilannya, yang disebut lagi dalam jawaban servernya.
+    Call(String, u32),
+    /// Nomor dari server notifikasinya.
+    Server(u32),
+    /// Aplikasi GTK di GNOME mengirim langsung ke desktopnya, dengan nomor aplikasi dan nama pilihannya sendiri.
+    Gtk(String, String),
 }
 struct Kept {
     on: bool,
@@ -61,18 +69,17 @@ pub fn read() -> Option<Vec<Notice>> {
 /// Menghapusnya juga dari desktopnya.
 pub fn remove(ids: Vec<u32>) {
     spawn(move || {
-        let mut told = vec![];
-        {
+        let gone: Vec<Item> = {
             let mut k = kept();
-            k.all.retain(|i| {
-                let gone = ids.contains(&i.notice.id);
-                told.extend((gone && i.told > 0).then_some(i.told));
-                !gone
-            });
             k.changes += 1;
-        }
-        for id in told {
-            bus::send(Session, FACE, "/org/freedesktop/Notifications", FACE, "CloseNotification", &id);
+            k.all.extract_if(.., |i| ids.contains(&i.notice.id)).collect()
+        };
+        for i in gone {
+            match i.from {
+                Origin::Server(id) => drop(bus::send(Session, FACE, "/org/freedesktop/Notifications", FACE, "CloseNotification", &id)),
+                Origin::Gtk(app, name) => drop(bus::send(Session, GTK, "/org/gtk/Notifications", GTK, "RemoveNotification", &(app, name))),
+                Origin::Call(..) => {}
+            }
         }
     });
 }
@@ -91,6 +98,7 @@ fn listen() -> bool {
         "type='method_call',interface='org.freedesktop.Notifications',member='Notify'",
         "type='method_return',sender='org.freedesktop.Notifications'",
         "type='signal',interface='org.freedesktop.Notifications',member='NotificationClosed'",
+        "type='method_call',interface='org.gtk.Notifications'",
     ];
     if bus::call(&c, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.Monitoring", "BecomeMonitor", &(rules, 0u32)).is_none() {
         return false;
@@ -104,49 +112,71 @@ fn listen() -> bool {
     true
 }
 fn heard(m: &Message) {
-    let (head, mut k) = (m.header(), kept());
-    match m.message_type() {
-        Kind::MethodCall => {
-            let call = (head.sender().map(|s| s.to_string()).unwrap_or_default(), m.primary_header().serial_num().get());
-            if let Some(sent) = bus::take::<Sent>(m) {
-                k.add(sent, call, clock::local());
+    let head = m.header();
+    match (m.message_type(), head.member().map(|n| n.as_str())) {
+        (Kind::MethodCall, Some("Notify")) => {
+            let from = Origin::Call(head.sender().map(|s| s.to_string()).unwrap_or_default(), m.primary_header().serial_num().get());
+            if let Some((new, replaced)) = bus::take::<Sent>(m).and_then(common) {
+                kept().add(new, &Origin::Server(replaced), from, clock::local());
             }
         }
-        // Jawaban servernya menyebut nomor notifikasinya, yang dipakai untuk memperbarui atau menutupnya.
-        Kind::MethodReturn => {
-            let (Some(serial), Some(to)) = (head.reply_serial(), head.destination()) else { return };
-            let (serial, to) = (serial.get(), to.to_string());
-            if let Some(i) = k.all.iter_mut().find(|i| i.told == 0 && i.call.1 == serial && i.call.0 == to) {
-                i.told = bus::take::<u32>(m).unwrap_or(0);
+        (Kind::MethodCall, Some("AddNotification")) => {
+            if let Some((new, from)) = bus::take::<(String, String, HashMap<String, Hint>)>(m).and_then(gtk) {
+                kept().add(new, &from.clone(), from, clock::local());
+            }
+        }
+        (Kind::MethodCall, Some("RemoveNotification")) => {
+            if let Some((app, name)) = bus::take::<(String, String)>(m) {
+                kept().withdraw(&Origin::Gtk(app, name));
+            }
+        }
+        // Jawaban servernya menyebut nomor notifikasinya.
+        (Kind::MethodReturn, _) => {
+            let (Some(serial), Some(to), Some(id)) = (head.reply_serial(), head.destination(), bus::take::<u32>(m)) else { return };
+            let asked = Origin::Call(to.to_string(), serial.get());
+            if let Some(i) = kept().all.iter_mut().find(|i| i.from == asked) {
+                i.from = Origin::Server(id);
             }
         }
         // 2 ditutup pengguna, 3 ditarik lagi oleh aplikasinya. Yang hanya habis waktunya tetap dicatat.
-        Kind::Signal => {
+        (Kind::Signal, _) => {
             if let Some((id, 2 | 3)) = bus::take::<(u32, u32)>(m) {
-                let before = k.all.len();
-                k.all.retain(|i| i.told != id);
-                k.changes += u32::from(k.all.len() != before);
+                kept().withdraw(&Origin::Server(id));
             }
         }
-        Kind::Error => {}
+        _ => {}
     }
 }
 
 /// Aplikasi, nomor yang digantikan, ikon, judul, isi, tombol, keterangan tambahan, dan lama tampilnya.
 type Sent = (String, u32, String, String, String, Vec<String>, HashMap<String, Hint>, i32);
+/// Nama dan nomor aplikasinya, judul, lalu isinya.
+type New = (String, String, String, String);
+
+/// None untuk yang sementara, misalnya tampilan volume: itu bukan notifikasi untuk dibaca lagi.
+fn common((app, replaced, _, title, body, _, hints, _): Sent) -> Option<(New, u32)> {
+    let passing = matches!(hints.get("transient"), Some(Hint::Yes)) || hints.keys().any(|k| k.ends_with("synchronous"));
+    if passing || app == "HanzDeck" {
+        return None;
+    }
+    let said = if let Some(Hint::Text(t)) = hints.get("desktop-entry") { entries::find(t) } else { None };
+    let owner = said.or_else(|| entries::get(&entries::of_window(&[], std::slice::from_ref(&app), ""))).or_else(|| entries::all().values().find(|e| e.name.eq_ignore_ascii_case(&app)).cloned());
+    let (app, id) = owner.map_or((app, String::new()), |e| (e.name, entries::public(&e.id)));
+    Some(((app, id, plain(&title), plain(&body)), replaced))
+}
+fn gtk((app, name, about): (String, String, HashMap<String, Hint>)) -> Option<(New, Origin)> {
+    let text = |k: &str| if let Some(Hint::Text(t)) = about.get(k) { t.trim().to_owned() } else { String::new() };
+    let (shown, id) = entries::find(&app).map_or((app.clone(), String::new()), |e| (e.name, entries::public(&e.id)));
+    let body = Some(text("body")).filter(|b| !b.is_empty()).unwrap_or_else(|| plain(&text("markup-body")));
+    Some(((shown, id, text("title"), body), Origin::Gtk(app, name)))
+}
 
 impl Kept {
-    fn add(&mut self, (app, replaced, _, title, body, _, hints, _): Sent, call: (String, u32), at: i64) {
-        // Yang sementara, misalnya tampilan volume, bukan notifikasi untuk dibaca lagi.
-        let passing = matches!(hints.get("transient"), Some(Hint::Yes)) || hints.keys().any(|k| k.ends_with("synchronous"));
-        let (title, text) = (plain(&title), plain(&body));
-        if passing || app == "HanzDeck" || title.is_empty() && text.is_empty() {
+    fn add(&mut self, (app, app_id, title, text): New, replaced: &Origin, from: Origin, at: i64) {
+        if title.is_empty() && text.is_empty() {
             return;
         }
-        let said = if let Some(Hint::Text(t)) = hints.get("desktop-entry") { entries::find(t) } else { None };
-        let owner = said.or_else(|| entries::get(&entries::of_window(&[], std::slice::from_ref(&app), ""))).or_else(|| entries::all().values().find(|e| e.name.eq_ignore_ascii_case(&app)).cloned());
-        let (app, app_id) = owner.map_or((app, String::new()), |e| (e.name, entries::public(&e.id)));
-        let before = self.all.iter().position(|i| replaced > 0 && i.told == replaced).map(|at| self.all.remove(at));
+        let before = self.all.iter().position(|i| i.from == *replaced && *replaced != Origin::Server(0)).map(|at| self.all.remove(at));
         let id = match before.as_ref().filter(|b| at - b.notice.at < SAME) {
             Some(b) => b.notice.id,
             None => {
@@ -155,9 +185,14 @@ impl Kept {
             }
         };
         let (title, text) = if title.is_empty() { (text, String::new()) } else { (title, text) };
-        self.all.insert(0, Item { notice: Notice { id, app, app_id, title, text, at }, call, told: before.map_or(0, |b| b.told) });
+        self.all.insert(0, Item { notice: Notice { id, app, app_id, title, text, at }, from });
         self.all.truncate(MOST);
         self.changes += 1;
+    }
+    fn withdraw(&mut self, which: &Origin) {
+        let before = self.all.len();
+        self.all.retain(|i| i.from != *which);
+        self.changes += u32::from(self.all.len() != before);
     }
 }
 
@@ -255,17 +290,42 @@ mod tests {
         let sent: Sent = bus::take(&call("Surat", 0, "Judul", HashMap::from([("image-data", image), ("desktop-entry", Value::from("surat")), ("transient", Value::from(false))]))).unwrap();
         assert_eq!((&sent.6["image-data"], &sent.6["desktop-entry"], &sent.6["transient"]), (&Hint::Other, &Hint::Text("surat".into()), &Hint::Other));
         let mut k = Kept { on: true, changes: 0, next: 0, all: vec![] };
-        k.add(sent, (":1.5".into(), 7), 100);
-        assert_eq!((k.all[0].notice.id, k.all[0].notice.app.as_str(), k.all[0].notice.title.as_str(), k.all[0].notice.text.as_str()), (1, "Surat", "Judul", "isi"));
+        let mut add = |sent: Option<Sent>, serial: u32, at: i64| {
+            if let Some((new, replaced)) = sent.and_then(common) {
+                k.add(new, &Origin::Server(replaced), Origin::Call(":1.5".into(), serial), at);
+            }
+            // Jawaban servernya.
+            k.all.iter_mut().filter(|i| i.from == Origin::Call(":1.5".into(), 7)).for_each(|i| i.from = Origin::Server(42));
+            k.all.iter().map(|i| i.notice.clone()).collect::<Vec<_>>()
+        };
+        let all = add(Some(sent), 7, 100);
+        assert_eq!((all[0].id, all[0].app.as_str(), all[0].title.as_str(), all[0].text.as_str()), (1, "Surat", "Judul", "isi"));
         for (app, hints) in [("x", HashMap::from([("transient", Value::from(true))])), ("x", HashMap::from([("x-canonical-private-synchronous", Value::from("volume"))])), ("HanzDeck", HashMap::new())] {
-            k.add(bus::take(&call(app, 0, "a", hints)).unwrap(), (":1.5".into(), 8), 100);
+            assert_eq!(add(bus::take(&call(app, 0, "a", hints)), 8, 100).len(), 1, "yang sementara dan milik HanzDeck sendiri dilewati");
         }
-        assert_eq!(k.all.len(), 1, "yang sementara dan milik HanzDeck sendiri dilewati");
         // Diperbarui dengan cepat berarti masih notifikasi yang sama; yang lama kemudian dianggap baru.
-        k.all[0].told = 42;
-        k.add(bus::take(&call("Surat", 42, "50%", HashMap::new())).unwrap(), (":1.5".into(), 9), 105);
-        assert_eq!((k.all.len(), k.all[0].notice.id, k.all[0].notice.title.as_str()), (1, 1, "50%"));
-        k.add(bus::take(&call("Surat", 42, "Selesai", HashMap::new())).unwrap(), (":1.5".into(), 10), 200);
-        assert_eq!((k.all.len(), k.all[0].notice.id), (1, 2));
+        let all = add(bus::take(&call("Surat", 42, "50%", HashMap::new())), 7, 105);
+        assert_eq!((all.len(), all[0].id, all[0].title.as_str()), (1, 1, "50%"));
+        let all = add(bus::take(&call("Surat", 42, "Selesai", HashMap::new())), 7, 200);
+        assert_eq!((all.len(), all[0].id), (1, 2));
+        k.withdraw(&Origin::Server(42));
+        assert!(k.all.is_empty());
+    }
+
+    #[test]
+    fn notifikasi_aplikasi_gtk() {
+        let sent = |title: &str| {
+            let about: HashMap<&str, Value> = [("title", Value::from(title)), ("body", Value::from("isi <b>apa adanya</b>")), ("priority", Value::from("high"))].into();
+            let m = Message::method_call("/org/gtk/Notifications", "AddNotification").unwrap().build(&("org.gnome.clocks", "alarm", about)).unwrap();
+            bus::take(&m).and_then(gtk).unwrap()
+        };
+        let mut k = Kept { on: true, changes: 0, next: 0, all: vec![] };
+        for (title, at) in [("Bangun", 100), ("Bangun lagi", 160)] {
+            let (new, from) = sent(title);
+            k.add(new, &from.clone(), from, at);
+        }
+        assert_eq!(k.all.iter().map(|i| (i.notice.app.as_str(), i.notice.title.as_str(), i.notice.text.as_str())).collect::<Vec<_>>(), [("org.gnome.clocks", "Bangun lagi", "isi <b>apa adanya</b>")]);
+        k.withdraw(&Origin::Gtk("org.gnome.clocks".into(), "alarm".into()));
+        assert!(k.all.is_empty() && k.changes == 3);
     }
 }

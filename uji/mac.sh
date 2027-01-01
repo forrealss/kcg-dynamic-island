@@ -16,6 +16,7 @@ layar=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); const s = $.NSScreen.
 read -r lebar tinggi skala <<< "$layar"
 echo "layar ${lebar}x${tinggi}, skala ${skala}, macOS $(sw_vers -productVersion), $(uname -m)"
 tengah=$((lebar / 2))
+"$temp/mouse" latar; sleep 2
 
 mulai() { "$exe" --data "$data" "$@" > "$out/keluaran.txt" 2>&1 & pid=$!; }
 hidup() { kill -0 "$pid" 2> /dev/null; }
@@ -37,6 +38,9 @@ for geser in -250 -220 -190 -160 -130 -100 -70 -40 -10 20 50; do
   klik $((tengah + geser)) $((bar + 20)) 0.8; foto "$n-halaman"; n=$((n + 1))
 done
 ke "$tengah" $((tinggi - 200)) 1.5; foto 30-tertutup-lagi
+# Pintasan global membuka pencarian, dan ketikannya sampai ke kolomnya.
+"$temp/mouse" spasi; sleep 1.5; "$temp/mouse" ketik '12*12'; sleep 1.5; foto 31-cari
+"$temp/mouse" esc; sleep 0.5; "$temp/mouse" esc; sleep 1
 cek "masih jalan setelah semua halaman dibuka" hidup
 cat "$data/galat.txt" 2> /dev/null | head -40
 
@@ -45,6 +49,14 @@ if hidup; then
   echo "RAM $(($(ps -o rss= -p "$pid") / 1024)) MB, waktu prosesor $a lalu $b sesudah 10 detik diam"
   footprint "$pid" 2> /dev/null | grep -m1 -i footprint
 fi
+tutup
+
+# Jendela Pengaturan, langsung di salah satu bagiannya.
+mulai --buka Tampilan; sleep 5
+foto 41-pengaturan
+klik $((tengah - 340)) $((bar + 130)) 0.5; "$temp/mouse" ketik 'salat'; sleep 1; foto 42-cari-pengaturan
+cek "Pengaturan tidak membuatnya berhenti" hidup
+cat "$data/galat.txt" 2> /dev/null | head -40
 tutup
 echo "$gagal yang gagal"
 exit "$gagal"

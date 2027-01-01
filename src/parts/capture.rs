@@ -383,7 +383,7 @@ impl Part for Capture {
             "buka" => apps::open(&file, ""),
             "folder" => apps::open("explorer.exe", &format!("/select,\"{file}\"")),
             "rak" => a.shelve(&[file]),
-            "bahasa" => apps::open("ms-settings:regionlanguage", ""),
+            "bahasa" => apps::open(if cfg!(target_os = "linux") { "https://tesseract-ocr.github.io/tessdoc/Installation.html" } else { "ms-settings:regionlanguage" }, ""),
             "terjemahkan" => {
                 if let Some((text, _)) = self.text.take() {
                     a.translate(&text);

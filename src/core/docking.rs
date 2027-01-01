@@ -274,7 +274,7 @@ mod tests {
     fn isi_dock_mengenali_jendelanya() {
         let mut m = apps();
         let chrome = m.find("Chrome", r"C:\Program Files\Google\Chrome\chrome.exe");
-        assert!(m.is(&DockItem::app("Chrome", r"shell:appsfolder\chrome"), &chrome));
+        assert!(m.is(&DockItem::app("Chrome", &format!("{FOLDER}chrome").to_lowercase()), &chrome));
         assert!(m.is(&DockItem::app("Chrome", r"C:\Program Files\Google\Chrome\chrome.exe"), &chrome));
         let discord = m.find("", r"C:\Users\x\AppData\Local\Discord\app-1.0.9\Discord.exe");
         assert!(m.is(&DockItem::app("Discord", r"C:\Users\x\AppData\Local\Discord\app-1.0.7\Discord.exe"), &discord), "folder versi lama");
