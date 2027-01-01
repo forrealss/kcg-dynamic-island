@@ -842,6 +842,9 @@ impl Settings {
         if ![0, 2, 5, 10, 15, 30].contains(&self.standby_minutes) {
             self.standby_minutes = 0;
         }
+        self.currency_home = crate::core::search::currency::code(&self.currency_home).unwrap_or_default().into();
+        self.muted_apps.retain(|a| !a.trim().is_empty());
+        self.muted_apps.truncate(100);
         self.calendars.retain(|c| !c.id.is_empty() && !c.name.is_empty());
         self.calendars.truncate(8);
         self.today_widgets.dedup();

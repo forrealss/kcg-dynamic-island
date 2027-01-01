@@ -220,6 +220,8 @@ struct Parts {
     /// Nilai cincin, baterai lemah, dan petir.
     ring: Option<(f32, bool, bool)>,
     eyes: bool,
+    /// Banyaknya pengingat yang terlewat; kosong bila tidak ada.
+    missed: String,
 }
 
 impl App {
@@ -324,6 +326,12 @@ impl App {
             right: if full { self.slot(s.right_slot, local) } else { String::new() },
             eyes: s.idle_eyes && full && activity.is_none() && center.is_empty(),
             ring: ring.filter(|_| full),
+            missed: match self.missed() {
+                0 => String::new(),
+                _ if !full => String::new(),
+                n if n > 9 => "9+".into(),
+                n => n.to_string(),
+            },
             center,
             activity,
         }
@@ -336,10 +344,20 @@ impl App {
         let t = self.text_style();
         let (text, slot) = if right { (&p.right, self.set.right_slot) } else { (&p.left, self.set.left_slot) };
         let mut w = if text.is_empty() { 0.0 } else { g.width(text, t) + if self.bolt(slot) { 16.0 } else { 0.0 } };
+        if right && !p.missed.is_empty() {
+            w += 8.0 + self.pill_width(g, p);
+        }
         if let (false, Some((v, ..))) = (right, p.ring) {
             w += 23.0 + if self.set.ring_percent { g.width(&format!("{:.0}%", v * 100.0), t) + 8.0 } else { 0.0 };
         }
         if w > 0.0 { w + 14.0 } else { 0.0 }
+    }
+    /// Lebar lencana jumlah pengingat yang terlewat.
+    fn pill_width(&self, g: &Gfx, p: &Parts) -> f32 {
+        (g.width(&p.missed, self.pill_style()) + 8.0).max(16.0)
+    }
+    fn pill_style(&self) -> Txt {
+        Txt::new(10.5, self.th.on_accent).bold().center()
     }
     fn bolt(&self, slot: IdleSlot) -> bool {
         slot == IdleSlot::Battery && self.stats.plugged && self.stats.battery.is_some()
@@ -383,7 +401,7 @@ impl App {
             (self.measure_idle(&self.g, &p).0, normal)
         };
         let act = p.activity.as_ref().map(|a| (a.icon, a.text.as_str()));
-        let seen = format!("{:?}{greeting}|{hud:?}|{}|{}|{}|{act:?}|{:?}|{}|{}", self.look, p.left, p.center, p.right, p.ring, self.stats.plugged, self.cover.as_ref().map_or(0, |c| c.0.id));
+        let seen = format!("{:?}{greeting}|{hud:?}|{}|{}|{}|{act:?}|{:?}|{}|{}|{}", self.look, p.left, p.center, p.right, p.ring, self.stats.plugged, self.cover.as_ref().map_or(0, |c| c.0.id), p.missed);
         if seen != self.idle_seen {
             (self.idle_seen, self.dirty) = (seen, true);
         }
@@ -462,6 +480,12 @@ impl App {
         }
         write(&p.left, self.set.left_slot, x);
         write(&p.right, self.set.right_slot, r.right() - self.side_width(g, &p, true));
+        if !p.missed.is_empty() {
+            let w = self.pill_width(g, &p);
+            let pill = rect(r.right() - 14.0 - w, r.cy() - 8.0, w, 16.0);
+            g.fill(pill, 8.0, th.accent);
+            g.text(&p.missed, pill, self.pill_style());
+        }
 
         let mid = rect(r.x + side + 14.0, r.y, (r.w - 2.0 * side - 28.0).max(0.0), r.h);
         if p.eyes {
