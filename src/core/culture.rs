@@ -1,6 +1,6 @@
 //! Penulisan tanggal, jam, dan angka menurut bahasa tampilan. Namanya sama dengan yang dipakai versi C#.
 use crate::{
-    clock::{DAY, date, day_of, hm, weekday},
+    clock::{DAY, date, day_of, raw_hm, weekday},
     lang::{self, t},
 };
 use std::sync::OnceLock;
@@ -199,7 +199,7 @@ pub fn clock(at: i64) -> String {
 }
 /// Jam tanpa AM/PM untuk angka besar, dan keterangannya.
 pub fn big_clock(at: i64) -> (String, String) {
-    let text = hm(at);
+    let text = raw_hm(at);
     let (time, half) = text.split_once(' ').unwrap_or((&text, ""));
     let time = if lang::code() == "id" { time.to_owned() } else { time.replacen('.', ":", 1) };
     (time, if half.is_empty() { String::new() } else { names().half[usize::from(half == "PM")].into() })

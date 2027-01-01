@@ -1566,5 +1566,8 @@
   "Ya": "Да",
   "Batal": "Отмена",
   "OK": "ОК",
-  "Jangan": "Нет"
+  "Jangan": "Нет",
+  "Masuk lewat Pengaturan Windows": "Войдите через Параметры Windows",
+  "Pencarian kota": "Поиск города",
+  "Nama kota yang diketik dikirim ke Open-Meteo.": "Введённое название города отправляется в Open-Meteo."
 }

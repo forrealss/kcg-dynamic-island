@@ -8,6 +8,7 @@ use crate::{
     core::weather,
     field::Go,
     geom::{Rect, rect},
+    lang::t,
     gfx::{Gfx, Surface, Txt},
     news::News,
     parts::Call,
@@ -34,6 +35,9 @@ pub enum Cmd {
     Export,
     Import,
     DataFolder,
+    /// Membuka catatan galat, dan lisensi pustaka yang dipakai.
+    Errors,
+    Licenses,
     /// Memilih kota untuk jadwal salat, atau kota khusus cuaca.
     City(bool),
     Center,
@@ -278,6 +282,7 @@ fn draw_switch(g: &Gfx, look: &Look, r: Rect, on: bool, enabled: bool) {
 /// Tombol di jendela Pengaturan.
 #[allow(clippy::too_many_arguments)]
 fn draw_button(g: &Gfx, look: &Look, r: Rect, label: &str, on: bool, down: bool, over: bool, main: bool) {
+    let label = &t(label);
     let share = if !on { 0.45 } else if down { 0.75 } else { 1.0 };
     let ink = if main {
         g.fill(r, 8.0, look.accent.fade(share));
@@ -372,7 +377,7 @@ impl App {
         if let Some(o) = &mut self.options {
             // Kabar yang bisa diurungkan tetap tampil sampai ada perubahan lain.
             let until = now + if undo.is_some() { 1e12 } else { 4000.0 };
-            (o.said, o.undo, o.dirty) = (Some((text.into(), until)), undo, true);
+            (o.said, o.undo, o.dirty) = (Some((t(&text.into()), until)), undo, true);
         }
     }
 
@@ -564,7 +569,7 @@ impl App {
         let mut all: Vec<(usize, Option<String>)> = vec![];
         for (i, s) in SECTIONS.iter().enumerate().filter(|s| sections::filled(self, s.1.title)) {
             let fits = |row: &str| {
-                let text = format!("{row} {}", s.title).to_lowercase();
+                let text = format!("{row} {}", t(s.title)).to_lowercase();
                 words.iter().all(|w| text.contains(w.as_str()))
             };
             if fits("") {
@@ -707,7 +712,7 @@ impl App {
             Hit::Reset => {
                 let before = self.set.clone();
                 self.change(|s| *s = s.fresh());
-                self.say("Semua pengaturan kembali ke bawaan. Lokasi dan catatan tidak dihapus.", Some(before));
+                self.say("Semua pengaturan kembali ke bawaan. Kalender, lokasi, dan catatan tidak dihapus.", Some(before));
             }
             Hit::Switch(row) => match item(row).map(|i| &i.editor) {
                 Some(Editor::Switch { set, .. }) => {
@@ -729,7 +734,7 @@ impl App {
                     let full = item(row).is_some_and(|i| i.label == crate::parts::dock::EXTRA) && self.set.dock_items.len() >= crate::parts::dock::MOST;
                     self.change(|s| set(s));
                     if full {
-                        self.say(crate::lang::t("Dock sudah penuh, lepas isi lain dulu"), None);
+                        self.say(t("Dock sudah penuh, lepas isi lain dulu"), None);
                     }
                     if tone {
                         self.command(Cmd::TryTone, now);
@@ -867,7 +872,7 @@ impl Options {
         let status = main.cut_bottom(56.0);
         let inner = main.w.min(888.0);
         let x = main.x + (main.w - inner) / 2.0;
-        g.text(SECTIONS[self.section].title, rect(x + 29.0, 15.0, inner - 55.0, 38.0), Txt::new(27.0, look.ink).bold());
+        g.text(&t(SECTIONS[self.section].title), rect(x + 29.0, 15.0, inner - 55.0, 38.0), Txt::new(27.0, look.ink).bold());
         main.cut_top(68.0);
         let rows = sections::build(app, self.section);
         let width = (main.w - 52.0).min(836.0);
@@ -920,7 +925,7 @@ impl Options {
         let inner = rect(find.x + 33.0, find.y, find.w - 66.0, find.h);
         self.hits.push((find, Hit::Find));
         if self.find.text.is_empty() {
-            g.text("Cari pengaturan", inner, Txt::new(13.0, look.muted));
+            g.text(&t("Cari pengaturan"), inner, Txt::new(13.0, look.muted));
             if r.w > 220.0 && !typing {
                 g.text("Ctrl+F", rect(find.right() - 50.0, find.y, 40.0, find.h), Txt::new(11.0, look.muted).right());
             }
@@ -961,12 +966,13 @@ impl Options {
         match self.found.clone() {
             Some(found) => {
                 if found.is_empty() {
-                    g.text("Tidak ada yang cocok.", rect(list.x + 10.0, y, list.w, 30.0), Txt::new(12.0, look.muted).bold());
+                    g.text(&t("Tidak ada yang cocok."), rect(list.x + 10.0, y, list.w, 30.0), Txt::new(12.0, look.muted).bold());
                 }
                 for (i, (section, row)) in found.iter().enumerate() {
                     let s = &SECTIONS[*section];
                     let chosen = *section == self.section && self.mark.as_ref().map(|m| &m.0) == row.as_ref();
-                    y = item(self, y, row.as_deref().unwrap_or(s.title), row.as_ref().map(|_| s.title), s.icon, chosen, Hit::Found(i));
+                    let title = t(s.title);
+                    y = item(self, y, row.as_deref().unwrap_or(&title), row.as_ref().map(|_| title.as_str()), s.icon, chosen, Hit::Found(i));
                 }
             }
             None => {
@@ -974,10 +980,10 @@ impl Options {
                 for (i, s) in SECTIONS.iter().enumerate().filter(|s| sections::filled(app, s.1.title)) {
                     if s.group != group {
                         group = s.group;
-                        g.text(group, rect(list.x + 11.0, y + 11.0, list.w - 20.0, 18.0), Txt::new(12.0, look.ink.fade(0.75)).bold());
+                        g.text(&t(group), rect(list.x + 11.0, y + 11.0, list.w - 20.0, 18.0), Txt::new(12.0, look.ink.fade(0.75)).bold());
                         y += 34.0;
                     }
-                    y = item(self, y, s.title, None, s.icon, i == self.section, Hit::Section(i));
+                    y = item(self, y, &t(s.title), None, s.icon, i == self.section, Hit::Section(i));
                 }
             }
         }
@@ -990,22 +996,23 @@ impl Options {
         g.fill(rect(r.x, r.y, r.w, 1.0), 0.0, look.hair);
         let w = (r.w - 48.0).min(840.0);
         let mut line = rect(r.x + (r.w - w) / 2.0, r.y + 1.0, w, r.h - 1.0);
-        let reset = line.cut_right(g.width("Pulihkan bawaan", Txt::new(13.0, look.ink)) + 30.0).center(g.width("Pulihkan bawaan", Txt::new(13.0, look.ink)) + 30.0, 31.0);
+        let reset = line.cut_right(button_width(g, "Pulihkan bawaan")).center(button_width(g, "Pulihkan bawaan"), 31.0);
         self.button(g, look, reset, "Pulihkan bawaan", Hit::Reset, true);
         if self.undo.is_some() {
             line.cut_right(8.0);
-            let b = line.cut_right(92.0).center(92.0, 31.0);
+            let w = button_width(g, "Urungkan");
+            let b = line.cut_right(w).center(w, 31.0);
             self.button(g, look, b, "Urungkan", Hit::Undo, true);
         }
         let failed = app.unsaved;
         g.text(if failed { "\u{E7BA}" } else { "\u{E73E}" }, line.cut_left(18.0), Txt::icon(15.0, if failed { look.ink } else { look.mark }));
         line.cut_left(9.0);
         let text = match &self.said {
-            _ if failed => "Pengaturan berlaku, tetapi gagal disimpan. Periksa ruang disk atau izin folder.",
-            Some((s, _)) => s,
-            None => "Perubahan langsung berlaku dan tersimpan otomatis.",
+            _ if failed => t("Pengaturan berlaku, tetapi gagal disimpan. Periksa ruang disk atau izin folder."),
+            Some((s, _)) => s.clone(),
+            None => t("Perubahan langsung berlaku dan tersimpan otomatis."),
         };
-        g.text(text, line, Txt::new(12.5, look.muted).wrap());
+        g.text(&text, line, Txt::new(12.5, look.muted).wrap());
     }
 
     fn button(&mut self, g: &Gfx, look: &Look, r: Rect, label: &str, hit: Hit, on: bool) {
@@ -1040,7 +1047,7 @@ impl Options {
                     }
                     if shown {
                         y += if first { 0.0 } else { 22.0 };
-                        g.text(title, rect(r.x + 3.0, y, r.w, 22.0), Txt::new(16.0, look.ink).bold());
+                        g.text(&t(title), rect(r.x + 3.0, y, r.w, 22.0), Txt::new(16.0, look.ink).bold());
                         y += 31.0;
                     } else if !first {
                         y += 12.0;
@@ -1358,6 +1365,7 @@ fn is_icon(label: &str) -> bool {
     label.starts_with(|c| ('\u{E000}'..='\u{F8FF}').contains(&c))
 }
 fn button_width(g: &Gfx, label: &str) -> f32 {
+    let label = &t(label);
     if is_icon(label) { 32.0 } else { g.width(label, Txt::new(13.0, WHITE)) + 30.0 }
 }
 

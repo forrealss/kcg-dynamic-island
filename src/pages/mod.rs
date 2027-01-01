@@ -217,7 +217,7 @@ pub fn undo(ui: &mut Ui, text: &str, r: Rect) {
     ui.g.fill(bar, 12.0, ui.th.surface);
     ui.g.fill(bar, 12.0, ui.th.track);
     ui.text(text, rect(bar.x + 14.0, bar.y, wide - 124.0, 36.0), ui.plain(13.0));
-    ui.soft_button(rect(bar.right() - 98.0, bar.y + 3.0, 94.0, 30.0), "Urungkan", Act::Undo, true);
+    ui.soft_button(rect(bar.right() - 98.0, bar.y + 3.0, 94.0, 30.0), &t("Urungkan"), Act::Undo, true);
 }
 
 pub fn volume_icon(v: f32) -> &'static str {

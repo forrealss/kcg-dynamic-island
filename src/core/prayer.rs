@@ -2,6 +2,7 @@
 //! Metode Kemenag dicocokkan dengan jadwal resmi.
 use crate::{
     clock::{DAY, days},
+    lang::t,
     settings::{CustomTime, Place, PrayerMethod},
 };
 
@@ -196,14 +197,14 @@ pub struct Around {
 pub fn hijri(date: i64, correction: i64) -> String {
     const MONTHS: [&str; 12] = ["Muharam", "Safar", "Rabiulawal", "Rabiulakhir", "Jumadilawal", "Jumadilakhir", "Rajab", "Syakban", "Ramadan", "Syawal", "Zulkaidah", "Zulhijah"];
     if let Some((y, m, d)) = crate::clock::umm_al_qura(date + correction) {
-        return format!("{d} {} {y} H", MONTHS[(m as usize - 1).min(11)]);
+        return format!("{d} {} {y} H", t(MONTHS[(m as usize - 1).min(11)]));
     }
     // Cadangan: perhitungan tabel. 1 Muharam 1 H = 16 Juli 622 (Julian), yaitu hari Julian 1948440.
     let n = date + correction + 2_440_588 - 1_948_440;
     let y = (30 * n + 10_646).div_euclid(10_631);
     let start = |y: i64, m: i64| (59 * (m - 1) + 1) / 2 + (y - 1) * 354 + (3 + 11 * y).div_euclid(30);
     let m = (1..=12).rev().find(|m| start(y, *m) <= n).unwrap_or(1);
-    format!("{} {} {y} H", n - start(y, m) + 1, MONTHS[m as usize - 1])
+    format!("{} {} {y} H", n - start(y, m) + 1, t(MONTHS[m as usize - 1]))
 }
 
 #[cfg(test)]

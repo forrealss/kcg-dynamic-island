@@ -2,7 +2,7 @@
 use crate::{
     Act, Clockwork, Daya, Field, FieldId, Page, ScrollId,
     clock::{self, unix_ms},
-    core::{lyrics, lyrics::Found, media::Track, notes::{Note, Notes}, prayer, quick, tasks::{Task, Tasks}, timers::{Plan, Timers}, weather, weather::Report, zones},
+    core::{lyrics, lyrics::Found, media::Track, notes::{Note, Notes}, prayer, quick, tasks::{Task, Tasks}, timers::{Phase, Plan, Timers}, weather, weather::Report, zones},
     field::Go,
     geom::{Rect, rect},
     lang,
@@ -72,6 +72,8 @@ pub struct Alert {
     pub persistent: bool,
     /// Nadanya diulang selama pesannya belum ditanggapi.
     pub repeat_sound: bool,
+    /// Ikonnya berdenyut, untuk hitungan waktu yang habis.
+    pub pulse: bool,
     /// Tampil di halaman ini, bukan sebagai kartu; fiturnya yang menggambar `App::alert`.
     pub page: Option<Page>,
     /// Juga dikirim sebagai notifikasi Windows, yang tetap ada di pusat notifikasinya.
@@ -82,7 +84,7 @@ pub struct Alert {
 
 impl Alert {
     pub fn new(icon: &'static str, title: impl Into<String>, text: impl Into<String>) -> Alert {
-        Alert { icon, title: title.into(), text: text.into(), warn: false, sound: None, actions: vec![], click: None, image: None, logged: true, persistent: false, repeat_sound: false, page: None, desktop: false, key: 0 }
+        Alert { icon, title: title.into(), text: text.into(), warn: false, sound: None, actions: vec![], click: None, image: None, logged: true, persistent: false, repeat_sound: false, pulse: false, page: None, desktop: false, key: 0 }
     }
 }
 
@@ -147,6 +149,8 @@ pub struct App {
     motion: bool,
     /// 1 berarti notch tertutup menyingkir ke atas bersama bar.
     tuck: Anim,
+    /// Kapan peringatan yang berdenyut muncul.
+    pulse: f64,
     /// Halaman yang dibuka atas permintaan, walau disembunyikan dari baris navigasi.
     guest: Option<Page>,
     /// Kolom ketik yang terakhir digambar.
@@ -309,6 +313,7 @@ impl App {
             show_all: false,
             motion: cfg!(test) || window::animates(),
             tuck: Anim::still(0.0),
+            pulse: f64::MIN,
             guest: None,
             fields_at: vec![],
             rights: vec![],
@@ -549,7 +554,7 @@ impl App {
     }
 
     fn moving(&self, now: f64) -> bool {
-        [&self.tuck, &self.progress, &self.closed_h, &self.closed_w, &self.open_h, &self.fade, &self.slide, &self.glow].iter().any(|a| a.moving(now))
+        [&self.tuck, &self.progress, &self.closed_h, &self.closed_w, &self.open_h, &self.fade, &self.slide, &self.glow].iter().any(|a| a.moving(now)) || now < self.pulse + PULSE.0 + PULSE.1 * 3.0
     }
 
     /// Kapan paling lambat harus bangun lagi.
@@ -714,7 +719,7 @@ impl App {
         let (s, before) = (self.stats, self.plugged.replace(self.stats.plugged));
         let Some(percent) = s.battery.filter(|_| self.set.hud_power) else { return };
         if before.is_some_and(|b| b != s.plugged) && !self.set.quiet_mode {
-            let hud = if s.plugged { Hud::text("\u{E945}", "Mengisi daya") } else { Hud::text("\u{E83F}", "Memakai baterai") };
+            let hud = if s.plugged { Hud::text("\u{E945}", lang::t("Mengisi daya")) } else { Hud::text("\u{E83F}", lang::t("Memakai baterai")) };
             self.show_hud(Hud { value: format!("{percent}%"), ..hud }, now);
         }
         // Sekali di 20% dan sekali di 10%, lalu diam sampai diisi lagi.
@@ -725,7 +730,7 @@ impl App {
         let limit = if percent <= 10 { 10 } else if percent <= 20 { 20 } else { 100 };
         if limit < self.warned {
             self.warned = limit;
-            self.announce(Alert { warn: true, ..Alert::new("\u{E850}", format!("Baterai tinggal {percent}%"), "Hubungkan pengisi daya.") }, now);
+            self.announce(Alert { warn: true, ..Alert::new("\u{E850}", lang::f("Baterai tinggal {0}%", &[&percent]), lang::t("Hubungkan pengisi daya.")) }, now);
         }
     }
 
@@ -734,7 +739,7 @@ impl App {
         let at = clock::hm(time.at + offset);
         let quiet = self.set.prayer_sound == PrayerSound::None;
         if soon {
-            let title = lang::f("{0} menit lagi {1}", &[&self.set.prayer_early_minutes, &time.name]);
+            let title = lang::f("{0} menit lagi {1}", &[&self.set.prayer_early_minutes, &lang::t(&time.name)]);
             self.announce(Alert { sound: quiet.then_some(AlertSound::None), ..Alert::new("\u{E823}", title.clone(), at) }, now);
             return self.speak(&title, !quiet, false);
         }
@@ -746,7 +751,7 @@ impl App {
             Some(p) if self.set.worship == WorshipMode::Prayer => format!("{at}  ·  {}", p.name),
             _ => at,
         };
-        let title = lang::f("Waktunya {0}", &[&time.name]);
+        let title = lang::f("Waktunya {0}", &[&lang::t(&time.name)]);
         let actions = if file { vec![(lang::t("Hentikan suara"), ("app", "hentikan-suara", 0))] } else { vec![] };
         self.announce(Alert { sound: (quiet || file).then_some(AlertSound::None), actions, persistent: file, ..Alert::new("\u{E823}", title.clone(), text) }, now);
         self.speak(&title, self.set.prayer_sound == PrayerSound::Tone, file);
@@ -792,14 +797,21 @@ impl App {
         let timer = self.timers.timer.tick(unix);
         let phase = self.timers.pomodoro.tick(&plan, unix);
         if timer {
-            let desktop = self.set.pomodoro_desktop;
-            self.announce(Alert { persistent: true, desktop, ..Alert::new("\u{E916}", "Waktu habis", format!("Timer {} selesai", clock::left(self.timers.timer.length / 1000))) }, now);
+            let (desktop, minutes) = (self.set.pomodoro_desktop, (self.timers.timer.length + 30_000) / 60_000);
+            let length = if minutes >= 60 && minutes % 60 == 0 { lang::f("{0} jam", &[&(minutes / 60)]) } else { lang::f("{0} menit", &[&minutes]) };
+            let actions = vec![(lang::t("Tambah 5 menit"), ("app", "timer-tambah", 5))];
+            self.announce(Alert { persistent: true, desktop, actions, pulse: true, ..Alert::new("\u{E916}", lang::t("Timer selesai"), lang::f("{0} sudah berlalu.", &[&length])) }, now);
         }
         if let Some(p) = phase {
-            let next = self.timers.pomodoro;
-            let text = format!("{}: {}, {}", if plan.auto { "Sekarang" } else { "Berikutnya" }, next.phase.name().to_lowercase(), clock::left(next.clock.length / 1000));
+            let text = match self.timers.pomodoro.phase {
+                Phase::Focus => lang::f("Waktunya fokus {0} menit.", &[&plan.focus]),
+                Phase::Short => lang::f("Jeda {0} menit.", &[&plan.short]),
+                Phase::Long => lang::f("Jeda panjang {0} menit.", &[&plan.long]),
+            };
+            let title = lang::t(if p == Phase::Focus { "Sesi fokus selesai" } else { "Jeda selesai" });
             let sound = (!self.set.pomodoro_sound).then_some(AlertSound::None);
-            self.announce(Alert { sound, desktop: self.set.pomodoro_desktop, ..Alert::new("\u{E916}", format!("{} selesai", p.name()), text) }, now);
+            let actions = if plan.auto { vec![] } else { vec![(lang::t("Mulai"), ("app", "pomodoro-mulai", 0))] };
+            self.announce(Alert { sound, desktop: self.set.pomodoro_desktop, actions, pulse: true, ..Alert::new("\u{E916}", title, text) }, now);
         }
         if timer || phase.is_some() {
             self.store.save("waktu.json", &self.timers);
@@ -862,6 +874,7 @@ impl App {
             AlertDuration::Long => 15_000.0,
         };
         self.alert_until = now + long * if persistent { 4.0 } else { 1.0 };
+        self.pulse = if self.motion && self.alert.as_ref().is_some_and(|a| a.pulse) { now } else { f64::MIN };
         if repeat {
             self.again = (now + 6000.0, 0);
         }
@@ -1139,7 +1152,13 @@ impl App {
         self.surface = Some(surface);
     }
 
+    /// Tiga denyut pelan setelah notch selesai terbuka, supaya peringatannya terlihat dari ujung mata.
+    fn beat(&self, now: f64) -> f32 {
+        let at = (now - self.pulse - PULSE.0) / PULSE.1;
+        if (0.0..3.0).contains(&at) { 1.0 + 0.015 * (1.0 - (at * std::f64::consts::TAU).cos()) as f32 } else { 1.0 }
+    }
     fn draw(&mut self, s: &Surface, now: f64, p: f32, k: f32) -> windows::core::Result<()> {
+        let k = k * self.beat(now);
         // Huruf buramnya dilukis ke gambar tersendiri, jadi disiapkan sebelum notch-nya mulai dilukis.
         if self.page == Page::Music && p > 0.0 {
             self.prepare_lyrics(k * self.compact(), self.now());
@@ -1417,7 +1436,7 @@ impl App {
             }
             Input::Caps => {
                 if self.set.hud_caps_lock {
-                    self.show_hud(Hud::text("\u{E84B}", if window::caps_on() { "Caps Lock aktif" } else { "Caps Lock mati" }), now);
+                    self.show_hud(Hud::text("\u{E84B}", lang::t(if window::caps_on() { "Caps Lock aktif" } else { "Caps Lock mati" })), now);
                 }
             }
             Input::Hotkey(n) => self.order(("pintasan", "tekan", n as i64)),
@@ -2001,12 +2020,12 @@ impl App {
                 self.note = id;
                 self.load_note();
             }
-            Act::CopyNote => shell::copy(self.win.hwnd, self.fields.get(&FieldId::Note).map_or("", |f| &f.text)),
+            Act::CopyNote => drop(self.copy(&self.field(FieldId::Note).to_owned())),
             Act::RemoveNote => {
                 self.save_note();
                 if let Some(n) = self.notes.remove(self.note) {
                     if !n.blank() {
-                        self.undo = Some((format!("Dihapus: {}", n.title()), Undo::Note(n), now + 6000.0));
+                        self.undo = Some((lang::f("Dihapus: {0}", &[&n.title()]), Undo::Note(n), now + 6000.0));
                     }
                     self.blur(true);
                     self.note = self.notes.items.first().map_or(0, |n| n.id);
@@ -2020,6 +2039,12 @@ impl App {
         }
     }
 
+    /// Mengubah timernya dari luar halamannya, misalnya dari tombol di peringatan.
+    pub fn run_timer(&mut self, change: impl FnOnce(&mut Timers, i64)) {
+        change(&mut self.timers, unix_ms());
+        self.store.save("waktu.json", &self.timers);
+        self.dirty = true;
+    }
     fn time(&mut self, a: Act, unix: i64) {
         let plan = self.plan();
         let t = &mut self.timers;
@@ -2136,8 +2161,8 @@ impl App {
             News::Network(n) => {
                 if self.set.hud_network && !self.set.quiet_mode {
                     let hud = match n {
-                        Some(n) => Hud::text(if n.wifi { "\u{E701}" } else { "\u{E839}" }, format!("Tersambung ke {}", n.name)),
-                        None => Hud { warn: true, ..Hud::text("\u{F384}", "Internet terputus") },
+                        Some(n) => Hud::text(if n.wifi { "\u{E701}" } else { "\u{E839}" }, lang::f("Tersambung ke {0}", &[&n.name])),
+                        None => Hud { warn: true, ..Hud::text("\u{F384}", lang::t("Internet terputus")) },
                     };
                     self.show_hud(hud, now);
                 }
@@ -2148,7 +2173,7 @@ impl App {
                     self.play(player::Ask::Toggle);
                 }
                 if self.set.hud_headset {
-                    self.show_hud(Hud::text("\u{E7F6}", if on { "Headset terhubung" } else if paused { "Headset dilepas, musik dijeda" } else { "Headset dilepas" }), now);
+                    self.show_hud(Hud::text("\u{E7F6}", lang::t(if on { "Headset terhubung" } else if paused { "Headset dilepas, musik dijeda" } else { "Headset dilepas" })), now);
                 }
             }
             News::Part(name, news) => {
@@ -2218,6 +2243,8 @@ impl App {
 
 }
 
+/// Jeda sebelum denyut pertama, dan lama satu denyut.
+const PULSE: (f64, f64) = (450.0, 600.0);
 /// Batas panjang satu catatan, dalam byte.
 const MOST_TEXT: usize = 40_000;
 

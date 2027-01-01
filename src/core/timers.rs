@@ -50,6 +50,10 @@ impl Countdown {
             self.length = (self.length + by).clamp(MIN, 24 * 60 * MIN);
         }
     }
+    /// Berjalan lagi selama sekian menit dari sekarang, misalnya dari peringatan waktunya habis.
+    pub fn extend(&mut self, minutes: i64, now: i64) {
+        (self.ends, self.paused) = (Some(now + minutes * MIN), None);
+    }
     /// Benar tepat sekali, saat waktunya habis.
     pub fn tick(&mut self, now: i64) -> bool {
         let over = self.ends.is_some_and(|e| now >= e);

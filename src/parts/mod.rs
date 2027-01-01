@@ -274,6 +274,8 @@ impl App {
                 }
             }
             "hentikan-suara" => self.stop_adzan(),
+            "timer-tambah" => self.run_timer(|t, unix| t.timer.extend(n, unix)),
+            "pomodoro-mulai" => self.run_timer(|t, unix| t.pomodoro.clock.start(unix)),
             "pengaturan" => self.open_options(crate::options::SECTIONS.get(n as usize).filter(|_| n > 0).map(|s| s.title)),
             _ => {}
         }

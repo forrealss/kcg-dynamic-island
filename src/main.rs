@@ -3,6 +3,7 @@
 mod app;
 mod clock;
 mod core;
+mod errors;
 mod field;
 mod geom;
 mod lang;
@@ -220,7 +221,8 @@ fn main() {
             return;
         }
     }
-    if let Err(e) = app::App::new(folder).map(|mut a| a.run()) {
-        let _ = std::fs::write(std::env::temp_dir().join("hanzdeck-galat.txt"), e.to_string());
+    errors::watch(folder.clone());
+    if let Err(e) = app::App::new(folder.clone()).map(|mut a| a.run()) {
+        errors::record(&folder, &e.to_string());
     }
 }

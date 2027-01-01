@@ -1566,5 +1566,8 @@
   "Ya": "Sí",
   "Batal": "Cancelar",
   "OK": "Aceptar",
-  "Jangan": "No"
+  "Jangan": "No",
+  "Masuk lewat Pengaturan Windows": "Inicia sesión desde Configuración de Windows",
+  "Pencarian kota": "Búsqueda de ciudades",
+  "Nama kota yang diketik dikirim ke Open-Meteo.": "El nombre de ciudad que escribes se envía a Open-Meteo."
 }

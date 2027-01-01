@@ -115,6 +115,10 @@ impl<'a> Ui<'a> {
         let share = self.face(r, 10.0, None, act, on);
         self.glyph(icon, r, size, c.fade(share));
     }
+    /// Lebar tombol yang cukup untuk tulisan ini, karena panjangnya berbeda di tiap bahasa.
+    pub fn fit(&self, label: &str, least: f32) -> f32 {
+        (self.g.width(label, self.strong(13.0)) + 28.0).ceil().max(least)
+    }
     pub fn soft_button(&mut self, r: Rect, label: &str, act: Act, on: bool) {
         let share = self.face(r, 10.0, Some(self.th.soft), act, on);
         self.text(label, r, self.faded(self.plain(13.0), share).center());

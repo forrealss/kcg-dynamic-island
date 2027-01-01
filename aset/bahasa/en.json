@@ -1566,5 +1566,8 @@
   "Ya": "Yes",
   "Batal": "Cancel",
   "OK": "OK",
-  "Jangan": "No"
+  "Jangan": "No",
+  "Masuk lewat Pengaturan Windows": "Sign in through Windows Settings",
+  "Pencarian kota": "City search",
+  "Nama kota yang diketik dikirim ke Open-Meteo.": "The city name you type is sent to Open-Meteo."
 }
