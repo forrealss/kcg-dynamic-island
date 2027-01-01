@@ -90,8 +90,8 @@ pub fn grab() -> Option<Shot> {
 }
 
 /// Jendela ini tidak ikut terlihat di tangkapan layar atau berbagi layar.
-pub fn hide(hwnd: HWND, hidden: bool) {
-    let _ = unsafe { SetWindowDisplayAffinity(hwnd, if hidden { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }) };
+pub fn hide(window: isize, hidden: bool) {
+    let _ = unsafe { SetWindowDisplayAffinity(HWND(window as *mut _), if hidden { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }) };
 }
 
 /// Jendela aplikasi lain yang terlihat, dari yang paling depan.
@@ -185,7 +185,7 @@ mod tests {
         // Jendela notch yang sebenarnya, tetapi tidak pernah ditampilkan.
         let notch = crate::win::window::Window::new().unwrap();
         for (hidden, wanted) in [(true, WDA_EXCLUDEFROMCAPTURE), (false, WDA_NONE)] {
-            hide(notch.hwnd, hidden);
+            hide(notch.hwnd.0 as isize, hidden);
             let mut now = 0;
             unsafe { GetWindowDisplayAffinity(notch.hwnd, &mut now) }.unwrap();
             assert_eq!(now, wanted.0);

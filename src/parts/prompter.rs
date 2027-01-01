@@ -387,9 +387,6 @@ impl Prompter {
     pub fn sample(&mut self) {
         self.put("Selamat pagi, dan terima kasih sudah bergabung.\n\nHari ini aku ingin bercerita tentang tiga hal: apa yang sudah selesai, apa yang masih berjalan, dan apa yang kita butuhkan dari tim lain.\n\nPertama, aplikasinya sekarang jauh lebih ringan.".into());
     }
-    pub fn sample_empty(&mut self) {
-        self.put(String::new());
-    }
 }
 
 #[cfg(test)]

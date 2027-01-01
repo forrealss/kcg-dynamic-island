@@ -227,7 +227,4 @@ impl ColorCamera {
             self.seen(a, p, average, 0.0);
         }
     }
-    pub fn sample_off(&mut self) {
-        (self.state, self.picture) = (State::Off, None);
-    }
 }

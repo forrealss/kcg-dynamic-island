@@ -5,14 +5,12 @@ mod window;
 use crate::{
     Field, FieldId,
     app::App,
-    core::weather,
     field::Go,
     geom::{Rect, rect},
     lang::t,
     gfx::{Gfx, Surface, Txt},
-    news::News,
     parts::Call,
-    settings::{Place, Settings},
+    settings::Settings,
     theme::{Color, ORANGE, WHITE, hex, rgb, rgba},
     win::{shell, window::{self as keys, Pane}},
 };

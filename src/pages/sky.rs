@@ -1,6 +1,6 @@
 //! Salat, Cuaca, dan pemilihan kotanya.
 use crate::{
-    Act, Field, FieldId, ScrollId,
+    Act,
     app::App,
     clock::{DAY, date, day_of, offset, unix_ms},
     core::{

@@ -617,6 +617,13 @@ impl Lyric {
     }
 }
 
+impl Lyric {
+    /// Jendela lirik melayangnya, selama tampil.
+    pub fn window(&self) -> Option<isize> {
+        self.layer.as_ref().map(Layer::id)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
