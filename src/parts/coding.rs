@@ -42,7 +42,7 @@ const FINISHED: i64 = 10_000;
 const PEEK: f64 = 5000.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Connection {
+pub enum Connection {
     Off,
     On,
     PortBusy,
@@ -93,7 +93,7 @@ impl Coding {
     fn check(&mut self) {
         self.installed = std::fs::read_to_string(&self.file).is_ok_and(|text| hooks::installed(&text));
     }
-    fn connection(&self) -> Connection {
+    pub fn connection(&self) -> Connection {
         match (self.installed, self.port_busy) {
             (false, _) => Connection::Off,
             (true, true) => Connection::PortBusy,
@@ -252,6 +252,13 @@ impl Part for Coding {
 }
 
 // ---------------------------------------------------------------- memasang dan melepas
+
+/// Melepas hook-nya saat aplikasi dihapus; salah bila masih ada yang tertinggal.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn clean(folder: &Path) -> bool {
+    let c = Coding::new(folder);
+    !c.installed || rewrite(&c.file, hooks::remove).is_ok()
+}
 
 fn say(owner: isize, text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     unsafe { MessageBoxW((owner != 0).then_some(HWND(owner as *mut _)), &HSTRING::from(text), w!("HanzDeck"), style | MB_SETFOREGROUND) }
@@ -467,6 +474,20 @@ mod tests {
         assert!(rewrite(&file, put).is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ rusak");
         assert!(!std::fs::read_dir(file.parent().unwrap()).unwrap().any(|f| f.unwrap().path().extension().is_some_and(|e| e == "tmp")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn hooknya_dilepas_saat_aplikasi_dihapus() {
+        let dir = folder("hapus");
+        let file = Coding::new(&dir).file;
+        assert!(file.starts_with(&dir), "berkas milik pengguna tidak pernah dipakai di tes");
+        assert!(clean(&dir) && !file.exists(), "tidak ada yang perlu dilepas");
+        rewrite(&file, |_| hooks::install(Some(r#"{"model":"opus"}"#), "curl.exe", "t.txt")).unwrap();
+        assert_eq!(Coding::new(&dir).connection(), Connection::On);
+        assert!(clean(&dir));
+        let left: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(left, serde_json::json!({ "model": "opus" }));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

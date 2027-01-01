@@ -163,8 +163,13 @@ impl Chat {
         }
         a.set_field(BOX, "");
         self.fit(a);
-        self.talk.ask(&text, &chat::model(&a.set).name);
-        self.answer(a, now);
+        self.ask(a, &text, now);
+    }
+    fn ask(&mut self, a: &mut App, question: &str, now: f64) {
+        if !question.trim().is_empty() && !self.talk.busy() && self.ready(&a.set) {
+            self.talk.ask(question, &chat::model(&a.set).name);
+            self.answer(a, now);
+        }
     }
     fn stop(&mut self) {
         self.talk.stop();
@@ -245,6 +250,20 @@ impl Chat {
     fn copy(&mut self, a: &App, text: &str, which: i64, now: f64) {
         shell::copy(a.hwnd(), text);
         self.copied = Some((which, now + 1600.0));
+    }
+}
+
+impl App {
+    /// Membuka halamannya lalu langsung bertanya, misalnya dari hasil pencarian.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn ask(&mut self, question: &str) {
+        let now = self.now();
+        self.open_page(Page::Chat, now);
+        self.with_part("tanya", |p, a| {
+            if let Some(c) = (p as &mut dyn Any).downcast_mut::<Chat>() {
+                c.ask(a, question, now);
+            }
+        });
     }
 }
 
@@ -531,6 +550,21 @@ pub mod tests {
         a.set_field(BOX, "Dua");
         a.order(("tanya", "kirim", 0));
         assert!(!chat(&a).ready(&a.set) && chat(&a).talk.entries.len() == 1 && a.field(BOX) == "Dua");
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn bertanya_dari_halaman_lain() {
+        let (server, log) = serve(|_, _, s: &mut TcpStream| reply(s, 200, "", &claude("Jakarta")));
+        let mut a = app("tanya-cari", server);
+        a.set_field(BOX, "belum selesai diketik");
+        a.ask("ibu kota indonesia");
+        assert!(a.is_open(Page::Chat) && chat(&a).talk.busy());
+        a.ask("yang kedua");
+        a.until("jawabannya", |a| !chat(a).talk.busy());
+        assert_eq!((chat(&a).talk.entries.len(), chat(&a).talk.last().unwrap().answer.as_str()), (1, "Jakarta"));
+        assert_eq!((log.lock().unwrap().len(), a.field(BOX)), (1, "belum selesai diketik"));
+        assert!(a.alert.is_none(), "halamannya sedang dilihat");
         let _ = std::fs::remove_dir_all(a.folder());
     }
 

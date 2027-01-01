@@ -2,7 +2,7 @@
 use std::path::Path;
 use windows::{
     Win32::{Foundation::ERROR_NOT_FOUND, Security::Credentials::*},
-    core::{HSTRING, PWSTR},
+    core::{HSTRING, PCWSTR, PWSTR},
 };
 
 /// `scope` membedakan data pengujian dari data asli.
@@ -80,6 +80,23 @@ impl Secrets {
         }
         unsafe { CredDeleteW(&self.target(name), CRED_TYPE_GENERIC, None) }.map_or_else(|e| e.code() == ERROR_NOT_FOUND.to_hresult(), |()| true)
     }
+    /// Menghapus semua rahasia di cakupan ini, saat aplikasinya dihapus beserta datanya.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn delete_all(&self) {
+        #[cfg(test)]
+        if let Some(m) = &self.memory {
+            return m.lock().unwrap().clear();
+        }
+        unsafe {
+            let (mut count, mut list) = (0, std::ptr::null_mut());
+            if CredEnumerateW(&self.target("*"), None, &mut count, &mut list).is_ok() {
+                for c in std::slice::from_raw_parts(list, count as usize) {
+                    let _ = CredDeleteW(PCWSTR((**c).TargetName.0), CRED_TYPE_GENERIC, None);
+                }
+                CredFree(list.cast());
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -97,6 +114,11 @@ mod tests {
         assert_eq!(got.as_deref(), Some("rahasia-é-123"));
         assert!(gone && s.read("ai/Uji").is_none() && s.delete("ai/Uji"), "menghapus yang sudah tidak ada bukan galat");
         assert!(!s.write("ai/Uji", &"x".repeat(1281)), "terlalu panjang");
+        assert!(s.write("ai/Satu", "1") && s.write("ai/Dua", "2"));
+        s.delete_all();
+        let left = (s.read("ai/Satu"), s.read("ai/Dua"));
+        let _ = (s.delete("ai/Satu"), s.delete("ai/Dua"));
+        assert_eq!(left, (None, None));
     }
 
     #[test]
