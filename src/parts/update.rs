@@ -464,7 +464,8 @@ mod tests {
         let heads: Vec<String> = seen.lock().unwrap().iter().map(|x| x.0.clone()).collect();
         assert_eq!(heads.len(), 2, "sekali daftar, sekali unduh");
         assert!(heads[0].starts_with("GET /repos/forrealss/kcg-dynamic-island/releases?per_page=30 ") && heads[1].starts_with("GET /forrealss/kcg-dynamic-island/releases/download/hanzdeck-rust-v99.1.0/HanzDeck-Rust-99.1.0-windows-x64.exe "));
-        assert!(heads.iter().all(|h| !h.contains("restu") && !h.to_lowercase().contains("cookie") && !h.to_lowercase().contains("authorization")));
+        let user = std::env::var("USERNAME").map_or("cookie".into(), |u| u.to_lowercase());
+        assert!(heads.iter().map(|h| h.to_lowercase()).all(|h| [user.as_str(), "cookie", "authorization"].iter().all(|x| !h.contains(x))));
 
         // Saat dibuka lagi sisanya dibuang, dan pengguna dikabari sekali.
         let mut saved: Saved = a.store().load(FILE);

@@ -18,5 +18,13 @@ jobs:
           persist-credentials: false
       - name: Pasang Rust
         run: rustup toolchain install
+      # Yang gagal juga ditulis sebagai anotasi, jadi sebabnya terbaca tanpa membuka log lengkapnya.
       - name: Tes
-        run: cargo test --locked
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --locked --no-fail-fast 2>&1 | tee hasil.txt && exit 0
+          text=$(grep -E -A6 'panicked at|^error(\[|:)|FAILED$|STATUS_|^test result' hasil.txt | head -c 30000 || true)
+          text="${text//'%'/'%25'}"; text="${text//$'\r'/}"; text="${text//$'\n'/'%0A'}"
+          echo "::error title=Tes yang gagal::$text"
+          exit 1
