@@ -128,9 +128,10 @@ fn duration(value: &str) -> Option<i64> {
             'S' => 1,
             _ => return None,
         };
-        total += std::mem::take(&mut n).parse::<i64>().ok()? * unit;
+        total = std::mem::take(&mut n).parse::<i64>().ok()?.checked_mul(unit)?.checked_add(total)?;
     }
-    Some(sign * total)
+    // Seabad sudah lebih dari cukup untuk satu acara.
+    Some(sign * total.min(36_525 * DAY))
 }
 
 // ---------------------------------------------------------------- pengulangan
@@ -189,7 +190,9 @@ impl Rule {
         };
         let mut known = false;
         for (key, v) in value.split(';').filter_map(|p| p.split_once('=')) {
-            let numbers = || v.split(',').filter_map(|n| n.trim().parse::<i64>().ok()).collect::<Vec<_>>();
+            // Nomor hari dalam setahun adalah yang terbesar; selebihnya tidak masuk akal.
+            let sane = |n: &i64| (-366..=366).contains(n);
+            let numbers = || v.split(',').filter_map(|n| n.trim().parse::<i64>().ok()).filter(sane).collect::<Vec<_>>();
             match key.trim().to_ascii_uppercase().as_str() {
                 "FREQ" => {
                     known = true;
@@ -204,7 +207,7 @@ impl Rule {
                         _ => return None,
                     }
                 }
-                "INTERVAL" => r.interval = v.trim().parse().unwrap_or(1).max(1),
+                "INTERVAL" => r.interval = v.trim().parse().unwrap_or(1).clamp(1, 100_000),
                 "COUNT" => r.count = v.trim().parse().ok(),
                 "UNTIL" => r.until = stamp(v.trim(), None),
                 "WKST" => r.week_start = day_code(v.trim()).unwrap_or(1),
@@ -215,7 +218,7 @@ impl Rule {
                             let d = d.trim();
                             let at = d.len().checked_sub(2)?;
                             let n = d.get(..at)?;
-                            Some((if n.is_empty() { 0 } else { n.parse().ok()? }, day_code(d.get(at..)?)?))
+                            Some((if n.is_empty() { 0 } else { n.parse().ok().filter(sane)? }, day_code(d.get(at..)?)?))
                         })
                         .collect()
                 }
@@ -830,6 +833,52 @@ mod tests {
         let all = read(&ics, "a", day("2026-12-01"), day("2027-04-01"));
         println!("{} bita menjadi {} acara dalam {:?}", ics.len(), all.len(), start.elapsed());
         assert!(all.len() > 50_000 && start.elapsed().as_secs() < 20);
+    }
+
+    /// Berkas yang dirusak secara acak: baris dibuang, digandakan, ditukar, dan angkanya diganti.
+    #[test]
+    fn berkas_yang_dirusak_acak_tidak_menggagalkan() {
+        let base = calendar(&[
+            "DTSTART;TZID=Europe/Berlin:20261207T090000\nDTEND;TZID=Europe/Berlin:20261207T100000\nRRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=5;BYDAY=MO,-1FR;WKST=SU\nEXDATE:20261221T090000\nSUMMARY:Rapat",
+            "DTSTART;VALUE=DATE:20270101\nDURATION:P1DT2H\nRRULE:FREQ=YEARLY;BYMONTH=1,2;BYWEEKNO=1,-1;BYYEARDAY=-1;UNTIL=20300101\nRDATE;VALUE=DATE:20270202,20270303\nSUMMARY:Libur",
+            "DTSTART:20270101T000000Z\nRRULE:FREQ=MONTHLY;BYMONTHDAY=-31,31;BYSETPOS=-1;BYHOUR=1,23\nRECURRENCE-ID:20270101T000000Z\nSUMMARY:x",
+        ]);
+        let lines: Vec<&str> = base.lines().collect();
+        const ODD: [&str; 14] = ["0", "-1", "99999999999999999999", "9223372036854775807", "-9223372036854775808", "1", "31", "366", "é", "", ";", "=", ":", "P9223372036854775807W"];
+        let mut seed = 20_270_101u32;
+        let mut random = |most: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as usize % most
+        };
+        for _ in 0..1500 {
+            let mut all: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+            for _ in 0..=random(5) {
+                let i = random(all.len());
+                match random(4) {
+                    0 => drop(all.remove(i)),
+                    1 => all.insert(i, lines[random(lines.len())].into()),
+                    2 => {
+                        let j = random(all.len());
+                        all.swap(i, j);
+                    }
+                    _ => {
+                        // Satu potongan di antara tanda baca diganti isi yang aneh.
+                        let parts: Vec<usize> = all[i].char_indices().filter(|c| ";=:,".contains(c.1)).map(|c| c.0 + 1).chain([all[i].len()]).collect();
+                        let n = random(parts.len());
+                        let (from, to) = (parts[n], parts.get(n + 1).map_or(all[i].len(), |p| p - 1));
+                        let odd = ODD[random(ODD.len())];
+                        if all[i].get(from.min(to)..to).is_some() {
+                            all[i].replace_range(from.min(to)..to, odd);
+                        }
+                    }
+                }
+            }
+            for e in read(&all.join("\r\n"), "a", day("2026-12-01"), day("2027-03-01")) {
+                assert!(e.end >= e.start);
+            }
+        }
     }
 
     /// Isi dari luar tidak boleh menjatuhkan aplikasinya.
