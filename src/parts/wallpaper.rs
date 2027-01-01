@@ -279,7 +279,6 @@ impl<D: Desk> Job<D> {
 }
 
 /// Saat HanzDeck dihapus: wallpaper asli kembali, kecuali pengguna sudah memilih gambar lain.
-#[cfg_attr(test, allow(dead_code))]
 pub fn undo(folder: &Path) {
     let folder = folder.join("wallpaper");
     let mut job = Job { saved: Store(folder.clone()).load("asli.json"), folder, desk: Windows };

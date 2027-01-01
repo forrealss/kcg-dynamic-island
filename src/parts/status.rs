@@ -19,7 +19,7 @@ use crate::{
     Act, Page,
     app::{Alert, App, Hud},
     clock,
-    core::{culture, hardware::HardwareState, weather::{Sky, degrees}},
+    core::{culture, hardware::{HardwareState, speed_text}, weather::{Sky, degrees}},
     geom::{Rect, rect},
     gfx::{Gfx, Txt},
     lang::{f, t},
@@ -175,13 +175,6 @@ fn windows_page(item: BarItem) -> &'static str {
         BarItem::Language => "ms-settings:regionlanguage",
         BarItem::Clock => "ms-settings:dateandtime",
         _ => "",
-    }
-}
-pub fn speed_text(bytes: Option<f64>) -> String {
-    match bytes {
-        None => "…".into(),
-        Some(b) if b >= 1e6 => format!("{:.1} {}", b / 1e6, t("MB/s")).replace('.', &culture::habits().decimal.to_string()),
-        Some(b) => format!("{:.0} {}", b / 1e3, t("KB/s")),
     }
 }
 fn percent(v: impl std::fmt::Display) -> String {

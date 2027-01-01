@@ -66,7 +66,6 @@ pub fn filled(a: &App, title: &str) -> bool {
 /// Penyusun baris, dipakai juga oleh fitur di `parts`.
 pub struct Rows(pub Vec<Row>);
 
-#[allow(dead_code)]
 impl Rows {
     /// Judul kelompok; baris sesudahnya berada di lembar yang sama.
     pub fn head(&mut self, t: &'static str) {
@@ -122,12 +121,6 @@ impl Rows {
     /// Kolom isian satu baris; disimpan saat selesai mengetik bila `valid`.
     pub fn entry(&mut self, label: &str, now: &str, hint: &'static str, set: fn(&mut Settings, String), valid: fn(&str) -> bool) {
         self.item(label, Editor::Entry { now: now.into(), hint, set: Rc::new(set) as SetText, valid });
-    }
-    /// Mematikan baris terakhir bila `on` salah.
-    pub fn only_if(&mut self, on: bool) {
-        if let Some(Row::Item(i)) = self.0.last_mut() {
-            enabled(i, on);
-        }
     }
 }
 

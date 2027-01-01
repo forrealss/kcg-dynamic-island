@@ -60,7 +60,6 @@ pub fn get(link: &Link, owner: &'static str, path: &str, size: u32) -> Option<Ar
     want(link, owner, (path.to_owned(), size, false))
 }
 /// Selalu ikonnya, tanpa gambar mini.
-#[allow(dead_code)]
 pub fn plain(link: &Link, owner: &'static str, path: &str, size: u32) -> Option<Arc<Picture>> {
     want(link, owner, (path.to_owned(), size, true))
 }
@@ -91,15 +90,6 @@ fn want(link: &Link, owner: &'static str, key: Key) -> Option<Arc<Picture>> {
         std::thread::spawn(work);
     }
     found
-}
-
-/// Melupakan satu ikon, misalnya keranjang sampah yang gambarnya berubah menurut isinya.
-#[allow(dead_code)]
-pub fn forget(path: &str) {
-    kept(|k| {
-        k.all.retain(|key, _| key.0 != path);
-        k.bytes = k.all.values().filter_map(|p| p.0.as_ref()).map(|p| p.pixels.len()).sum();
-    });
 }
 
 /// Threadnya selesai begitu antreannya habis, jadi tidak ada yang menganggur menahan memori.

@@ -169,26 +169,6 @@ impl AppMatch {
     }
 }
 
-/// Urutan terakhir dipakai, yang terbaru lebih dulu.
-#[derive(Default)]
-pub struct Recency<T>(pub Vec<T>);
-
-impl<T: PartialEq + Clone> Recency<T> {
-    pub fn touch(&mut self, item: T) {
-        self.0.retain(|i| *i != item);
-        self.0.insert(0, item);
-    }
-    /// Membuang yang sudah tidak ada dan menambahkan yang baru di belakang.
-    pub fn keep(&mut self, existing: &[T]) {
-        self.0.retain(|i| existing.contains(i));
-        for e in existing {
-            if !self.0.contains(e) {
-                self.0.push(e.clone());
-            }
-        }
-    }
-}
-
 /// Menambahkan pemisah di tempat terdekat yang belum bersebelahan dengan pemisah lain.
 pub fn separate(items: &[DockItem], near: usize) -> Vec<DockItem> {
     let mut out = items.to_vec();
@@ -309,11 +289,7 @@ mod tests {
     }
 
     #[test]
-    fn urutan_pemisah_dan_bar() {
-        let mut r = Recency(vec![1, 2, 3]);
-        r.touch(3);
-        r.keep(&[2, 3, 4]);
-        assert_eq!(r.0, [3, 2, 4]);
+    fn pemisah_dan_bar() {
         let app = |n: &str| DockItem::app(n, n);
         let items = separate(&[app("a"), app("b"), app("c")], 2);
         assert_eq!(items[2].kind, DockKind::Separator);

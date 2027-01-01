@@ -230,7 +230,6 @@ pub struct Load {
 
 /// Membuka panel untuk angka `item` di bar atas atau Dock, atau menutupnya bila ikonnya diklik lagi.
 /// `area` letak ikonnya di layar dalam piksel: kiri, atas, lebar, tinggi. `above` berarti panelnya muncul ke atas, untuk Dock.
-#[allow(dead_code)]
 pub fn open_load(a: &mut App, item: BarItem, monitor: &Monitor, area: Place, above: bool, now: f64) {
     a.with_part("beban", |p, a| {
         if let Some(l) = (p as &mut dyn Any).downcast_mut::<Load>() {
@@ -239,7 +238,6 @@ pub fn open_load(a: &mut App, item: BarItem, monitor: &Monitor, area: Place, abo
     });
 }
 
-#[allow(dead_code)]
 impl App {
     /// Panel beban sedang terbuka di layar ini, jadi bar atau Dock di sana tidak boleh bersembunyi.
     pub fn load_on(&self, device: &str) -> bool {

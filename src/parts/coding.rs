@@ -254,7 +254,6 @@ impl Part for Coding {
 // ---------------------------------------------------------------- memasang dan melepas
 
 /// Melepas hook-nya saat aplikasi dihapus; salah bila masih ada yang tertinggal.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn clean(folder: &Path) -> bool {
     let c = Coding::new(folder);
     !c.installed || rewrite(&c.file, hooks::remove).is_ok()

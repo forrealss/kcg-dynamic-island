@@ -133,7 +133,6 @@ impl Default for DockItem {
         DockItem { kind: DockKind::App, name: String::new(), target: String::new(), icon: String::new(), arguments: String::new(), id: String::new(), program: String::new(), items: vec![] }
     }
 }
-#[allow(dead_code)]
 impl DockItem {
     pub fn of(kind: DockKind) -> DockItem {
         DockItem { kind, ..Default::default() }
