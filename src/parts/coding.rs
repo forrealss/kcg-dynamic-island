@@ -42,7 +42,7 @@ const FINISHED: i64 = 10_000;
 const PEEK: f64 = 5000.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Connection {
+pub enum Connection {
     Off,
     On,
     PortBusy,
@@ -93,7 +93,7 @@ impl Coding {
     fn check(&mut self) {
         self.installed = std::fs::read_to_string(&self.file).is_ok_and(|text| hooks::installed(&text));
     }
-    fn connection(&self) -> Connection {
+    pub fn connection(&self) -> Connection {
         match (self.installed, self.port_busy) {
             (false, _) => Connection::Off,
             (true, true) => Connection::PortBusy,
@@ -253,6 +253,13 @@ impl Part for Coding {
 
 // ---------------------------------------------------------------- memasang dan melepas
 
+/// Melepas hook-nya saat aplikasi dihapus; salah bila masih ada yang tertinggal.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn clean(folder: &Path) -> bool {
+    let c = Coding::new(folder);
+    !c.installed || rewrite(&c.file, hooks::remove).is_ok()
+}
+
 fn say(owner: isize, text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     unsafe { MessageBoxW((owner != 0).then_some(HWND(owner as *mut _)), &HSTRING::from(text), w!("HanzDeck"), style | MB_SETFOREGROUND) }
 }
@@ -340,8 +347,12 @@ const MOST: u64 = 32 << 20;
 /// Hanya komputer ini yang bisa menghubunginya, dan hanya yang tahu tokennya yang didengarkan.
 fn serve(listener: TcpListener, token: String, got: impl Fn(Event) + Send + 'static) {
     std::thread::spawn(move || {
-        for s in listener.incoming().flatten() {
-            let _ = answer(&s, &token, &got);
+        for s in listener.incoming() {
+            match s {
+                Ok(s) => drop(answer(&s, &token, &got)),
+                // Tidak berputar terus bila sambungannya bermasalah.
+                Err(_) => std::thread::sleep(Duration::from_secs(1)),
+            }
         }
     });
 }
@@ -467,6 +478,20 @@ mod tests {
     }
 
     #[test]
+    fn hooknya_dilepas_saat_aplikasi_dihapus() {
+        let dir = folder("hapus");
+        let file = Coding::new(&dir).file;
+        assert!(file.starts_with(&dir), "berkas milik pengguna tidak pernah dipakai di tes");
+        assert!(clean(&dir) && !file.exists(), "tidak ada yang perlu dilepas");
+        rewrite(&file, |_| hooks::install(Some(r#"{"model":"opus"}"#), "curl.exe", "t.txt")).unwrap();
+        assert_eq!(Coding::new(&dir).connection(), Connection::On);
+        assert!(clean(&dir));
+        let left: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(left, serde_json::json!({ "model": "opus" }));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn token_dibuat_sekali_lalu_dipakai_terus() {
         let dir = folder("token");
         let file = dir.join("hook-token.txt");
@@ -503,6 +528,29 @@ mod tests {
         assert_eq!(seen.recv_timeout(Duration::from_secs(2)).unwrap().project, "Toko");
         let big = format!(r#"{{"hook_event_name":"PostToolUse","session_id":"s","tool_response":"{}"}}"#, "x".repeat(3_000_000));
         assert_eq!(post("POST", hooks::PATH, "rahasia", &big), 200);
+    }
+
+    /// Perintah yang dipasang di Claude Code dijalankan sungguhan, ke penerima di komputer ini.
+    #[test]
+    fn perintah_hooknya_sampai_ke_penerima() {
+        let dir = folder("curl");
+        let header = dir.join("hook token.txt");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (to, seen) = channel();
+        serve(listener, token(&header).unwrap(), move |e| to.send(e).unwrap());
+
+        let json: serde_json::Value = serde_json::from_str(&hooks::install(None, &curl(), &header.to_string_lossy()).unwrap()).unwrap();
+        let hook = &json["hooks"]["PreToolUse"][0]["hooks"][0];
+        let args = hook["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().replace(&hooks::PORT.to_string(), &port.to_string()));
+        let mut run = std::process::Command::new(hook["command"].as_str().unwrap()).args(args).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+        let body = format!(r#"{{"hook_event_name":"PreToolUse","session_id":"s","cwd":"/kerja/toko","tool_name":"Bash","tool_input":{{"command":"{}"}}}}"#, "x".repeat(200_000));
+        run.stdin.take().unwrap().write_all(body.as_bytes()).unwrap();
+        let end = run.wait_with_output().unwrap();
+        assert!(end.status.success() && end.stdout.is_empty() && end.stderr.is_empty(), "{end:?}");
+        let e = seen.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!((e.project.as_str(), e.tool.as_deref()), ("toko", Some("Bash")));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -220,10 +220,7 @@ impl Search {
         }
         (self.busy, self.tried) = (true, now);
         let link = a.link();
-        std::thread::spawn(move || {
-            let rates = http::get("open.er-api.com", "/v6/latest/USD").ok().filter(|r| r.0 == 200).and_then(|r| Rates::read(&r.1));
-            link.send(crate::news::News::Part("cari", Box::new(NewRates(rates))));
-        });
+        std::thread::spawn(move || link.send(crate::news::News::Part("cari", Box::new(NewRates(fetch())))));
     }
 
     fn on_web(&self) -> Found {
@@ -289,6 +286,10 @@ impl Part for Search {
         self.update(a, now);
     }
     fn edited(&mut self, a: &mut App, _field: FieldId, now: f64) {
+        if let Some((end, _)) = a.field(FIELD).char_indices().nth(200) {
+            let text = a.field(FIELD)[..end].to_owned();
+            a.set_field(FIELD, &text);
+        }
         self.update(a, now);
     }
     fn submit(&mut self, a: &mut App, _field: FieldId, now: f64) {
@@ -368,6 +369,11 @@ impl Part for Search {
     }
 }
 
+/// Hanya daftar kursnya yang diminta; yang diketik pengguna tidak ikut dikirim.
+fn fetch() -> Option<Rates> {
+    http::get("open.er-api.com", "/v6/latest/USD").ok().filter(|r| r.0 == 200).and_then(|r| Rates::read(&r.1))
+}
+
 fn file(path: String, query: &str) -> Found {
     let name = name_of(&path).to_owned();
     let folder = path[..path.len() - name.len()].trim_end_matches('\\');
@@ -428,10 +434,11 @@ mod tests {
     fn mengetik_lalu_memilih_dengan_papan_ketik() {
         super::super::trial("cari", |a| {
             a.with::<Search>(|s, a| s.sample(a, ""));
-            assert_eq!(typed(a, " kal ", 1000.0), ["Kalender", "Kalkulator", "Toko Kalung", "Cari \"kal\" di web"]);
+            // Aplikasi, lalu halaman dan bagian Pengaturan yang namanya sama.
+            assert_eq!(typed(a, " kal ", 1000.0), ["Kalender", "Kalkulator", "Kalender", "Kalender", "Toko Kalung", "Cari \"kal\" di web"]);
             a.with::<Search>(|s, a| {
                 assert_eq!(s.wake(a, 0.0), Some(1000.0 + PAUSE), "berkas menunggu ketikannya berhenti");
-                assert!(s.key(a, FIELD, VK_UP.0, 0.0) && s.at == 3 && s.key(a, FIELD, VK_DOWN.0, 0.0) && s.at == 0, "berputar di kedua ujung");
+                assert!(s.key(a, FIELD, VK_UP.0, 0.0) && s.at == 5 && s.key(a, FIELD, VK_DOWN.0, 0.0) && s.at == 0, "berputar di kedua ujung");
                 assert!(s.key(a, FIELD, VK_ESCAPE.0, 0.0) && s.shown.is_empty() && a.field(FIELD).is_empty());
                 assert!(!s.key(a, FIELD, VK_ESCAPE.0, 0.0), "Esc berikutnya menutup notch");
             });
@@ -460,6 +467,13 @@ mod tests {
             a.set.currency_online = false;
             assert_eq!(typed(a, "100 usd", 0.0), ["Cari \"100 usd\" di web"]);
         });
+    }
+
+    #[test]
+    #[ignore = "butuh internet"]
+    fn kurs_sungguhan() {
+        let rates = fetch().unwrap();
+        assert!(rates.per_dollar["IDR"].parse::<f64>().unwrap() > 1000.0 && clock::unix_ms() / 1000 - rates.at < 3 * clock::DAY);
     }
 
     #[test]

@@ -549,10 +549,10 @@ fn about(r: &mut Rows) {
         ("Cuaca", "Koordinat kota yang Anda pilih dikirim ke Open-Meteo, paling sering tiap 30 menit."),
         ("Pencarian kota", "Nama kota yang diketik dikirim ke Open-Meteo."),
         ("Lirik", "Judul, artis, album, dan durasi lagu dikirim ke lrclib.net. Bisa dimatikan di Musik dan lirik."),
-        ("Konversi mata uang", "Kurs harian diambil dari exchangerate-api.com setelah Anda mengetik konversi. Angkanya tidak ikut dikirim."),
         ("Kalender", "Alamat langganan yang Anda tambahkan dibaca tiap 30 menit."),
         ("Tanya AI", "Pertanyaan dikirim ke penyedia yang Anda pilih, dengan kunci Anda sendiri."),
         ("Terjemahan", "Teksnya dikirim ke penyedia AI yang Anda pilih, dengan kunci Anda sendiri."),
+        ("Konversi mata uang", "Kurs harian diambil dari exchangerate-api.com setelah Anda mengetik konversi. Angkanya tidak ikut dikirim."),
     ] {
         r.item(name, Editor::None).note = Some(note);
     }

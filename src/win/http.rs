@@ -112,7 +112,7 @@ pub struct Open {
 /// Mengirim permintaan dan menunggu kepala jawabannya. `seconds` batas menunggu setiap potongannya.
 pub fn open(to: &Server, method: &str, path: &str, headers: &str, send: &[u8], seconds: i32, halt: &Halt) -> Result<Open> {
     unsafe {
-        let session = Handle::new(WinHttpOpen(w!("HanzDeck"), if to.secure { WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY } else { WINHTTP_ACCESS_TYPE_NO_PROXY }, None, None, 0))?;
+        let session = Handle::new(WinHttpOpen(w!("desktop-notch/1.0"), if to.secure { WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY } else { WINHTTP_ACCESS_TYPE_NO_PROXY }, None, None, 0))?;
         WinHttpSetTimeouts(session.0, 15_000, 15_000, 30_000, seconds * 1000)?;
         let connect = Handle::new(WinHttpConnect(session.0, &HSTRING::from(&to.host), to.port, 0))?;
         let raw = WinHttpOpenRequest(connect.0, &HSTRING::from(method), &HSTRING::from(path), None, None, std::ptr::null(), if to.secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) });

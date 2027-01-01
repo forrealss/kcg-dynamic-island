@@ -14,6 +14,7 @@ pub mod marks;
 pub mod lyric;
 pub mod load;
 pub mod calendar;
+pub mod capture;
 pub mod chat;
 pub mod coding;
 pub mod kit;
