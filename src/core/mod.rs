@@ -1,6 +1,7 @@
 //! Logika tanpa tampilan dan tanpa Windows, supaya mudah diuji.
 pub mod agenda;
 pub mod colors;
+pub mod dock;
 pub mod docking;
 pub mod culture;
 pub mod holidays;
