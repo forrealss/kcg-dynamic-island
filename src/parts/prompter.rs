@@ -249,8 +249,12 @@ impl Part for Prompter {
         match what {
             "mulai" => self.toggle(a, now),
             // Dari pintasan keyboard: hanya selama halamannya terbuka.
-            "pintasan" if a.is_open(Page::Prompter) => self.toggle(a, now),
-            "pintasan" => a.open_page(Page::Prompter, now),
+            "pintasan" => {
+                if !a.is_open(Page::Prompter) {
+                    a.open_page(Page::Prompter, now);
+                }
+                self.toggle(a, now);
+            }
             "ulang" => {
                 self.stop(a, now);
                 self.at = 0.0;

@@ -61,6 +61,8 @@ pub enum Input {
     Caps,
     /// Tombol lain di aplikasi mana pun, dan apakah sedang ditekan; hanya datang bila diminta lewat `hear_keys`.
     Raw(u16, bool),
+    /// Pintasan global bernomor ini ditekan.
+    Hotkey(i32),
     /// Dari jendela Pengaturan.
     Pane(Pane),
     /// Dari jendela `Layer` dengan nomor ini.
@@ -321,6 +323,15 @@ pub fn foreground() -> HWND {
 pub fn activate(hwnd: HWND) {
     let _ = unsafe { SetForegroundWindow(hwnd) };
 }
+/// Mendaftarkan pintasan global; salah bila kombinasinya sudah dipakai aplikasi lain. Saat diuji tidak ada yang didaftarkan.
+pub fn bind_key(hwnd: HWND, id: i32, held: u32, key: u16) -> bool {
+    cfg!(test) || unsafe { RegisterHotKey(Some(hwnd), id, HOT_KEY_MODIFIERS(held) | MOD_NOREPEAT, key as u32) }.is_ok()
+}
+pub fn free_key(hwnd: HWND, id: i32) {
+    if !cfg!(test) {
+        let _ = unsafe { UnregisterHotKey(Some(hwnd), id) };
+    }
+}
 /// Tombol sedang ditekan saat ini juga, di jendela mana pun.
 pub fn held_now(key: VIRTUAL_KEY) -> bool {
     unsafe { GetAsyncKeyState(key.0 as i32) as u16 & 0x8000 != 0 }
@@ -521,6 +532,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
         WM_NEWS => push(Input::News),
         WM_TRAY => push(Input::Tray(l.0 as u32)),
         WM_SHOW => push(Input::Show),
+        WM_HOTKEY => push(Input::Hotkey(w.0 as i32)),
         WM_INPUT => {
             match raw_key(l) {
                 Some((key, down)) if key == VK_CAPITAL.0 => {

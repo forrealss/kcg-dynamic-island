@@ -14,6 +14,7 @@ pub mod dock;
 pub mod dock_icons;
 pub mod flyout;
 pub mod glass;
+pub mod hotkeys;
 pub mod kit;
 pub mod links;
 pub mod load;
@@ -182,6 +183,7 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(bar::Bar::default())),
         Some(Box::new(lyric::Lyric::default())),
         Some(Box::new(wallpaper::Wallpaper::new(store.0.clone()))),
+        Some(Box::new(hotkeys::Hotkeys::default())),
         Some(Box::new(desk::Desk::default())),
         Some(Box::new(standby::Standby::default())),
         Some(Box::new(pictures::Pictures::default())),

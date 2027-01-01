@@ -12,12 +12,13 @@ use crate::{
     news::News,
     parts::Call,
     settings::{Place, Settings},
-    theme::{Color, WHITE, hex, rgb, rgba},
+    theme::{Color, ORANGE, WHITE, hex, rgb, rgba},
     win::{shell, window::{self as keys, Pane}},
 };
 pub use sections::{Rows, SECTIONS, filled};
 use std::{borrow::Cow, rc::Rc};
 use window::Frame;
+pub use window::recording;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 pub type Set = Rc<dyn Fn(&mut Settings)>;
@@ -117,6 +118,8 @@ pub enum Row {
     Preview,
     Header(&'static str),
     Note(Cow<'static, str>),
+    /// Masalah pada baris di atasnya; sudah diterjemahkan.
+    Warn(String),
     Item(Item),
 }
 
@@ -257,11 +260,20 @@ impl Paper<'_> {
     pub fn wide(&self, label: &str) -> f32 {
         button_width(self.g, label)
     }
+    /// Menggambar sakelar.
+    pub fn switch(&self, r: Rect, on: bool, enabled: bool) {
+        draw_switch(self.g, self.look, r, on, enabled);
+    }
     /// Menggambar tombol; `call` perintahnya, supaya yang sedang ditekan tampak tertekan. `main` untuk tombol utama.
     pub fn button(&self, r: Rect, label: &str, on: bool, main: bool, call: Call) {
         let down = on && self.pressed == Some(Hit::Call(call)) && self.over(r);
         draw_button(self.g, self.look, r, label, on, down, on && self.over(r), main);
     }
+}
+fn draw_switch(g: &Gfx, look: &Look, r: Rect, on: bool, enabled: bool) {
+    let share = if enabled { 1.0 } else { 0.4 };
+    g.fill(r, 13.0, if on { look.accent } else { look.off }.fade(share));
+    g.dot(if on { r.right() - 13.0 } else { r.x + 13.0 }, r.cy(), 11.0, WHITE.fade(share));
 }
 /// Tombol di jendela Pengaturan.
 #[allow(clippy::too_many_arguments)]
@@ -388,6 +400,15 @@ impl App {
     }
 
     pub fn options_input(&mut self, p: Pane) {
+        // Selama pintasan keyboard direkam, semua tombolnya ke perekam.
+        if let Pane::Key(key) = p
+            && self.record_key(key)
+        {
+            return;
+        }
+        if matches!(p, Pane::Blur) {
+            self.stop_recording();
+        }
         let now = self.now();
         let Some(o) = &mut self.options else { return };
         let k = o.frame.scale();
@@ -1038,6 +1059,11 @@ impl Options {
                     self.rows_at.push(rect(r.x, y, r.w, heights[i]));
                     y += heights[i];
                 }
+                Row::Warn(text) => {
+                    g.text(text, rect(r.x + 17.0, y - 6.0, r.w - 34.0, heights[i]), Txt::new(12.5, ORANGE).wrap().top());
+                    self.rows_at.push(rect(r.x, y, r.w, heights[i]));
+                    y += heights[i];
+                }
                 Row::Item(item) => {
                     let mut at = rect(r.x + 17.0, y, r.w - 34.0, heights[i]);
                     self.rows_at.push(at);
@@ -1219,9 +1245,7 @@ impl Options {
     }
 
     fn draw_switch(&mut self, g: &Gfx, look: &Look, r: Rect, on: bool, enabled: bool, i: usize) {
-        let share = if enabled { 1.0 } else { 0.4 };
-        g.fill(r, 13.0, if on { look.accent } else { look.off }.fade(share));
-        g.dot(if on { r.right() - 13.0 } else { r.x + 13.0 }, r.cy(), 11.0, WHITE.fade(share));
+        draw_switch(g, look, r, on, enabled);
         if enabled {
             self.hits.push((r.inset(-6.0, -4.0), Hit::Switch(i)));
         }
@@ -1367,6 +1391,7 @@ fn row_height(g: &Gfx, r: &Row, w: f32, live: Option<&str>) -> f32 {
         Row::Header(_) => 0.0,
         Row::Note(text) if text.is_empty() => 0.0,
         Row::Note(text) => g.measure(text, Txt::new(12.5, WHITE).wrap(), (w - 34.0).min(620.0)).1 + 15.0,
+        Row::Warn(text) => g.measure(text, Txt::new(12.5, WHITE).wrap(), w - 34.0).1 + 4.0,
         Row::Item(Item { editor: Editor::Lines { .. }, .. }) => 150.0,
         Row::Item(Item { editor: Editor::Ask { .. }, .. }) => 50.0,
         Row::Item(Item { editor: Editor::Drawn { wide, tall, .. }, .. }) => if *wide > 0.0 { tall(*wide) + 20.0 } else { tall(w - 34.0) },

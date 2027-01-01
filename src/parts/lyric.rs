@@ -2,6 +2,7 @@
 //! Bangun hanya saat ada yang bergerak. Juga menyimpan jajaran lirik untuk halaman Musik.
 use super::{
     Part,
+    hotkeys::combo,
     stack::{Look, Stack},
 };
 use crate::{
@@ -159,7 +160,7 @@ impl Lyric {
         (rect(18.0, 14.0 + top, w - 36.0, span), rect(18.0, 14.0, w - 36.0, 52.0), rect(w - 24.0 - wide, 22.0, wide, 34.0))
     }
     fn keys(&self, a: &App) -> String {
-        a.set.hotkeys.iter().find(|k| k.action == HotkeyAction::LyricsLock && k.enabled).map(|k| k.keys.clone()).unwrap_or_default()
+        a.set.hotkeys.iter().find(|k| k.action == HotkeyAction::LyricsLock).and_then(combo).map(|c| c.shown()).unwrap_or_default()
     }
 
     /// Ukuran, latar, dan warna hurufnya menurut pengaturan.

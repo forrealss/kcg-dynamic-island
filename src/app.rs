@@ -1420,6 +1420,7 @@ impl App {
                     self.show_hud(Hud::text("\u{E84B}", if window::caps_on() { "Caps Lock aktif" } else { "Caps Lock mati" }), now);
                 }
             }
+            Input::Hotkey(n) => self.order(("pintasan", "tekan", n as i64)),
             Input::Raw(key, down) => self.each_part(|p, a| p.raw_key(a, key, down, now)),
             Input::Look => {
                 self.motion = window::animates();

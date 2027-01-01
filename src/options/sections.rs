@@ -78,6 +78,10 @@ impl Rows {
     pub fn tell(&mut self, text: String) {
         self.0.push(Row::Note(text.into()));
     }
+    /// Masalah pada baris di atasnya; sudah diterjemahkan oleh pemanggilnya.
+    pub fn warn(&mut self, text: String) {
+        self.0.push(Row::Warn(text));
+    }
     pub fn item(&mut self, label: impl Into<String>, editor: Editor) -> &mut Item {
         self.0.push(Row::Item(Item { label: label.into(), note: None, value: None, status: String::new(), dot: None, icon: None, grip: None, editor }));
         match self.0.last_mut() {

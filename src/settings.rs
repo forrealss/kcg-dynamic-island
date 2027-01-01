@@ -1,5 +1,5 @@
 //! Pengaturan. Nama dan nilainya sama dengan HanzDeck versi C#, jadi berkasnya bisa saling dipakai.
-use crate::{Page, core::widgets};
+use crate::{Page, core::{keycombo, widgets}};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -874,7 +874,8 @@ impl Settings {
         self.dock_items = DockItem::clean(std::mem::take(&mut self.dock_items));
         self.start_pins = DockItem::clean(std::mem::take(&mut self.start_pins)).into_iter().filter(|i| i.kind == DockKind::App).collect();
         let saved = std::mem::take(&mut self.hotkeys);
-        self.hotkeys = Hotkey::defaults().into_iter().map(|d| saved.iter().rfind(|h| h.action == d.action).cloned().unwrap_or(d)).collect();
+        let clean = |h: &Hotkey| Hotkey { keys: keycombo::Combo::parse(&h.keys).map_or(String::new(), |c| c.text()), ..h.clone() };
+        self.hotkeys = Hotkey::defaults().into_iter().map(|d| saved.iter().rfind(|h| h.action == d.action).map_or(d, clean)).collect();
         let left = self.bar_left.clone();
         self.bar_right.retain(|i| !left.contains(i));
         if self.bar_color != "aksen" && !is_hex(&self.bar_color) {

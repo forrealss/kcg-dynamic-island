@@ -17,7 +17,7 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::SIZE,
+        Foundation::{E_PENDING, SIZE},
         Graphics::Gdi::*,
         Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES,
         System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
@@ -143,7 +143,18 @@ pub fn read(path: &str, size: u32, icon_only: bool) -> Option<Picture> {
         let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
         let side = size as i32;
         let flags = if icon_only { SIIGBF_BIGGERSIZEOK | SIIGBF_ICONONLY } else { SIIGBF_BIGGERSIZEOK };
-        let bitmap = item.GetImage(SIZE { cx: side, cy: side }, flags).ok()?;
+        let mut wait = 20;
+        let bitmap = loop {
+            match item.GetImage(SIZE { cx: side, cy: side }, flags) {
+                Ok(b) => break b,
+                // Saat diminta beberapa thread sekaligus untuk pertama kali, Windows menjawab "belum siap".
+                Err(e) if e.code() == E_PENDING && wait < 1000 => {
+                    std::thread::sleep(std::time::Duration::from_millis(wait));
+                    wait *= 2;
+                }
+                Err(_) => return None,
+            }
+        };
         let found = pixels_of(bitmap);
         let _ = DeleteObject(bitmap.into());
         let (w, h, mut px) = found.ok()?;
