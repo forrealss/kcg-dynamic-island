@@ -17,7 +17,7 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{E_PENDING, SIZE},
+        Foundation::SIZE,
         Graphics::Gdi::*,
         Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES,
         System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
@@ -137,6 +137,8 @@ pub fn picture(w: u32, h: u32, pixels: Vec<u8>) -> Picture {
     Picture { w, h, pixels, id: NEXT.fetch_add(1, Ordering::Relaxed) }
 }
 
+/// E_PENDING: datanya belum siap.
+const PENDING: u32 = 0x8000_000A;
 /// Membaca langsung; dipanggil dari thread yang COM-nya sudah disiapkan sebagai STA.
 pub fn read(path: &str, size: u32, icon_only: bool) -> Option<Picture> {
     unsafe {
@@ -148,7 +150,7 @@ pub fn read(path: &str, size: u32, icon_only: bool) -> Option<Picture> {
             match item.GetImage(SIZE { cx: side, cy: side }, flags) {
                 Ok(b) => break b,
                 // Saat diminta beberapa thread sekaligus untuk pertama kali, Windows menjawab "belum siap".
-                Err(e) if e.code() == E_PENDING && wait < 1000 => {
+                Err(e) if e.code().0 as u32 == PENDING && wait < 1000 => {
                     std::thread::sleep(std::time::Duration::from_millis(wait));
                     wait *= 2;
                 }
