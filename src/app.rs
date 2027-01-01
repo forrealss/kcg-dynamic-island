@@ -2,7 +2,7 @@
 use crate::{
     Act, Clockwork, Daya, Field, FieldId, Page, ScrollId,
     clock::{self, unix_ms},
-    core::{lyrics, lyrics::Found, media::Track, notes::{Note, Notes}, prayer, quick, tasks::{Task, Tasks}, timers::{Plan, Timers}, weather, weather::Report},
+    core::{lyrics, lyrics::Found, media::Track, notes::{Note, Notes}, prayer, quick, tasks::{Task, Tasks}, timers::{Plan, Timers}, weather, weather::Report, zones},
     field::Go,
     geom::{Rect, rect},
     lang,
@@ -448,7 +448,7 @@ impl App {
     /// Selisih UTC di kota jadwal ibadah, dalam detik.
     pub fn place_offset(&self) -> i64 {
         let Some(p) = self.set.place.as_ref().filter(|_| self.set.worship == WorshipMode::Prayer) else { return clock::offset() };
-        prayer::fixed_offset(&p.zone).or_else(|| self.weather.as_ref().filter(|_| self.set.weather_place.is_none()).map(|w| w.offset)).unwrap_or_else(clock::offset)
+        prayer::fixed_offset(&p.zone).or_else(|| zones::find(&p.zone).map(|z| z.offset(unix_ms() / 1000))).or_else(|| self.weather.as_ref().filter(|_| self.set.weather_place.is_none()).map(|w| w.offset)).unwrap_or_else(clock::offset)
     }
     pub fn worship_source(&self) -> Option<prayer::Source<'_>> {
         let s = &self.set;
@@ -1007,6 +1007,9 @@ impl App {
         if self.page == Page::Notes {
             self.save_note();
             self.notes.tidy();
+        }
+        if self.page == Page::Tasks {
+            quick::forget();
         }
     }
 
@@ -2130,6 +2133,40 @@ const MOST_TEXT: usize = 40_000;
 
 fn note_text() -> Txt {
     Txt::new(14.0, BLUE).wrap().top()
+}
+
+#[cfg(test)]
+#[test]
+fn nada_peringatan_diulang_sampai_lima_kali() {
+    let mut a = App::trial("nada");
+    a.announce(Alert { repeat_sound: true, persistent: true, ..Alert::new("", "Waktunya minum", "") }, 0.0);
+    assert_eq!(a.again, (6000.0, 0));
+    for i in 1..=5 {
+        a.step(i as f64 * 6001.0);
+        assert_eq!(a.again.1, i);
+    }
+    assert!(a.again.0 == f64::MAX && a.alert.is_some());
+    a.act(Act::Dismiss);
+    assert!(a.alert.is_none() && a.again == (f64::MAX, 0));
+    let _ = std::fs::remove_dir_all(a.folder());
+}
+
+/// Pindah halaman berarti pesannya sudah dilihat; yang berikutnya menunggu notch tertutup, seperti versi C#.
+#[cfg(test)]
+#[test]
+fn peringatan_di_halamannya_ditinggalkan() {
+    let mut a = App::trial("pindah-halaman");
+    a.announce(Alert { page: Some(Page::Reminders), persistent: true, ..Alert::new("", "Minum obat", "") }, 0.0);
+    a.announce(Alert::new("", "Berikutnya", ""), 0.0);
+    assert!(a.page == Page::Reminders && a.card().is_none() && a.ctl.open);
+    a.act(Act::Nav(Page::Home));
+    assert!(a.alert.is_none() && a.alerts.len() == 1 && a.ctl.open && a.page == Page::Home);
+    a.ctl.close();
+    for i in 1..=8 {
+        a.step(i as f64 * 100.0);
+    }
+    assert!(a.card().is_some_and(|x| x.title == "Berikutnya"));
+    let _ = std::fs::remove_dir_all(a.folder());
 }
 
 #[cfg(test)]
