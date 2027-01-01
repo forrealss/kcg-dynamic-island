@@ -114,7 +114,7 @@ impl App {
 }
 
 /// Aplikasi yang tersemat di taskbar Windows, sebagai isi Dock. Dipanggil dari thread STA.
-fn taskbar_items(folder: &str) -> Vec<DockItem> {
+pub fn taskbar_items(folder: &str) -> Vec<DockItem> {
     let known = AppMatch::new(apps::installed().into_iter().map(|a| KnownApp { name: a.name, target: a.target, path: a.path }));
     shortcuts::pinned().iter().map(|p| actions::keep(folder, p, &known)).collect()
 }

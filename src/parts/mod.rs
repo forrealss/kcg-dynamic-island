@@ -31,6 +31,7 @@ pub mod reminders;
 pub mod running;
 pub mod search;
 pub mod sensor;
+pub mod sharing;
 pub mod shelf;
 pub mod stack;
 pub mod stage;
@@ -188,6 +189,7 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(dock::Dock::default())),
         Some(Box::new(picker::Picker::default())),
         Some(Box::new(places::Places::default())),
+        Some(Box::new(sharing::Sharing)),
         Some(Box::new(stage::Stage::default())),
         Some(Box::new(prompter::Prompter::new(store.0.clone()))),
         Some(Box::new(preview::Preview::default())),

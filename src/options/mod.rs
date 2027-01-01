@@ -1387,6 +1387,15 @@ impl App {
     pub fn option_photo(&mut self, section: usize) -> Option<Surface> {
         self.option_photo_at(section, 0.0)
     }
+    /// Kabar yang sedang tampil, dan apakah bisa diurungkan.
+    pub fn options_said(&self) -> Option<(&str, bool)> {
+        self.options.as_ref().and_then(|o| Some((o.said.as_ref()?.0.as_str(), o.undo.is_some())))
+    }
+    pub fn undo_options(&mut self) {
+        if let Some(before) = self.options.as_mut().and_then(|o| o.undo.take()) {
+            self.change(|s| *s = before);
+        }
+    }
     /// Bagian yang panjang digulir dulu; nilai yang terlalu besar berarti sampai ke bawah.
     pub fn option_photo_at(&mut self, section: usize, scroll: f32) -> Option<Surface> {
         if self.options.is_none() {

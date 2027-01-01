@@ -4,7 +4,7 @@ use crate::{
     Page,
     app::{Alert, App, Hud},
     clock,
-    core::{prayer::{NAMES, method_name}, water::volume},
+    core::{layout, prayer::{NAMES, method_name}, water::volume},
     pages::control::module_name,
     settings::*,
     parts::{Call, widget_art},
@@ -192,11 +192,17 @@ fn general(r: &mut Rows, a: &App) {
         let x = r.item(p.name, Editor::Buttons(vec![("Pakai", Action::Do(Cmd::Preset(i)))]));
         (x.note, x.icon) = (Some(p.note), Some(p.icon));
     }
+    crate::parts::sharing::rows(r);
     crate::parts::sensor::rows(r, a);
     r.head("Pindahkan tata letak");
     r.action("Simpan tata letak ini ke berkas", "Ekspor", Cmd::Export);
     r.action("Pakai tata letak dari berkas", "Impor", Cmd::Import);
-    r.note("Berkasnya tidak memuat lokasi, jadwal kustom, catatan, atau data pribadi lain.");
+    r.note("Berkasnya tidak memuat kalender, lokasi, catatan, API key, atau data pribadi lain.");
+}
+
+/// Folder pengguna, yang namanya tidak ikut tersimpan di berkas tata letak.
+fn profile() -> String {
+    std::env::var("USERPROFILE").unwrap_or_default()
 }
 
 fn look(r: &mut Rows, a: &App) {
@@ -572,7 +578,7 @@ impl App {
                 self.say("Susunan Ringkas dipakai.", Some(before));
             }
             Cmd::Export => {
-                if let (Some(path), Some(text)) = (shell::save_file(owner, "Simpan tata letak", "Tata letak HanzDeck.json", ("JSON", "*.json")), layout(&self.set)) {
+                if let (Some(path), Some(text)) = (shell::save_file(owner, "Simpan tata letak", "Tata letak HanzDeck.json", ("JSON", "*.json")), layout::write_file(&self.set, &profile())) {
                     let ok = std::fs::write(path, text).is_ok();
                     self.say(if ok { "Tata letak disimpan." } else { "Berkasnya tidak bisa ditulis. Pilih folder lain." }, None);
                 }
@@ -580,10 +586,10 @@ impl App {
             Cmd::Import => {
                 let Some(path) = shell::pick_file(owner, "Pilih berkas tata letak", ("JSON", "*.json")) else { return };
                 let small = std::fs::metadata(&path).is_ok_and(|m| m.len() < 4_000_000);
-                match std::fs::read_to_string(&path).ok().filter(|_| small).and_then(|t| use_layout(&t, &self.set)) {
+                match std::fs::read_to_string(&path).ok().filter(|_| small).and_then(|t| layout::read_file(&t, &self.set, &profile(), &|p| std::path::Path::new(p).exists())) {
                     Some(next) => {
                         self.change(|s| *s = next);
-                        self.say("Tata letak dipakai.", Some(before));
+                        self.say("Tata letak dipakai. Aplikasi yang tidak ada di komputer ini dilewati.", Some(before));
                     }
                     None => self.say("Ini bukan berkas tata letak HanzDeck. Tidak ada yang diubah.", None),
                 }
