@@ -81,4 +81,16 @@ pub fn photos(a: &mut crate::app::App, shot: &dyn Fn(&mut crate::app::App, &str)
     (a.alert, a.set.alert_volume) = (None, keep);
     a.with::<Reminding>(|r, _| r.empty());
     both(a, Page::Reminders, "pengingat-kosong");
+
+    use super::money::Wallet;
+    let entry = crate::FieldId::Part("uang.baru");
+    a.set_field(entry, "makan malam 48.500 #kantor");
+    both(a, Page::Money, "uang");
+    a.set_field(entry, "");
+    point(a, Page::Money, "uang-petunjuk", (520.0, 170.0));
+    point(a, Page::Money, "uang-tunjuk", (200.0, 200.0));
+    a.with::<Wallet>(|w, _| w.sample(false));
+    both(a, Page::Money, "uang-sedikit");
+    a.with::<Wallet>(|w, _| w.empty());
+    both(a, Page::Money, "uang-kosong");
 }

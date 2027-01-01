@@ -8,6 +8,7 @@ pub mod coding;
 pub mod color;
 pub mod kit;
 pub mod menu;
+pub mod money;
 pub mod notices;
 pub mod prompter;
 pub mod reminders;
@@ -132,6 +133,7 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(tasks::TaskAlerts::default())),
         Some(Box::new(water::Drink::new(store))),
         Some(Box::new(reminders::Reminding::new(store))),
+        Some(Box::new(money::Wallet::default())),
         Some(Box::new(chat::Chat::new(&store.0))),
         Some(Box::new(translate::Translate::default())),
         Some(Box::new(coding::Coding::new(&store.0))),
@@ -230,6 +232,7 @@ pub fn samples(a: &mut App) {
     a.with::<shelf::Shelf>(|s, _| s.sample());
     a.with::<water::Drink>(|d, _| d.sample());
     a.with::<reminders::Reminding>(|r, _| r.sample());
+    a.with::<money::Wallet>(|w, _| w.sample(true));
 }
 
 /// Foto halaman dalam keadaan yang tidak langsung terlihat.
