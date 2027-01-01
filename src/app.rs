@@ -2422,7 +2422,7 @@ fn film(mut a: App, ffmpeg: &std::ffi::OsStr, to: &Path) {
 }
 
 #[cfg(test)]
-fn sample_stats() -> Stats {
+pub fn sample_stats() -> Stats {
     Stats { battery: Some(82), plugged: false, saver: false, minutes_left: Some(312), cpu: Some(18), ram: 46, ram_used: 7.3, ram_total: 15.8 }
 }
 
@@ -2471,7 +2471,7 @@ impl App {
 }
 
 #[cfg(test)]
-fn bmp(s: &Surface) -> Vec<u8> {
+pub fn bmp(s: &Surface) -> Vec<u8> {
     let px = on_wallpaper(s);
     let mut out = vec![b'B', b'M'];
     let n = |v: i32| v.to_le_bytes();

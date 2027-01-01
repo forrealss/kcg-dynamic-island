@@ -162,6 +162,10 @@ pub fn pick_file(owner: HWND, title: &str, kind: (&str, &str)) -> Option<String>
 pub fn pick_kinds(owner: HWND, title: &str, kinds: &[(&str, &str)]) -> Option<String> {
     dialog(owner, &FileOpenDialog, title, kinds, None, FOS_FILEMUSTEXIST)
 }
+/// Berkas apa saja; pintasan dipilih sebagai pintasannya, bukan tujuannya.
+pub fn pick_any(owner: HWND, title: &str) -> Option<String> {
+    dialog(owner, &FileOpenDialog, title, &[], None, FOS_FILEMUSTEXIST | FOS_NODEREFERENCELINKS)
+}
 pub fn pick_folder(owner: HWND, title: &str) -> Option<String> {
     dialog(owner, &FileOpenDialog, title, &[], None, FOS_PICKFOLDERS)
 }

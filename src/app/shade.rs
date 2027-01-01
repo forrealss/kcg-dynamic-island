@@ -81,6 +81,15 @@ impl Board {
         let m = ((x as f32 - ox) / z, (y as f32 - oy) / z);
         self.hits.iter().any(|h| h.area.has(m))
     }
+    /// Yang akan dijalankan bila titik ini diklik (piksel jendela).
+    pub fn act_at(&self, (z, ox, oy): View, x: i32, y: i32) -> Option<Act> {
+        let m = ((x as f32 - ox) / z, (y as f32 - oy) / z);
+        self.hits.iter().rev().find(|h| h.area.has(m)).map(|h| h.act.clone())
+    }
+    /// Tekanan yang sedang berlangsung tidak lagi menjadi klik, misalnya karena menjadi seretan.
+    pub fn let_go(&mut self) {
+        self.pressed = None;
+    }
     pub fn scroll_to(&mut self, id: ScrollId, at: f32) {
         self.scrolls.insert(id, at);
     }

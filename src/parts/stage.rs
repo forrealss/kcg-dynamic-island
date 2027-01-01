@@ -329,7 +329,9 @@ fn lane(monitor: Monitor) -> Option<Lane> {
 /// Satu kartu per jendela menurut urutan Dock, termasuk yang aktif. Jendela yang tak ditampilkan Dock tetap tersedia.
 fn windows(a: &App, device: &str) -> (Vec<(isize, KnownApp, String)>, isize) {
     let Some(r) = a.part::<Running>() else { return (vec![], 0) };
-    let all: Vec<_> = r.apps.iter().flat_map(|x| x.windows.iter().filter(|w| w.monitor == device).map(|w| (w.hwnd, x.app.clone(), w.title.clone()))).collect();
+    let mut all: Vec<_> = r.apps.iter().flat_map(|x| x.windows.iter().filter(|w| w.monitor == device).map(|w| (w.hwnd, x.app.clone(), w.title.clone()))).collect();
+    let order = a.dock_order();
+    all.sort_by_key(|w| order.iter().position(|o| *o == w.0).unwrap_or(usize::MAX));
     (all, r.active())
 }
 

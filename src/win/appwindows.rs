@@ -146,6 +146,10 @@ pub fn topmost(hwnd: isize) -> bool {
 pub fn set_topmost(hwnd: isize, on: bool) {
     let _ = unsafe { SetWindowPos(h(hwnd), Some(if on { HWND_TOPMOST } else { HWND_NOTOPMOST }), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) };
 }
+/// Menaruh jendela tepat di belakang jendela lain; ikut selalu di atas bila jendela itu juga.
+pub fn place_below(hwnd: isize, above: isize) {
+    let _ = unsafe { SetWindowPos(h(hwnd), Some(h(above)), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+}
 /// Sama seperti menekan tombol silang: aplikasinya masih bisa bertanya soal pekerjaan yang belum disimpan.
 /// Salah bila Windows menolaknya, yaitu untuk aplikasi yang berjalan sebagai administrator.
 pub fn close(hwnd: isize) -> bool {

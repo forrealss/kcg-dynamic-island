@@ -5,6 +5,7 @@
 //! Untuk menambah fitur: buat berkasnya, lalu daftarkan di `all`.
 pub mod bar;
 pub mod color;
+pub mod dock;
 pub mod dock_icons;
 pub mod flyout;
 pub mod glass;
@@ -12,6 +13,7 @@ pub mod links;
 pub mod marks;
 pub mod menu;
 pub mod notices;
+pub mod picker;
 pub mod pictures;
 pub mod prompter;
 pub mod running;
@@ -136,6 +138,8 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(start::Start::default())),
         Some(Box::new(bar::Bar::default())),
         Some(Box::new(pictures::Pictures::default())),
+        Some(Box::new(dock::Dock::default())),
+        Some(Box::new(picker::Picker::default())),
         Some(Box::new(stage::Stage::default())),
         Some(Box::new(prompter::Prompter::new(store.0.clone()))),
         Some(Box::new(color::ColorCamera::default())),

@@ -838,6 +838,51 @@ impl App {
         }
     }
 
+    /// Judul dan semua baris yang bisa diklik di panel yang terbuka.
+    #[cfg(test)]
+    pub fn flyout_labels(&mut self) -> Vec<String> {
+        let mut out = vec![];
+        self.with::<Flyouts>(|p, a| {
+            let mut sheet = Sheet::default();
+            (p.open.as_ref().expect("panelnya terbuka").fill)(a, &mut sheet);
+            out = sheet.0.iter().filter_map(|r| if let Row::Title(t) | Row::Button(t, _) | Row::Item(Item { label: t, .. }) = r { Some(t.clone()) } else { None }).collect();
+        });
+        out
+    }
+    /// Mengeklik baris atau tombol ini.
+    #[cfg(test)]
+    pub fn flyout_press(&mut self, label: &str) {
+        let mut found: Option<Run> = None;
+        self.with::<Flyouts>(|p, a| {
+            let mut sheet = Sheet::default();
+            (p.open.as_ref().expect("panelnya terbuka").fill)(a, &mut sheet);
+            let keep = sheet.0.iter().find_map(|r| match r {
+                Row::Item(i) if i.label == label => {
+                    found = i.spot.click.clone();
+                    Some(i.spot.keep)
+                }
+                Row::Button(t, run) if t == label => {
+                    found = Some(run.clone());
+                    Some(false)
+                }
+                _ => None,
+            });
+            if keep == Some(false) {
+                p.close(a, true);
+            }
+        });
+        let Some(run) = found else { panic!("tidak ada baris {label}") };
+        run(self);
+        self.run_soon();
+    }
+    /// Mengganti isi kolom ketiknya.
+    #[cfg(test)]
+    pub fn flyout_type(&mut self, text: &str) {
+        self.flyout_photo();
+        if let Some((f, ..)) = self.part_mut::<Flyouts>().and_then(|p| p.open.as_mut()).and_then(|f| f.typed.as_mut()) {
+            f.set(text);
+        }
+    }
     /// Gambar panel yang sedang terbuka, untuk memeriksa tampilannya.
     #[cfg(test)]
     pub fn flyout_photo(&mut self) -> Option<Surface> {

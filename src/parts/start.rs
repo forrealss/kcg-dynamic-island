@@ -13,7 +13,7 @@ use crate::{
     motion::Anim,
     news::News,
     options::{List, Rows},
-    settings::{BarItem, DockItem, DockKind, DockMaterial, Settings, StartLogo, StartPlace, StartSize, StartStyle},
+    settings::{BarItem, DockItem, DockMaterial, Settings, StartLogo, StartPlace, StartSize, StartStyle},
     theme::Theme,
     ui::Ui,
     win::{
@@ -89,6 +89,8 @@ pub struct Start {
     held: Option<bool>,
     seeding: bool,
     outside: bool,
+    /// Aplikasi yang sedang ditekan dan tempat tekanannya.
+    press: Option<(usize, i32, i32)>,
 }
 
 fn act(what: &'static str, n: usize) -> Act {
@@ -536,13 +538,10 @@ impl Part for Start {
             }
             "dock" => {
                 if let Some(app) = self.entries.get(i).map(|e| e.app.clone()) {
-                    a.change(|s| {
-                        // Aplikasi baru menyusul aplikasi tersemat yang terakhir.
-                        let at = s.dock_items.iter().rposition(|d| matches!(d.kind, DockKind::App | DockKind::Group)).map_or(s.dock_items.len(), |x| x + 1);
-                        s.dock_items.insert(at, DockItem { program: app.path, ..DockItem::app(&app.name, &app.target) });
-                    });
+                    super::dock::pin_to_dock(a, &app.name, &app.target, &app.path);
                 }
             }
+            "tambah" => a.pick_app(|a, item| a.change(|s| s.start_pins.push(DockItem::app(&item.name, &item.target)))),
             "lokasi" => {
                 if let Some(path) = self.entries.get(i).map(|e| e.app.path.clone()) {
                     self.launch(a, "explorer.exe", &format!("/select,\"{path}\""), now);
@@ -597,6 +596,22 @@ impl Part for Start {
             pane => {
                 let (mut board, view) = (std::mem::take(&mut self.board), self.view());
                 let empty = matches!(pane, Pane::Up(x, y) if !board.hits_at(view, x, y));
+                match pane {
+                    Pane::Down(x, y) => {
+                        let on = board.act_at(view, x, y);
+                        self.press = if let Some(Act::Part("mulai", "pilih", n)) = on { Some((n as usize, x, y)) } else { None };
+                    }
+                    // Aplikasinya bisa diseret ke Dock untuk disematkan.
+                    Pane::Move(x, y) => {
+                        let far = |p: &(usize, i32, i32)| ((x - p.1) as f32).hypot((y - p.2) as f32) >= 8.0 * view.0;
+                        if let Some(e) = self.press.take_if(|p| far(p)).and_then(|p| self.entries.get(p.0)) {
+                            board.let_go();
+                            a.carry_app(&e.app.name, &e.app.target);
+                        }
+                    }
+                    Pane::Up(..) => self.press = None,
+                    _ => {}
+                }
                 // Klik di tempat kosong tidak melepas kolom ketiknya: mengetik selalu mencari.
                 a.board_input(&mut board, view, &layer, pane);
                 board.set_focus(Some(search::FIELD));
@@ -776,12 +791,16 @@ fn rows(a: &App, r: &mut Rows) {
     for (i, p) in s.start_pins.iter().enumerate() {
         r.listed(&p.name, List::Pins, i, |s, i| drop(s.start_pins.remove(i)));
     }
+    r.call("Aplikasi, berkas, folder, atau alamat web", "Tambah sematan", ("mulai", "tambah", 0));
     r.call("Samakan dengan Menu Mulai Windows", "Ambil ulang", ("mulai", "ulang", 0));
 }
 
 impl App {
     /// Tombol Menu Mulai di layar ini: di Dock, atau di bar atas.
     fn start_button(&self, device: &str) -> Option<Anchor> {
+        if let Some(center) = self.dock_start(device) {
+            return Some(Anchor { device: device.into(), center, from_top: false });
+        }
         (self.set.bar_on && self.set.bar_left.contains(&BarItem::Logo)).then(|| Anchor { device: device.into(), center: 0.0, from_top: true })
     }
 }

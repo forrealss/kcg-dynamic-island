@@ -23,10 +23,10 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use windows::{
     Win32::{
-        Foundation::{ERROR_ALREADY_EXISTS, GetLastError, LPARAM, WPARAM},
+        Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, LPARAM, WPARAM},
         System::{
             Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
-            Threading::CreateMutexW,
+            Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE},
         },
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
@@ -183,8 +183,21 @@ pub enum Act {
     Refresh,
 }
 
+const SINGLE: windows::core::PCWSTR = w!("HanzDeckRust.Satu");
+
+/// HanzDeck sudah berjalan, dengan folder data yang biasa.
+fn running() -> bool {
+    unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, SINGLE).map(|h| CloseHandle(h)).is_ok() }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Penjaga taskbar dan pemulihannya: tanpa tampilan, dan selesai sendiri.
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [win::taskbar::WATCH, process, folder, original] => return win::taskbar::watch(process.parse().unwrap_or(0), folder.as_ref(), original == "1"),
+        [win::taskbar::RECOVER, folder] => return win::taskbar::recover(folder.as_ref(), running),
+        _ => {}
+    }
     let after = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(PathBuf::from);
     // Folder data sendiri berarti salinan yang berdiri sendiri, misalnya untuk mencoba tanpa mengganggu yang sedang dipakai.
     let own = after("--data");
@@ -194,7 +207,7 @@ fn main() {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         // Dijalankan dua kali berarti meminta yang sudah berjalan memperlihatkan diri.
-        let lock = CreateMutexW(None, false, w!("HanzDeckRust.Satu"));
+        let lock = CreateMutexW(None, false, SINGLE);
         if single && lock.is_ok() && GetLastError() == ERROR_ALREADY_EXISTS {
             if let Ok(hwnd) = FindWindowW(win::window::CLASS, None) {
                 let _ = PostMessageW(Some(hwnd), win::window::WM_SHOW, WPARAM(0), LPARAM(0));

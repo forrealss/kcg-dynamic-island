@@ -258,6 +258,9 @@ impl Strip {
     pub fn set(&mut self, items: Vec<BarItem>, height: f32, tall: f32) {
         (self.items, self.button, self.tall) = (items, height - 4.0, tall);
     }
+    pub fn set_height(&mut self, height: f32, tall: f32) {
+        (self.button, self.tall) = (height - 4.0, tall);
+    }
     pub fn width(&self) -> f32 {
         self.cells.last().map_or(0.0, |c| c.x + c.w)
     }
@@ -744,6 +747,15 @@ impl Strip {
                 a.close_windows(&[active]);
             });
         });
+    }
+}
+
+#[cfg(test)]
+impl Strip {
+    /// Titik tengah ikon ini, dihitung dari sudut kiri atas deretannya.
+    pub fn middle_of(&self, item: BarItem) -> Option<(f32, f32)> {
+        let i = self.cells.iter().position(|c| c.item == item)?;
+        Some((self.area(i).cx(), self.area(i).cy()))
     }
 }
 

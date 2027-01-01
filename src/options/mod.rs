@@ -38,8 +38,6 @@ pub enum Cmd {
     TryAlert,
     TryTone,
     TryHud,
-    AddFile,
-    AddFolder,
     AzanFile,
     FillTimes,
 }
@@ -74,11 +72,14 @@ pub enum List {
     Pins,
     BarLeft,
     BarRight,
+    Dock,
 }
 
 pub struct Item {
     pub label: String,
     pub note: Option<&'static str>,
+    /// Keterangan redup di kiri tombolnya, misalnya nama folder yang dipilih.
+    pub value: Option<String>,
     pub icon: Option<(&'static str, &'static str)>,
     /// Daftar dan nomornya; None di nomor berarti sedang disembunyikan.
     pub grip: Option<(List, Option<usize>)>,
@@ -622,7 +623,11 @@ impl App {
                     && let Some((_, set)) = options.get(n)
                 {
                     let (set, tone) = (set.clone(), item(row).is_some_and(|i| i.label == "Nada"));
+                    let full = item(row).is_some_and(|i| i.label == crate::parts::dock::EXTRA) && self.set.dock_items.len() >= crate::parts::dock::MOST;
                     self.change(|s| set(s));
+                    if full {
+                        self.say(crate::lang::t("Dock sudah penuh, lepas isi lain dulu"), None);
+                    }
                     if tone {
                         self.command(Cmd::TryTone, now);
                     }
@@ -678,6 +683,7 @@ impl App {
                 List::Pins => shift(&mut s.start_pins, from, to),
                 List::BarLeft => shift(&mut s.bar_left, from, to),
                 List::BarRight => shift(&mut s.bar_right, from, to),
+                List::Dock => shift(&mut s.dock_items, from, to),
             });
         }
     }
@@ -904,7 +910,8 @@ impl Options {
         if on && self.over(r) {
             g.fill(r, 8.0, look.wash);
         }
-        g.text(label, r, Txt::new(13.0, look.ink.fade(share)).center());
+        let style = if is_icon(label) { Txt::icon(12.0, look.ink.fade(share)) } else { Txt::new(13.0, look.ink.fade(share)).center() };
+        g.text(label, r, style);
         if on {
             self.hits.push((r, hit));
         }
@@ -985,6 +992,11 @@ impl Options {
         }
         let side = editor_width(g, &item.editor, at.w);
         let editor = at.cut_right(side);
+        if let Some(value) = &item.value {
+            let w = g.width(value, Txt::new(13.0, look.muted)).min(200.0) + 1.0;
+            at.cut_right(10.0);
+            g.text(value, at.cut_right(w), Txt::new(13.0, look.muted));
+        }
         at.cut_right(16.0);
         if let Some((_, index)) = item.grip {
             let b = at.cut_left(26.0);
@@ -1218,8 +1230,12 @@ fn draw_field(g: &Gfx, look: &Look, f: &Field, r: Rect, lines: bool, caret: Opti
     g.unclip();
 }
 
+/// Tombol berisi huruf ikon Windows, bukan tulisan.
+fn is_icon(label: &str) -> bool {
+    label.starts_with(|c| ('\u{E000}'..='\u{F8FF}').contains(&c))
+}
 fn button_width(g: &Gfx, label: &str) -> f32 {
-    g.width(label, Txt::new(13.0, WHITE)) + 30.0
+    if is_icon(label) { 32.0 } else { g.width(label, Txt::new(13.0, WHITE)) + 30.0 }
 }
 
 fn editor_width(g: &Gfx, e: &Editor, room: f32) -> f32 {
@@ -1255,11 +1271,15 @@ fn row_height(g: &Gfx, r: &Row, w: f32) -> f32 {
 impl App {
     /// Satu bagian Pengaturan seperti yang terlihat di jendelanya.
     pub fn option_photo(&mut self, section: usize) -> Option<Surface> {
+        self.option_photo_at(section, 0.0)
+    }
+    /// Bagian ini setelah digulir sejauh `scroll`.
+    pub fn option_photo_at(&mut self, section: usize, scroll: f32) -> Option<Surface> {
         if self.options.is_none() {
             self.open_options(None);
         }
         let mut o = self.options.take()?;
-        (o.section, o.scroll) = (section, 0.0);
+        (o.section, o.scroll) = (section, scroll);
         let (w, h) = o.frame.size();
         let s = Surface::new(w, h).ok()?;
         self.options = Some(o);
