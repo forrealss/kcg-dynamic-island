@@ -509,3 +509,43 @@ fn window_key(a: &mut App, id: isize) -> bool {
     });
     before != a.set.dock_items
 }
+
+#[test]
+fn dock_yang_diam_tidak_bekerja() {
+    let mut a = app();
+    start(&mut a, true);
+    let id = a.part::<Dock>().unwrap().windows[0].layer.id();
+    // Meniru lingkaran utama: `step` hanya dipanggil pada waktu yang diminta `wake`.
+    let run = |a: &mut App, from: f64| {
+        let (mut now, mut frames) = (from, 0);
+        while let Some(t) = a.part::<Dock>().unwrap().wake(a, now) {
+            now = now.max(t);
+            a.with::<Dock>(|d, a| d.step(a, now));
+            frames += 1;
+            assert!(frames < 900, "Dock tidak pernah diam");
+        }
+        (frames, now)
+    };
+    let from = a.now() + 5000.0;
+    let (_, now) = run(&mut a, from);
+    assert_eq!(run(&mut a, now + 1000.0).0, 0, "tidak ada yang berubah, jadi tidak ada yang dikerjakan");
+
+    let notes = find(&mut a, |t| t.kind() == DockKind::Notes);
+    let (x, y) = middle(&mut a, notes);
+    let input = |a: &mut App, pane: Pane, now: f64| a.with::<Dock>(|d, a| assert!(d.layer(a, id, pane, now)));
+    let client = with(&mut a, |w, _, _| w.client((x, y)));
+    input(&mut a, Pane::Move(client.0, client.1), now + 2000.0);
+    let (frames, now) = run(&mut a, now + 2000.0);
+    assert!(frames > 5, "membesar sedikit demi sedikit: {frames}");
+    assert_eq!(with(&mut a, |w, _, _| w.tile_at((x, y))), Some(notes));
+    assert_eq!(run(&mut a, now + 500.0).0, 0, "mouse diam di atas ikon");
+    input(&mut a, Pane::Leave, now + 1000.0);
+    let (frames, end) = run(&mut a, now + 1000.0);
+    assert!(frames > 5 && end > now + 1160.0, "kembali kecil setelah jeda sebentar");
+    assert_eq!(run(&mut a, end + 1.0).0, 0);
+
+    // Aplikasi berjalan berubah: cukup satu kali penataan, tanpa berputar terus.
+    a.with::<Running>(|r, _| r.version += 1);
+    assert!(run(&mut a, end + 50.0).0 < 20);
+    clean(a);
+}

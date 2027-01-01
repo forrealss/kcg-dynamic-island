@@ -106,7 +106,8 @@ impl View {
             c => hex(c),
         };
         let wanted = s.bar_material == DockMaterial::Glass;
-        let picture = a.glass(&self.monitor, if wanted { 70 } else { 0 });
+        // Selama yang baru dihitung, misalnya setelah wallpaper berganti, yang lama tetap dipakai.
+        let picture = a.glass(&self.monitor, if wanted { 70 } else { 0 }).or(self.glass.take());
         let behind = picture.as_deref().map_or([0.0; 3], top_color);
         let dark = needs_dark_text([self.tint.r, self.tint.g, self.tint.b], s.bar_opacity, behind);
         self.theme = if dark == light { a.th } else { glass::theme(&s, dark) };

@@ -57,7 +57,6 @@ pub struct Status {
     seen: String,
 }
 
-#[allow(dead_code)]
 impl App {
     /// Mulai atau berhenti memantau keadaan untuk deretan ini; `who` nama pemakainya.
     pub fn use_status(&mut self, who: &'static str, on: bool) {

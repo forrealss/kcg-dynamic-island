@@ -68,7 +68,6 @@ pub enum Icon {
 
 /// Ikon sebuah aplikasi, paling besar `px` piksel. `custom` berkas pilihan pengguna; kosong berarti ikon aslinya.
 /// Paket ikonnya menurut pengaturan Dock. None selama belum siap.
-#[allow(dead_code)]
 pub fn dock_icon(a: &App, target: &str, name: &str, custom: &str, px: u32) -> Option<Arc<Picture>> {
     match look(a, target, name, custom, px) {
         Icon::Ready(p) => Some(p),
@@ -76,7 +75,6 @@ pub fn dock_icon(a: &App, target: &str, name: &str, custom: &str, px: u32) -> Op
     }
 }
 /// Seperti `dock_icon`, tetapi yang belum siap dibedakan dari yang tidak punya ikon.
-#[allow(dead_code)]
 pub fn look(a: &App, target: &str, name: &str, custom: &str, px: u32) -> Icon {
     want(&a.link(), Key { target: target.into(), name: name.into(), custom: custom.into(), pack: a.set.dock_icon_folder.clone(), px })
 }
@@ -91,7 +89,6 @@ pub fn file(a: &App, path: &str, px: u32) -> Option<Arc<Picture>> {
     }
 }
 /// Melupakan ikon yang gambarnya berubah menurut isinya, misalnya Tempat Sampah.
-#[allow(dead_code)]
 pub fn forget(target: &str) {
     kept(|k| k.all.retain(|key, _| key.target != target));
 }
@@ -302,6 +299,19 @@ mod tests {
         let small = crop(&p, x, y, side);
         assert!((small.w, small.h) == (21, 21) && small.pixels[(21 * 10 + 1) * 4 + 3] == 255 && small.pixels[3] == 0);
         assert!(content(&icons::picture(8, 8, vec![255; 256])).is_none() && content(&icons::picture(8, 8, vec![0; 256])).is_none());
+    }
+
+    /// Hanya aplikasi bawaan Windows, supaya gambar periksanya tidak memuat aplikasi pribadi.
+    #[test]
+    #[ignore = "membaca ikon bawaan Windows di laptop ini"]
+    fn ikon_bawaan_windows_terbaca() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        for target in [r"shell:AppsFolder\Microsoft.Windows.Explorer", "shell:RecycleBinFolder", r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", r"C:\Windows\System32\charmap.exe"] {
+            let p = make(&Key { target: target.into(), name: String::new(), custom: String::new(), pack: String::new(), px: 77 }).unwrap();
+            let solid = p.pixels.chunks_exact(4).filter(|c| c[3] > 24).count() as f32 / (p.w * p.h) as f32;
+            println!("{}: {} x {}, terisi {:.0}%", target.rsplit('\\').next().unwrap(), p.w, p.h, solid * 100.0);
+            assert!(p.w >= 32 && solid > 0.3);
+        }
     }
 
     #[test]

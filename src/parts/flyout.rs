@@ -104,10 +104,6 @@ impl Canvas<'_, '_> {
         }
         if self.down == Some(me) { 0.7 } else { 1.0 }
     }
-    /// Mouse di atas daerah ini, juga di atas tombol kecil di dalamnya.
-    pub fn over(&self, r: Rect) -> bool {
-        self.ui.mouse.is_some_and(|m| r.has(m) && self.clip.is_none_or(|c| c.has(m)))
-    }
 }
 
 /// Satu baris yang bisa diklik.
@@ -121,7 +117,6 @@ pub struct Item {
     /// Tombol silang kecil di ujung kanan.
     close: Option<Spot>,
 }
-#[allow(dead_code)]
 impl Item {
     /// Keterangan redup di ujung kanan, misalnya pintasan keyboard.
     pub fn hint(&mut self, text: impl Into<String>) -> &mut Item {
@@ -171,7 +166,6 @@ enum Row {
 #[derive(Default)]
 pub struct Sheet(Vec<Row>);
 
-#[allow(dead_code)]
 impl Sheet {
     pub fn title(&mut self, text: impl Into<String>) {
         self.0.push(Row::Title(text.into()));
@@ -730,9 +724,9 @@ impl Part for Flyouts {
         let ((x, y), at) = (window::cursor(), f.at);
         let inside = x >= at.0 && y >= at.1 && x < at.0 + at.2 && y < at.1 + at.3;
         let pressed = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|k| window::held_now(*k));
-        // Jendela HanzDeck yang lain tidak mengambil fokus, jadi klik di sana harus dilihat sendiri.
+        // Jendela HanzDeck yang lain tidak mengambil fokus, jadi klik di sana harus dilihat sendiri, dan fokusnya dikembalikan.
         if pressed && !inside && f.down.is_none() && now - f.opened > 120.0 && !cfg!(test) {
-            return self.close(a, false);
+            return self.close(a, true);
         }
         if f.armed.is_some_and(|x| now - x.1 > 3000.0) {
             (f.armed, f.stale) = (None, true);
@@ -765,7 +759,6 @@ impl Part for Flyouts {
     }
 }
 
-#[allow(dead_code)]
 impl App {
     /// Membuka panel selebar `wide` di sebelah `beside`, menggantikan yang sedang terbuka.
     pub fn open_flyout(&mut self, beside: Beside, wide: f32, fill: impl Fn(&App, &mut Sheet) + 'static) {

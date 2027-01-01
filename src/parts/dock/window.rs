@@ -277,7 +277,8 @@ impl Window {
         (self.place, self.bar) = (s.dock_place, s.dock_layout == DockLayout::Taskbar);
         self.largest = if self.bar { 1.0 } else { s.dock_magnify as f64 / 100.0 };
         let (blur, wanted) = (s.dock_blur, s.dock_material == DockMaterial::Glass);
-        self.glass = if wanted { a.glass(&self.monitor, blur) } else { None };
+        // Selama yang baru dihitung, misalnya setelah wallpaper berganti, yang lama tetap dipakai.
+        self.glass = if wanted { a.glass(&self.monitor, blur).or(self.glass.take()) } else { None };
         self.sync(a, shared);
         self.refresh_status(a, shared, true);
         self.locate(a, false);
@@ -701,16 +702,16 @@ impl Window {
             match &found {
                 Some((tile, _)) if !a.set.dock_labels && !(shared.peek.is_open() && tile.kind() == DockKind::App && tile.running.is_some()) => {
                     self.bubble.text = tile.title(a);
+                    self.bubble.wide = a.gfx().width(&self.bubble.text, Txt::new(13.0, WHITE)).min(320.0) as f64 + 24.0;
                     self.bubble.alpha.go(now, 1.0, a.ms(90.0), Ease::Smooth);
                 }
                 _ => self.bubble.alpha.go(now, 0.0, a.ms(110.0), Ease::Smooth),
             }
         }
         let Some((_, slot)) = found else { return };
-        self.bubble.wide = a.gfx().width(&self.bubble.text, Txt::new(13.0, WHITE)).min(320.0) as f64 + 24.0;
-        let b = &mut self.bubble;
-        b.left = (left + slot.middle() - b.wide / 2.0).min(self.monitor.w as f64 / self.monitor.dpi as f64 - b.wide - 6.0).max(6.0);
-        b.top = icons - self.size * slot.scale - 30.0 - 8.0;
+        let (wide, whole) = (self.bubble.wide, self.wide());
+        self.bubble.left = (left + slot.middle() - wide / 2.0).min(whole - wide - 6.0).max(6.0);
+        self.bubble.top = icons - self.size * slot.scale - 30.0 - 8.0;
     }
 
     // ------------------------------------------------------------ menggambar
@@ -1092,6 +1093,10 @@ impl Window {
     }
     pub fn plate_top(&self) -> f64 {
         self.plate.y as f64
+    }
+    /// Kebalikan dari `at`.
+    pub fn client(&self, (x, y): Point) -> (i32, i32) {
+        ((x * self.dpi()).round() as i32 - self.shown.0, (y * self.dpi()).round() as i32 - self.shown.1)
     }
     pub fn hide_for_test(&mut self, on: bool) {
         self.hide = on;
