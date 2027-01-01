@@ -151,6 +151,8 @@ pub struct App {
     /// Kolom ketik yang terakhir digambar.
     fields_at: Vec<Drawn>,
     rights: Vec<Hit>,
+    /// Petunjuk untuk yang sedang ditunjuk: daerahnya, teksnya, kapan muncul, dan apakah sudah tampil.
+    tip: Option<(Rect, String, f64, bool)>,
     /// Jendela yang dipakai sebelum mengetik di notch.
     pub unsaved: bool,
     surface: Option<Surface>,
@@ -299,6 +301,7 @@ impl App {
             guest: None,
             fields_at: vec![],
             rights: vec![],
+            tip: None,
             unsaved: false,
             surface: None,
             progress: Anim::still(0.0),
@@ -547,6 +550,9 @@ impl App {
             soon(self.alert_until);
         }
         soon(self.again.0);
+        if let Some(t) = self.tip.as_ref().filter(|t| !t.3) {
+            soon(t.2);
+        }
         if let Some((_, until)) = &self.hud {
             soon(*until);
         }
@@ -633,6 +639,7 @@ impl App {
             self.hud = None;
             self.dirty = true;
         }
+        self.dirty |= self.tip.as_ref().is_some_and(|t| !t.3 && now >= t.2);
         self.each_part(|p, a| p.step(a, now));
         self.ring(now);
         if now - self.ticked >= 1000.0 {
@@ -1075,7 +1082,7 @@ impl App {
             g.unclip();
         }
         let shown = ((p - 0.55) / 0.45).clamp(0.0, 1.0);
-        let (mut out, mut fields, mut rights) = ((vec![], vec![]), vec![], vec![]);
+        let (mut out, mut fields, mut rights, mut tip) = ((vec![], vec![]), vec![], vec![], None);
         if shown > 0.0 {
             // Isinya ikut tumbuh dari tepi atas bersama bentuknya.
             let z = k * c * (0.92 + 0.08 * p.clamp(0.0, 1.0));
@@ -1106,6 +1113,14 @@ impl App {
                     pages::undo(&mut ui, text, rect(0.0, tall - 50.0, PANEL_WIDTH, 40.0));
                 }
             }
+            // Waktunya dihitung sejak mouse masuk ke daerah itu, bukan sejak gambar terakhir.
+            tip = ui.tip.take().filter(|_| self.pressed.is_none()).map(|(r, text, wait)| {
+                let at = self.tip.as_ref().filter(|t| (t.0, &t.1) == (r, &text)).map_or(now + wait, |t| t.2);
+                (r, text, at, now >= at)
+            });
+            if let (Some((_, text, _, true)), Some(m)) = (&tip, ui.mouse) {
+                pages::tip(&ui, text, m, rect(0.0, 0.0, PANEL_WIDTH, tall));
+            }
             out = (ui.hits, ui.scrolled);
             (fields, rights) = (ui.fields, ui.rights);
             // Indikator melayang di atas notch yang terbuka.
@@ -1121,7 +1136,7 @@ impl App {
         }
         g.end()?;
         (self.hits, self.scrolled) = out;
-        (self.fields_at, self.rights) = (fields, rights);
+        (self.fields_at, self.rights, self.tip) = (fields, rights, tip);
         Ok(())
     }
 
@@ -1420,7 +1435,7 @@ impl App {
     // ---------------------------------------------------------------- mengetik
 
     fn box_of(&self, id: FieldId) -> Drawn {
-        self.fields_at.iter().find(|f| f.id == id).copied().unwrap_or(Drawn { id, area: rect(0.0, 0.0, 300.0, 40.0), lines: false, size: 14.0, pad: 13.0 })
+        self.fields_at.iter().find(|f| f.id == id).copied().unwrap_or(Drawn { id, area: rect(0.0, 0.0, 300.0, 40.0), lines: false, size: 14.0, pad: 13.0, tail: 0.0 })
     }
     /// Kolomnya berbaris banyak.
     fn lines(&self, id: FieldId) -> bool {
@@ -1429,7 +1444,9 @@ impl App {
     /// Daerah teks di dalam kolomnya.
     fn room(&self, id: FieldId) -> Rect {
         let d = self.box_of(id);
-        d.area.inset(d.pad, if d.lines { 9.0 } else { 0.0 })
+        let mut r = d.area.inset(d.pad, if d.lines { 9.0 } else { 0.0 });
+        r.cut_right(d.tail);
+        r
     }
     fn layout(&self, id: FieldId) -> Option<windows::Win32::Graphics::DirectWrite::IDWriteTextLayout> {
         let (f, d) = (self.fields.get(&id)?, self.box_of(id));
@@ -1593,7 +1610,18 @@ impl App {
     /// Kolom satu baris dengan ukuran huruf dan jarak tepi sendiri.
     pub fn paint_field_sized(&self, ui: &mut Ui, r: Rect, id: FieldId, hint: &str, size: f32, pad: f32) {
         let empty = Field::default();
-        ui.field_at(Drawn { id, area: r, lines: false, size, pad }, self.fields.get(&id).unwrap_or(&empty), hint, self.focus == Some(id), self.caret_on());
+        ui.field_at(Drawn { id, area: r, lines: false, size, pad, tail: 0.0 }, self.fields.get(&id).unwrap_or(&empty), hint, self.focus == Some(id), self.caret_on());
+    }
+    /// Kolom satu baris dengan tombol kirim di dalamnya, yang muncul begitu ada isinya; Enter sama saja.
+    pub fn paint_entry(&self, ui: &mut Ui, r: Rect, id: FieldId, hint: &str, send: Act) {
+        let empty = Field::default();
+        let f = self.fields.get(&id).unwrap_or(&empty);
+        ui.field_at(Drawn { id, area: r, lines: false, size: 14.0, pad: 13.0, tail: 29.0 }, f, hint, self.focus == Some(id), self.caret_on());
+        if !f.text.is_empty() {
+            let (b, accent) = (rect(r.right() - 38.0, r.cy() - 15.0, 34.0, 30.0), ui.th.accent);
+            ui.icon_button(b, "\u{E710}", 15.0, accent, send, true);
+            ui.tip(b, lang::t("Tambah"), false);
+        }
     }
     pub fn caret_on(&self) -> bool {
         ((self.now() - self.typed) / 530.0) as i64 % 2 == 0
@@ -2063,7 +2091,7 @@ impl App {
     }
 
     /// Mengambil cuaca bila sudah lama; aman dipanggil sering.
-    fn ensure_weather(&mut self, force: bool) {
+    pub fn ensure_weather(&mut self, force: bool) {
         let now = unix_ms() / 1000;
         let Some(p) = self.weather_city().cloned() else { return };
         let fresh = self.weather.as_ref().is_some_and(|w| now - w.at < 1800);
@@ -2342,6 +2370,18 @@ fn sample_place() -> Place {
 
 #[cfg(test)]
 impl App {
+    /// Menaruh mouse di titik panel ini, untuk memotret yang hanya muncul saat ditunjuk.
+    pub fn aim(&mut self, at: Option<(f32, f32)>) {
+        let z = 1.5 * self.compact();
+        self.mouse = at.map(|(x, y)| (540.0 - PANEL_WIDTH / 2.0 * z + x * z, self.top() * 1.5 + y * z));
+        self.tip = None;
+    }
+    /// Petunjuk yang sedang ditunggu langsung tampil.
+    pub fn hurry(&mut self) {
+        if let Some(t) = &mut self.tip {
+            t.2 = 0.0;
+        }
+    }
     /// Untuk menguji fitur: folder data sementara, tanpa nada peringatan.
     pub fn trial(name: &str) -> App {
         let folder = std::env::temp_dir().join(format!("hanzdeck-{name}-{}", std::process::id()));

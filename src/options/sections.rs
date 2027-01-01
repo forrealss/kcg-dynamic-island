@@ -4,7 +4,7 @@ use crate::{
     Page,
     app::{Alert, App, Hud},
     clock,
-    core::prayer::{NAMES, method_name},
+    core::{prayer::{NAMES, method_name}, water::volume},
     pages::control::module_name,
     settings::*,
     parts::Call,
@@ -245,7 +245,7 @@ fn look(r: &mut Rows, a: &App) {
 }
 
 fn bar(r: &mut Rows, s: &Settings) {
-    let slots = [("Kosong", IdleSlot::Empty), ("Jam", IdleSlot::Clock), ("Tanggal", IdleSlot::Date), ("Baterai", IdleSlot::Battery), ("CPU", IdleSlot::Cpu), ("RAM", IdleSlot::Ram), ("Tugas hari ini", IdleSlot::Tasks)];
+    let slots = [("Kosong", IdleSlot::Empty), ("Jam", IdleSlot::Clock), ("Tanggal", IdleSlot::Date), ("Baterai", IdleSlot::Battery), ("CPU", IdleSlot::Cpu), ("RAM", IdleSlot::Ram), ("Tugas hari ini", IdleSlot::Tasks), ("Air minum", IdleSlot::Water)];
     r.0.push(Row::Preview);
     r.head("Bilah tertutup");
     r.choice("Kiri", &slots, s.left_slot, |s, v| s.left_slot = v);
@@ -258,7 +258,7 @@ fn bar(r: &mut Rows, s: &Settings) {
             ("Pulihkan", Rc::new(|s| (s.left_slot, s.center_slot, s.right_slot) = (IdleSlot::Clock, IdleSlot::Empty, IdleSlot::Battery))),
         ],
     );
-    r.choice("Cincin status", &[("Tanpa cincin", StatusRing::None), ("Baterai", StatusRing::Battery), ("Tugas selesai", StatusRing::Tasks)], s.ring, |s, v| s.ring = v);
+    r.choice("Cincin status", &[("Tanpa cincin", StatusRing::None), ("Baterai", StatusRing::Battery), ("Target air", StatusRing::Water), ("Tugas selesai", StatusRing::Tasks)], s.ring, |s, v| s.ring = v);
     r.toggle("Tampilkan persentase cincin", s.ring_percent, |s, v| s.ring_percent = v);
     r.head("Mata");
     r.toggle("Mata yang berkedip saat bagian tengah kosong", s.idle_eyes, |s, v| s.idle_eyes = v);
@@ -378,7 +378,28 @@ fn time(r: &mut Rows, s: &Settings) {
 fn daily(r: &mut Rows, s: &Settings) {
     r.head("Tugas");
     r.toggle("Ingatkan saat mulai dan tenggat", s.task_alerts, |s, v| s.task_alerts = v);
-    r.range("Jam pengingat tugas seharian", (4, 20, 1), s.task_morning_hour, hour, |s, v| s.task_morning_hour = v);
+    r.range("Pengingat tugas seharian", (4, 20, 1), s.task_morning_hour, hour, |s, v| s.task_morning_hour = v);
+    r.head("Air minum");
+    r.choice("Tampilan", &[("Cincin", WaterStyle::Ring), ("Klasik, gelas", WaterStyle::Classic)], s.water_style, |s, v| s.water_style = v);
+    r.range("Target harian", (500, 6000, 250), s.water_goal, volume, |s, v| s.water_goal = v);
+    r.range("Sekali minum", (50, 1000, 50), s.water_glass, volume, |s, v| s.water_glass = v);
+    r.toggle("Ingatkan minum", s.water_remind, |s, v| s.water_remind = v);
+    r.range("Jarak pengingat", (15, 240, 15), s.water_interval, minutes, |s, v| s.water_interval = v);
+    r.range("Aktif mulai pukul", (0, 22, 1), s.water_from, hour, |s, v| s.water_from = v);
+    r.range("Aktif sampai pukul", (1, 24, 1), s.water_to, hour, |s, v| s.water_to = v);
+    r.toggle("Ulangi bunyi sampai ditanggapi", s.water_repeat, |s, v| s.water_repeat = v);
+    r.toggle("Kirim juga sebagai notifikasi Windows", s.water_desktop, |s, v| s.water_desktop = v);
+    r.call("Catatan air hari ini", "Kosongkan", ("air", "kosongkan", 0));
+    r.head("Keuangan");
+    let symbol = match crate::lang::code() {
+        "id" => "Rp",
+        "ms" => "RM",
+        "ru" => "₽",
+        "es" => "€",
+        _ => "$",
+    };
+    r.entry("Simbol mata uang", &s.currency, symbol, |s, v| s.currency = v, |v| (1..=5).contains(&v.chars().count()));
+    r.note("Catatan keuangan hanya tersimpan di komputer ini dan tidak terhubung ke akun mana pun.");
 }
 
 fn place_row(r: &mut Rows, s: &Settings) {

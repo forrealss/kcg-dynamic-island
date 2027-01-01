@@ -49,7 +49,7 @@ pub fn typebox(a: &App, ui: &mut Ui, whole: Rect, text: Rect, id: FieldId, hint:
     }
     ui.hit(whole, Act::Focus(id));
     // Jaraknya sama dengan yang dihitung `App` untuk kolom berbaris banyak.
-    ui.fields.push(Drawn { id, area: rect(text.x - 13.0, text.y - 9.0, text.w + 26.0, text.h + 18.0), lines: true, size: 14.0, pad: 13.0 });
+    ui.fields.push(Drawn { id, area: rect(text.x - 13.0, text.y - 9.0, text.w + 26.0, text.h + 18.0), lines: true, size: 14.0, pad: 13.0, tail: 0.0 });
     if f.text.is_empty() {
         ui.text(hint, text, Txt { color: ui.th.faint, ..ui.plain(14.0).top() });
     }

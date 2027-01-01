@@ -206,6 +206,18 @@ pub fn alert(ui: &mut Ui, a: &Alert, image: Option<&Picture>, style: AlertStyle,
 }
 
 /// Bilah kecil di bawah setelah sesuatu dihapus.
+/// Petunjuk di dekat mouse, tetap di dalam panelnya.
+pub fn tip(ui: &Ui, text: &str, (x, y): (f32, f32), panel: Rect) {
+    let t = ui.plain(12.0).wrap().top();
+    let (w, h) = ui.g.measure(text, t, 420.0);
+    let (w, h) = (w.ceil() + 21.0, h.ceil() + 12.0);
+    let top = if y + 22.0 + h > panel.h - 6.0 { (y - h - 8.0).max(6.0) } else { y + 22.0 };
+    let b = rect(x.min(panel.w - w - 10.0).max(10.0), top, w, h);
+    ui.g.fill(b, 8.0, ui.th.panel);
+    ui.g.frame(b.inset(0.5, 0.5), 8.0, ui.th.track, 1.0);
+    ui.text(text, b.inset(10.0, 6.0), t);
+}
+
 pub fn undo(ui: &mut Ui, text: &str, r: Rect) {
     let wide = (ui.g.width(text, ui.plain(13.0)) + 124.0).min(480.0);
     let bar = r.center(wide, 36.0);

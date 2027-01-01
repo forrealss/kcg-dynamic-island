@@ -6,13 +6,16 @@
 pub mod chat;
 pub mod coding;
 pub mod color;
+pub mod kit;
 pub mod menu;
 pub mod notices;
 pub mod prompter;
+pub mod reminders;
 pub mod search;
 pub mod shelf;
 pub mod tasks;
 pub mod translate;
+pub mod water;
 
 use crate::{
     FieldId, Page,
@@ -127,6 +130,8 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(prompter::Prompter::new(store.0.clone()))),
         Some(Box::new(color::ColorCamera::default())),
         Some(Box::new(tasks::TaskAlerts::default())),
+        Some(Box::new(water::Drink::new(store))),
+        Some(Box::new(reminders::Reminding::new(store))),
         Some(Box::new(chat::Chat::new(&store.0))),
         Some(Box::new(translate::Translate::default())),
         Some(Box::new(coding::Coding::new(&store.0))),
@@ -223,6 +228,8 @@ pub fn samples(a: &mut App) {
     }
     a.with::<notices::Notices>(|n, _| n.sample());
     a.with::<shelf::Shelf>(|s, _| s.sample());
+    a.with::<water::Drink>(|d, _| d.sample());
+    a.with::<reminders::Reminding>(|r, _| r.sample());
 }
 
 /// Foto halaman dalam keadaan yang tidak langsung terlihat.
@@ -260,4 +267,5 @@ pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str)) {
         a.alert = None;
     }
     a.sample();
+    kit::photos(a, shot);
 }

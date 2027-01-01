@@ -5,8 +5,10 @@ use crate::{
     core::lyrics::Found,
     geom::{Rect, rect},
     gfx::{Gfx, Txt},
+    lang,
     motion::Ease,
     pages,
+    parts::water::Drink,
     settings::{EyeStyle, FullscreenMode, IdleSlot, NotchTrigger, StatusRing},
     theme::{Color, ORANGE, RED, Theme, WHITE, rgba},
     win::window,
@@ -294,6 +296,7 @@ impl App {
             IdleSlot::Cpu => self.stats.cpu.map_or(String::new(), |c| format!("CPU {c}%")),
             IdleSlot::Ram => format!("RAM {}%", self.stats.ram),
             IdleSlot::Tasks => format!("{} tugas", self.tasks.left_today(local)),
+            IdleSlot::Water => self.part::<Drink>().map_or(String::new(), |d| format!("{} {}%", lang::t("Air"), (d.progress(&self.set) * 100.0) as i32)),
             _ => String::new(),
         }
     }
@@ -339,6 +342,7 @@ impl App {
         let ring = match s.ring {
             StatusRing::Battery => self.stats.battery.map(|b| (b as f32 / 100.0, self.stats.low(), self.stats.plugged)),
             StatusRing::Tasks => Some((self.tasks.progress(local), false, false)),
+            StatusRing::Water => self.part::<Drink>().map(|d| (d.progress(s), false, false)),
             _ => None,
         };
         Parts {
