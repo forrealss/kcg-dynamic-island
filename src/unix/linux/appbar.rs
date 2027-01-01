@@ -13,8 +13,8 @@ use x11rb::{
 
 pub struct AppBar {
     window: u32,
-    /// Di tepi atas, letak layarnya, tebal yang diminta, dan tempat yang didapat.
-    granted: Option<(bool, Place, i32, Place)>,
+    /// Penanda yang terakhir dipasang; di dalamnya None bila tempatnya tidak bisa dipesan.
+    granted: Option<Option<[u32; 12]>>,
 }
 impl AppBar {
     pub fn new(window: Handle) -> AppBar {
@@ -22,27 +22,26 @@ impl AppBar {
     }
     /// Memesan tepi atas atau bawah setebal `thick` piksel, di sebelah panel desktop yang sudah ada di sana.
     pub fn reserve(&mut self, top: bool, m: &Monitor, thick: i32, again: bool) -> Place {
-        let screen = (m.left, m.top, m.w, m.h);
-        if let Some(g) = self.granted.filter(|g| !again && (g.0, g.1, g.2) == (top, screen, thick) && (!top || g.3.1 == m.roof)) {
-            return g.3;
-        }
         let Some(x) = side() else { return (m.left, if top { m.roof } else { m.top + m.h - thick }, m.w, thick) };
-        let place = (m.left, if top { m.roof } else { floor(x, m) - thick }, m.w, thick);
         let whole = x.conn.get_geometry(x.root).ok().and_then(|c| c.reply().ok()).map_or(m.top + m.h, |r| r.height as i32);
+        let place = (m.left, if top { m.roof } else { floor(x, m, whole) - thick }, m.w, thick);
         // Ruangnya dihitung dari tepi seluruh layar, jadi pesanan di antara dua layar yang bertumpuk akan menelan layar di luarnya.
         let between = window::monitors().iter().any(|o| o.left < m.left + m.w && m.left < o.left + o.w && if top { o.top < m.top } else { o.top + o.h > m.top + m.h });
-        if between {
-            self.clear();
-        } else {
-            let strut = strut(top, place, whole);
-            x.set_numbers(self.window, "_NET_WM_STRUT_PARTIAL", AtomEnum::CARDINAL, &strut);
-            x.set_numbers(self.window, "_NET_WM_STRUT", AtomEnum::CARDINAL, &strut[..4]);
-            let _ = x.conn.flush();
+        let wanted = (!between).then(|| strut(top, place, whole));
+        if again || self.granted != Some(wanted) {
+            match wanted {
+                Some(strut) => {
+                    x.set_numbers(self.window, "_NET_WM_STRUT_PARTIAL", AtomEnum::CARDINAL, &strut);
+                    x.set_numbers(self.window, "_NET_WM_STRUT", AtomEnum::CARDINAL, &strut[..4]);
+                    let _ = x.conn.flush();
+                }
+                None => self.clear(),
+            }
+            self.granted = Some(wanted);
         }
-        self.granted = Some((top, screen, thick, place));
         place
     }
-    /// Supaya dipesan ulang dari awal.
+    /// Supaya dipasang ulang dari awal.
     pub fn forget(&mut self) {
         self.granted = None;
     }
@@ -74,13 +73,12 @@ fn strut(top: bool, (l, t, w, h): Place, whole: i32) -> [u32; 12] {
     all
 }
 /// Tepi bawah yang masih bebas dari panel desktopnya. Pesanan HanzDeck sendiri tidak dihitung.
-fn floor(x: &Server, m: &Monitor) -> i32 {
-    /// Panel yang digambar desktopnya sendiri bukan jendela; letaknya hanya terlihat dari area kerja sebelum HanzDeck memesan tempat.
+fn floor(x: &Server, m: &Monitor, whole: i32) -> i32 {
+    // Panel yang digambar desktopnya sendiri bukan jendela; letaknya hanya terlihat dari area kerja sebelum HanzDeck memesan tempat.
     static SHELL: Mutex<Vec<(Place, i32)>> = Mutex::new(vec![]);
     let (screen, edge) = ((m.left, m.top, m.w, m.h), m.top + m.h);
     let all = managed(x).into_iter().filter(|w| process_of(x, *w) != std::process::id());
     let struts = all.filter_map(|w| <[u32; 12]>::try_from(x.numbers(w, "_NET_WM_STRUT_PARTIAL")).ok());
-    let whole = x.conn.get_geometry(x.root).ok().and_then(|c| c.reply().ok()).map_or(edge, |r| r.height as i32);
     let others = struts.filter(|s| s[3] > 0 && (s[10] as i32) < m.left + m.w && s[11] as i32 >= m.left).map(|s| whole - s[3] as i32).filter(|t| *t > m.top + m.h / 2 && *t < edge).min();
     let Ok(mut shell) = SHELL.lock() else { return others.unwrap_or(edge) };
     let known = match shell.iter().find(|s| s.0 == screen) {

@@ -130,6 +130,9 @@ fn by_routes(to: &Sender<()>) {
 
 /// Memanggil `changed` di lingkaran utama setiap jaringannya berubah.
 pub fn watch(link: Link, changed: fn(&mut crate::app::App, Net)) {
+    if cfg!(test) {
+        return;
+    }
     spawn(move || {
         let from = changes();
         loop {

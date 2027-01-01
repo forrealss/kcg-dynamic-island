@@ -14,7 +14,7 @@ const LONGEST_TEXT: usize = 200_000;
 const LONGEST_BODY: usize = 1_000_000;
 const CHECK: usize = 4;
 /// Awalan alamat aplikasi di Menu Mulai.
-const APPS: &str = r"shell:AppsFolder\";
+const APPS: &str = super::docking::FOLDER;
 /// Pengganti folder pengguna, supaya nama akunnya tidak ikut tersimpan.
 const HOME: &str = "%USERPROFILE%";
 
@@ -301,7 +301,7 @@ pub fn read_file(text: &str, current: &Settings, profile: &str, exists: &dyn Fn(
     let mut body = if root.get("lekuk").is_some_and(|m| !m.is_object() && !m.is_array() && !m.is_null()) { root.get_mut("pengaturan")?.take() } else { root.get("HanzDeck").and(root.get("Settings"))?.clone() };
     texts(&mut body, &|t| inside(t, HOME).map(|rest| format!("{profile}{rest}")));
     let mut next = fill(current, body.as_object()?, |k| !PERSONAL.contains(&k))?;
-    let present = |t: &str| !std::path::Path::new(t).is_absolute() || exists(t);
+    let present = |t: &str| !super::shelf::is_full(t) || exists(t);
     next.shortcuts.retain(|s| present(&s.target));
     let usable = |items: &mut Vec<DockItem>| {
         items.retain(|i| present(&i.target));
@@ -321,7 +321,7 @@ pub fn read_file(text: &str, current: &Settings, profile: &str, exists: &dyn Fn(
 /// Sisa alamat sesudah folder ini, diawali garis miringnya.
 fn inside<'a>(text: &'a str, folder: &str) -> Option<&'a str> {
     let (head, rest) = text.split_at_checked(folder.len())?;
-    (rest.starts_with('\\') && head.to_lowercase() == folder.to_lowercase()).then_some(rest)
+    (rest.starts_with(['\\', '/']) && head.to_lowercase() == folder.to_lowercase()).then_some(rest)
 }
 fn texts(v: &mut Value, change: &dyn Fn(&str) -> Option<String>) {
     match v {

@@ -19,7 +19,7 @@ pub mod icons;
 mod ioreport;
 pub mod keyboards;
 pub mod keyhook;
-mod keymap;
+pub mod keymap;
 pub mod locale;
 pub mod media;
 pub mod net;

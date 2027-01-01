@@ -5,7 +5,7 @@ use serde_json::Value;
 const REPOSITORY: &str = "forrealss/kcg-dynamic-island";
 /// Versi Linux dan macOS masih beta: tandanya sendiri, dan di GitHub ditulis sebagai prarilis.
 const BETA: bool = !cfg!(windows);
-const TAG: &str = if BETA { "hanzdeck-rust-beta-v" } else { "hanzdeck-rust-v" };
+pub const TAG: &str = if BETA { "hanzdeck-rust-beta-v" } else { "hanzdeck-rust-v" };
 /// Lebih besar dari ini pasti bukan program kecil ini.
 const LARGEST: u64 = 200 << 20;
 

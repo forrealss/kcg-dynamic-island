@@ -11,6 +11,7 @@ use objc2::{AnyThread, rc::autoreleasepool};
 use objc2_app_kit::{NSBitmapImageRep, NSWindowSharingType};
 use objc2_core_graphics::{CGDisplayBounds, CGError, CGGetActiveDisplayList, CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
 use objc2_foundation::{NSArray, NSData, NSDictionary, NSLocale};
+use objc2_quartz_core::CATransaction;
 use objc2_vision::*;
 use std::{fs, os::unix::fs::DirBuilderExt};
 
@@ -74,6 +75,7 @@ pub fn hide(window: isize, hidden: bool) {
             w.setSharingType(if hidden { NSWindowSharingType::None } else { NSWindowSharingType::ReadOnly });
             w.setAlphaValue(if hidden { 0.0 } else { 1.0 });
         });
+        CATransaction::flush();
     }
 }
 /// Jendela aplikasi lain yang terlihat, dari yang paling depan.

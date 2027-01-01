@@ -1,5 +1,5 @@
 //! Perangkat keluaran suara, lewat pactl yang melayani PulseAudio dan PipeWire.
-use super::{bluetooth, tools};
+use super::tools;
 pub use crate::shared::outputs::*;
 
 /// Satu keluaran suara beserta volumenya.
@@ -59,8 +59,9 @@ pub fn choose(id: &str) -> bool {
 pub fn count(_address: &str) -> usize {
     1
 }
-pub fn connect(address: &str, on: bool) -> bool {
-    bluetooth::link(address, on)
+/// Di Linux sambungannya selalu lewat BlueZ, di `bluetooth`.
+pub fn connect(_address: &str, _on: bool) -> bool {
+    false
 }
 
 #[cfg(test)]

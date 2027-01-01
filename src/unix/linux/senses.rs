@@ -81,8 +81,8 @@ pub fn location() -> Option<(f64, f64, f64)> {
     let client: OwnedObjectPath = bus::take(&bus::call(&c, SERVICE, "/org/freedesktop/GeoClue2/Manager", "org.freedesktop.GeoClue2.Manager", "GetClient", &())?)?;
     let set = |name: &str, v: Value| bus::call(&c, SERVICE, &client, bus::PROPERTIES, "Set", &(CLIENT, name, v));
     set("DesktopId", Value::from("hanzdeck"));
-    // Setingkat jalan; lebih teliti dari itu tidak diperlukan.
-    set("RequestedAccuracyLevel", Value::from(6u32));
+    // Setingkat kota sudah cukup untuk cuaca dan waktu ibadah.
+    set("RequestedAccuracyLevel", Value::from(4u32));
     bus::call(&c, SERVICE, &client, CLIENT, "Start", &())?;
     let get = |path: &str, face: &str, name: &str| bus::take::<OwnedValue>(&bus::call(&c, SERVICE, path, bus::PROPERTIES, "Get", &(face, name))?);
     let number = |path: &str, name: &str| get(path, "org.freedesktop.GeoClue2.Location", name).and_then(|v| bus::number(&v));

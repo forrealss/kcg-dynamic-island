@@ -2,7 +2,7 @@
 use super::{
     bus::{self, Session},
     desktop::{self, Cinnamon, Gnome, Kde, Mate, Xfce},
-    entries, tools,
+    entries, tools, wallpaper,
 };
 use crate::{
     theme::{Color, rgb},
@@ -141,6 +141,7 @@ fn watch() {
             // Berganti tema mengubah beberapa setelan sekaligus.
             sleep(Duration::from_millis(250));
             from.try_iter().for_each(drop);
+            wallpaper::refresh();
         }
     });
 }

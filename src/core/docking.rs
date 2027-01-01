@@ -2,7 +2,7 @@
 use crate::settings::{BarItem, DockItem, DockKind};
 use std::collections::{HashMap, HashSet};
 
-pub const FOLDER: &str = r"shell:AppsFolder\";
+pub const FOLDER: &str = if cfg!(target_os = "macos") { "app:" } else { r"shell:AppsFolder\" };
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct KnownApp {

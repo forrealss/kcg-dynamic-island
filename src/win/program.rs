@@ -96,6 +96,10 @@ pub fn in_cloud(m: &fs::Metadata) -> bool {
 pub fn linked(m: &fs::Metadata) -> bool {
     m.file_attributes() & 0x400 != 0
 }
+/// Folder pengguna.
+pub fn home() -> PathBuf {
+    PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default())
+}
 /// Folder data yang dipakai bila tidak ada `--data`.
 pub fn default_folder() -> PathBuf {
     PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("HanzDeck Rust")

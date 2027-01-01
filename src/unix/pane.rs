@@ -85,5 +85,9 @@ impl Popup {
     }
 }
 
-/// Selama merekam pintasan, tombolnya sampai ke jendelanya seperti biasa.
-pub fn recording(_on: bool) {}
+/// Selama merekam pintasan, tombolnya sampai ke jendelanya seperti biasa. Di macOS Command berhenti dihitung sebagai Ctrl.
+pub fn recording(on: bool) {
+    #[cfg(target_os = "macos")]
+    super::os::keymap::record(on);
+    let _ = on;
+}

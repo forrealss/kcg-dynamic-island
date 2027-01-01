@@ -299,7 +299,7 @@ pub(super) fn program(pid: u32) -> String {
 }
 fn chosen(real: &str, words: &[String]) -> String {
     let name = real.rsplit('/').next().unwrap_or_default();
-    let runs = ["python", "gjs", "perl", "ruby", "node", "bash", "sh", "dash"].iter().any(|i| name.strip_prefix(i).is_some_and(|v| v.bytes().all(|b| b.is_ascii_digit() || b == b'.')));
+    let runs = ["python", "gjs", "gjs-console", "perl", "ruby", "node", "bash", "sh", "dash"].iter().any(|i| name.strip_prefix(i).is_some_and(|v| v.bytes().all(|b| b.is_ascii_digit() || b == b'.')));
     let script = words.iter().skip(1).find(|w| !w.starts_with('-')).filter(|w| runs && w.starts_with('/'));
     // Milik pengguna lain tidak menunjukkan berkasnya, tetapi perintahnya tetap terbaca.
     let told = words.first().filter(|w| real.is_empty() && w.starts_with('/'));
@@ -353,7 +353,7 @@ pub fn disk() -> Option<(f64, f64)> {
         let path = std::ffi::CString::new(path).ok()?;
         let mut s = unsafe { std::mem::zeroed::<libc::statvfs>() };
         let (good, block) = (unsafe { libc::statvfs(path.as_ptr(), &mut s) } == 0, s.f_frsize as f64 / 1e9);
-        good.then_some(((s.f_blocks - s.f_bfree) as f64 * block, s.f_blocks as f64 * block))
+        good.then_some((s.f_blocks.saturating_sub(s.f_bfree) as f64 * block, s.f_blocks as f64 * block))
     };
     if cfg!(test) {
         return None;

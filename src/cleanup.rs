@@ -117,6 +117,7 @@ mod tests {
     }
 
     /// Hanya membaca daftar proses: satu salinan program uji ini dijalankan, lalu terlihat.
+    #[cfg(windows)]
     #[test]
     fn proses_dari_berkas_yang_sama_ketahuan() {
         use std::process::{Command, Stdio};

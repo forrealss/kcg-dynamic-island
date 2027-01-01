@@ -78,7 +78,8 @@ impl Combo {
     }
     /// Untuk ditampilkan, dengan nama tombol dalam bahasa pengguna.
     pub fn shown(&self) -> String {
-        if self.key == SPACE { self.join(&t("Spasi")) } else { self.text() }
+        let text = if self.key == SPACE { self.join(&t("Spasi")) } else { self.text() };
+        if cfg!(all(target_os = "macos", not(test))) { text.replace("Ctrl+", "Control+").replace("Alt+", "Option+").replace("Win+", "Command+") } else { text }
     }
     fn join(&self, key: &str) -> String {
         NAMED.iter().filter(|n| self.held & n.0 != 0).map(|n| n.1).chain([key]).collect::<Vec<_>>().join("+")

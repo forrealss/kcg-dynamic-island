@@ -185,6 +185,8 @@ impl Hotkey {
             Capture => "Ctrl+Shift+A",
             CaptureFull => "Ctrl+Shift+3",
             CaptureArea => "Ctrl+Shift+4",
+            // Alt+Spasi sudah dipakai GNOME, KDE, dan lainnya.
+            Search if cfg!(target_os = "linux") => "Ctrl+Alt+F",
             Search => "Alt+Space",
             ReadText => "Ctrl+Shift+2",
             LyricsLock => "Ctrl+Alt+K",

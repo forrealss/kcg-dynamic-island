@@ -46,6 +46,8 @@ impl Tray {
                     }
                     b.sendActionOn(NSEventMask::LeftMouseUp | NSEventMask::RightMouseUp);
                 }
+                // Letak pilihan pengguna diingat menurut nama ini.
+                item.setAutosaveName(Some(&ns("HanzDeck")));
                 item
             })
         }))

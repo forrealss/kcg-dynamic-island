@@ -1,6 +1,7 @@
 //! Tata letak dan gambar jendela Pengaturan. Jaraknya mengikuti `SettingsWindow.xaml` dan `SettingsPair.cs` versi C#.
 use super::{look::*, *};
 
+const FIND: &str = if cfg!(target_os = "macos") { "\u{2318}F" } else { "Ctrl+F" };
 /// Jarak isi kartu dari garis tepinya: samping, lalu atas dan bawah.
 const PAD: (f32, f32) = (17.0, 4.0);
 /// Jarak paling sedikit antara nama dan kontrolnya.
@@ -397,9 +398,9 @@ impl Options {
         if self.find.text.is_empty() {
             if self.rail_width() > 220.0 {
                 let keys = word(11.0, look.muted);
-                let (w, h) = p.size("Ctrl+F", keys, 0.0);
+                let (w, h) = p.size(FIND, keys, 0.0);
                 end -= 10.0 + w + 3.0;
-                p.write("Ctrl+F", end + 3.0, inner.y + px.mid(inner.h, h), w, keys);
+                p.write(FIND, end + 3.0, inner.y + px.mid(inner.h, h), w, keys);
             }
             p.write(&t("Cari pengaturan"), x, y, end - x, plain);
         } else {

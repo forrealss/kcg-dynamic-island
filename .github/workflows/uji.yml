@@ -18,20 +18,9 @@ jobs:
           persist-credentials: false
       - name: Pasang Rust
         run: rustup toolchain install
-      # Bila gagal, tiap tes diulang di prosesnya sendiri, lalu hasilnya ditulis sebagai anotasi: sebabnya terbaca tanpa membuka
-      # log lengkapnya, juga bila satu tes menghentikan seluruh programnya.
       - name: Tes
         shell: bash
-        run: |
-          cargo test --locked 2>&1 | tee hasil.txt && exit 0
-          exe=$(sed -n 's/.*Running unittests .*(\(.*\.exe\)).*/\1/p' hasil.txt | tr '\\' /)
-          "$exe" --list | sed -n 's/: test$//p' | while read -r tes; do
-            timeout 60 "$exe" --exact "$tes" < /dev/null > satu.txt 2>&1 || { echo "== $tes: kode $?"; grep -A6 'panicked at' satu.txt || true; }
-          done > sendiri.txt || true
-          text=$(echo "BERSAMA-SAMA"; grep -E -A6 'panicked at|^error(\[|:)|FAILED$|STATUS_|^test result' hasil.txt | head -c 20000; echo; echo "SENDIRI-SENDIRI"; head -c 30000 sendiri.txt)
-          text="${text//'%'/'%25'}"; text="${text//$'\r'/}"; text="${text//$'\n'/'%0A'}"
-          echo "::error title=Tes yang gagal::$text"
-          exit 1
+        run: uji/tes.sh
 
   linux:
     runs-on: ubuntu-24.04
@@ -49,14 +38,20 @@ jobs:
           sudo apt-get install -yqq --no-install-recommends xvfb openbox picom xdotool x11-utils x11-xserver-utils imagemagick dbus dbus-x11 poppler-utils > /dev/null
       - name: Tes
         run: uji/tes.sh
+      # Tetap dicoba walau ada tes yang gagal, supaya semua masalahnya terlihat sekaligus.
       - name: Bangun
+        if: ${{ !cancelled() }}
         run: cargo build --release --locked
       # Programnya dijalankan sungguhan di layar tiruan, dengan mouse tiruan. Fotonya ditulis sebagai anotasi.
       - name: Jalankan sungguhan
+        if: ${{ !cancelled() }}
         run: uji/lapor.sh "Uji sungguhan di Linux" uji/linux.sh target/release/hanzdeck foto
-      - name: Foto
-        if: always()
-        run: uji/foto.sh foto linux
+      - name: Foto halaman
+        if: ${{ !cancelled() }}
+        run: uji/foto.sh foto halaman 900x430 3 560 02 03 1 2 30
+      - name: Foto layar
+        if: ${{ !cancelled() }}
+        run: uji/foto.sh foto layar - 1 1200 01 40
 
   macos:
     runs-on: macos-15
@@ -73,10 +68,16 @@ jobs:
           brew list imagemagick > /dev/null 2>&1 || brew install -q imagemagick
       - name: Tes
         run: uji/tes.sh
+      # Tetap dicoba walau ada tes yang gagal, supaya semua masalahnya terlihat sekaligus.
       - name: Bangun
+        if: ${{ !cancelled() }}
         run: cargo build --release --locked
       - name: Jalankan sungguhan
+        if: ${{ !cancelled() }}
         run: uji/lapor.sh "Uji sungguhan di macOS" uji/mac.sh target/release/hanzdeck foto
-      - name: Foto
-        if: always()
-        run: uji/foto.sh foto macos
+      - name: Foto halaman
+        if: ${{ !cancelled() }}
+        run: uji/foto.sh foto halaman 900x470 3 560 02 03 1 2 30
+      - name: Foto layar
+        if: ${{ !cancelled() }}
+        run: uji/foto.sh foto layar - 1 1200 01 40

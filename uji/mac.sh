@@ -23,20 +23,20 @@ tutup() { "$exe" --tutup --data "$data"; kode=$?; wait "$pid" 2> /dev/null; }
 
 mulai; sleep 5
 cek "programnya jalan" hidup
-foto 1-perkenalan
+foto 01-perkenalan
 tutup
 cek "bisa ditutup dari luar" '[ "$kode" = 2 ] && ! hidup'
 cek "setelannya tersimpan" '[ -s "$data/pengaturan.json" ]'
 
 mulai; sleep 5
-foto 2-tertutup
+foto 02-tertutup
 bar=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); const s = $.NSScreen.mainScreen; Math.round(s.frame.size.height - s.visibleFrame.origin.y - s.visibleFrame.size.height)')
-ke "$tengah" $((bar + 8)) 1.8; foto 3-beranda
-n=4
+ke "$tengah" $((bar + 8)) 1.8; foto 03-beranda
+n=10
 for geser in -250 -220 -190 -160 -130 -100 -70 -40 -10 20 50; do
-  klik $((tengah + geser)) $((bar + 20)) 0.8; foto "$n-halaman-$n"; n=$((n + 1))
+  klik $((tengah + geser)) $((bar + 20)) 0.8; foto "$n-halaman"; n=$((n + 1))
 done
-ke "$tengah" $((tinggi - 200)) 1.5; foto 15-tertutup-lagi
+ke "$tengah" $((tinggi - 200)) 1.5; foto 30-tertutup-lagi
 cek "masih jalan setelah semua halaman dibuka" hidup
 cat "$data/galat.txt" 2> /dev/null | head -40
 

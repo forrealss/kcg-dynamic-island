@@ -169,9 +169,13 @@ pub fn in_cloud(m: &fs::Metadata) -> bool {
 pub fn linked(_m: &fs::Metadata) -> bool {
     false
 }
+/// Folder pengguna.
+pub fn home() -> PathBuf {
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+}
 /// Folder data yang dipakai bila tidak ada `--data`.
 pub fn default_folder() -> PathBuf {
-    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let home = home();
     if cfg!(target_os = "macos") {
         return home.join("Library/Application Support/HanzDeck Rust");
     }

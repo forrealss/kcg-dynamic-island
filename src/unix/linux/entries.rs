@@ -5,7 +5,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -45,20 +45,31 @@ pub fn data_folders() -> Vec<PathBuf> {
     all
 }
 
-/// Semua aplikasi menurut nama berkasnya. Dibaca ulang bila sudah lama.
+/// Folder yang dibaca dan kapan terakhir berubah.
+type Stamps = Vec<(PathBuf, Option<SystemTime>)>;
+fn changed(folder: &Path) -> Option<SystemTime> {
+    fs::metadata(folder).and_then(|m| m.modified()).ok()
+}
+/// Semua aplikasi menurut nama berkasnya. Ratusan berkasnya hanya dibaca ulang bila ada yang dipasang atau dicopot.
 pub fn all() -> All {
-    static KEPT: Mutex<Option<(Instant, All)>> = Mutex::new(None);
+    static KEPT: Mutex<Option<(Instant, All, Stamps)>> = Mutex::new(None);
     if cfg!(test) {
         return All::default();
     }
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, all)) = kept.as_ref().filter(|k| k.0.elapsed() < Duration::from_secs(30)) {
-        return all.clone();
+    if let Some((at, all, folders)) = kept.as_mut() {
+        if at.elapsed() < Duration::from_secs(20) {
+            return all.clone();
+        }
+        if folders.iter().all(|(f, before)| changed(f) == *before) {
+            *at = Instant::now();
+            return all.clone();
+        }
     }
     let languages = languages();
-    let mut found = BTreeMap::new();
+    let (mut found, mut folders) = (BTreeMap::new(), vec![]);
     for folder in data_folders().into_iter().map(|d| d.join("applications")) {
-        walk(&folder, 3, &mut |file| {
+        walk(&folder, 3, &mut folders, &mut |file| {
             let id = file.strip_prefix(&folder).unwrap_or(file).to_string_lossy().replace('/', "-");
             // Milik pengguna datang lebih dulu, jadi menggantikan milik sistem yang namanya sama.
             if !found.contains_key(&id)
@@ -69,15 +80,16 @@ pub fn all() -> All {
         });
     }
     let all = Arc::new(found);
-    *kept = Some((Instant::now(), all.clone()));
+    *kept = Some((Instant::now(), all.clone(), folders));
     all
 }
-fn walk(folder: &Path, deeper: u32, found: &mut impl FnMut(&Path)) {
+fn walk(folder: &Path, deeper: u32, folders: &mut Stamps, found: &mut impl FnMut(&Path)) {
+    folders.push((folder.to_owned(), changed(folder)));
     for e in fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()) {
         if e.extension().is_some_and(|x| x == "desktop") {
             found(&e);
         } else if deeper > 0 && e.is_dir() {
-            walk(&e, deeper - 1, found);
+            walk(&e, deeper - 1, folders, found);
         }
     }
 }
@@ -166,6 +178,11 @@ pub fn split(line: &str) -> Vec<String> {
     all
 }
 
+/// Kata pertama yang benar-benar nama programnya, sesudah awalan seperti "env A=1".
+fn real(words: &[String]) -> Option<&String> {
+    words.iter().find(|w| !w.is_empty() && !w.contains('=') && w.rsplit('/').next() != Some("env"))
+}
+
 impl Entry {
     /// Perintahnya dengan kode seperti %F yang sudah diisi.
     pub fn command(&self, files: &[String]) -> Vec<String> {
@@ -206,13 +223,13 @@ impl Entry {
     /// Berkas program yang dijalankannya; kosong untuk pembungkus seperti "flatpak run", yang bukan programnya sendiri.
     pub fn program(&self) -> String {
         let all = self.command(&[]);
-        let Some(first) = all.iter().find(|p| !p.contains('=')).filter(|p| !p.is_empty()) else { return String::new() };
-        let name = first.rsplit('/').next().unwrap_or(first);
-        if matches!(name, "env" | "flatpak" | "snap" | "sh" | "bash" | "gjs" | "gapplication" | "pkexec" | "xdg-open") || name.starts_with("python") {
-            return String::new();
-        }
+        let Some(first) = real(&all) else { return String::new() };
         let full = if first.starts_with('/') { Some(PathBuf::from(first)) } else { crate::win::program::find(first) };
-        full.map(|f| fs::canonicalize(&f).unwrap_or(f).to_string_lossy().into_owned()).unwrap_or_default()
+        let path = full.map(|f| fs::canonicalize(&f).unwrap_or(f).to_string_lossy().into_owned()).unwrap_or_default();
+        // Diperiksa sesudah tautannya diikuti, karena /snap/bin/firefox sebenarnya program snap.
+        let name = path.rsplit('/').next().unwrap_or_default();
+        let wraps = matches!(name, "flatpak" | "snap" | "sh" | "bash" | "dash" | "gjs-console" | "gjs" | "gapplication" | "pkexec" | "xdg-open") || name.starts_with("python");
+        if wraps { String::new() } else { path }
     }
 }
 
@@ -252,7 +269,7 @@ pub fn of_program(path: &str) -> String {
     let all = all();
     let shown = || all.values().filter(|e| !e.hidden);
     let exact = shown().find(|e| e.exec.contains(name) && e.program() == path);
-    let same = |e: &&Entry| split(&e.exec).iter().find(|p| !p.contains('=')).is_some_and(|p| p.rsplit('/').next() == Some(name));
+    let same = |e: &&Entry| real(&split(&e.exec)).is_some_and(|p| p.rsplit('/').next() == Some(name));
     exact.or_else(|| shown().find(same)).map(|e| e.id.clone()).unwrap_or_default()
 }
 
@@ -300,6 +317,7 @@ mod tests {
         assert_eq!(e.takes(), 2);
         let e = Entry { exec: "env A=1 app --berkas=%f".into(), ..Default::default() };
         assert_eq!((e.command(&["/x".into()]).pop().unwrap(), e.command(&[]).pop().unwrap(), e.takes()), ("--berkas=/x".into(), "--berkas=".into(), 1));
+        assert_eq!([real(&split("/usr/bin/env A=1 B=2 /snap/bin/firefox %u")), real(&split("firefox")), real(&[])], [Some(&"/snap/bin/firefox".into()), Some(&"firefox".into()), None]);
     }
 
     #[test]

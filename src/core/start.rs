@@ -49,7 +49,8 @@ mod tests {
         let pins = read_layout(&format!("\u{FEFF}{json}"));
         assert_eq!(pins.iter().map(|p| (p.id.as_str(), p.link.as_str())).collect::<Vec<_>>(), [("Microsoft.WindowsStore_8wekyb3d8bbwe!App", ""), ("", r"%ALLUSERSPROFILE%\a.lnk"), ("Chrome", "")]);
         assert!(read_layout("rusak").is_empty() && read_layout("{}").is_empty());
-        assert!(expand(r"%SystemRoot%\a.lnk").to_lowercase().ends_with(r"windows\a.lnk") && expand("100%") == "100%" && expand("%TIDAKADA%x") == "%TIDAKADA%x");
+        assert!(!cfg!(windows) || expand(r"%SystemRoot%\a.lnk").to_lowercase().ends_with(r"windows\a.lnk"));
+        assert!(expand("100%") == "100%" && expand("%TIDAKADA%x") == "%TIDAKADA%x");
     }
 
     #[test]

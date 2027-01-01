@@ -90,6 +90,7 @@ pub fn start(exe: &Path, arguments: &[String]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
     use crate::win::program::wait;
     use std::cell::Cell;
 
@@ -172,6 +173,7 @@ mod tests {
     }
 
     /// Memakai salinan ping.exe di folder sementara sebagai program yang sedang berjalan.
+    #[cfg(windows)]
     #[test]
     fn program_yang_sedang_berjalan_bisa_diganti() {
         let dir = folder("jalan");
@@ -207,6 +209,23 @@ mod tests {
         wait(id);
         assert!(patient(20, || if sweep(&exe) { Ok(()) } else { Err(ErrorKind::PermissionDenied.into()) }).is_ok());
         assert_eq!(names(&dir), ["hanzdeck.exe"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Di Linux dan macOS berkas program yang sedang berjalan langsung bisa diganti dan dibuang.
+    #[cfg(not(windows))]
+    #[test]
+    fn program_yang_sedang_berjalan_bisa_diganti() {
+        let dir = folder("jalan");
+        let (exe, sleep) = (dir.join("sleep"), Path::new("/bin/sleep"));
+        fs::copy(sleep, &exe).unwrap();
+        let (mut first, new) = (Command::new(&exe).arg("60").spawn().unwrap(), fs::read(sleep).unwrap());
+        replace(&exe, &new, |d| d == new, || Ok(())).unwrap();
+        assert!(first.try_wait().unwrap().is_none(), "yang lama tetap berjalan sampai selesai sendiri");
+        assert!(sweep(&exe) && names(&dir) == ["sleep"]);
+        assert!(Command::new(&exe).arg("0").status().unwrap().success(), "yang baru bisa dijalankan");
+        first.kill().unwrap();
+        first.wait().unwrap();
         fs::remove_dir_all(dir).unwrap();
     }
 }

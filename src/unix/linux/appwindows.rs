@@ -135,10 +135,15 @@ impl AppWindows {
 }
 fn identify(x: &Server, w: u32, process: u32) -> (u32, String, String) {
     let path = if process > 0 { sensors::program(process) } else { String::new() };
-    // Aplikasi GTK, KDE, dan Flatpak menyebut nomornya sendiri.
-    let boxed = std::fs::read_to_string(format!("/proc/{process}/root/.flatpak-info")).ok().and_then(|t| t.lines().find_map(|l| l.strip_prefix("name=").map(str::to_owned)));
-    let said: Vec<String> = [x.text(w, "_GTK_APPLICATION_ID"), x.text(w, "_KDE_NET_WM_DESKTOP_FILE")].into_iter().chain(boxed).filter(|t| !t.is_empty()).collect();
+    // Aplikasi GTK, KDE, Flatpak, dan Snap menyebut nomornya sendiri.
+    let about = |file: &str| std::fs::read_to_string(format!("/proc/{process}/{file}")).unwrap_or_default();
+    let boxed = about("root/.flatpak-info").lines().find_map(|l| l.strip_prefix("name=").map(str::to_owned));
+    let said: Vec<String> = [x.text(w, "_GTK_APPLICATION_ID"), x.text(w, "_KDE_NET_WM_DESKTOP_FILE")].into_iter().chain(boxed).chain(packaged(&about("attr/current"))).filter(|t| !t.is_empty()).collect();
     (process, entries::public(&entries::of_window(&said, &classes(x, w), &path)), path)
+}
+/// "snap.firefox.firefox (enforce)" menjadi "firefox_firefox", nama berkas .desktop-nya.
+fn packaged(label: &str) -> Option<String> {
+    Some(label.split_whitespace().next()?.strip_prefix("snap.")?.replacen('.', "_", 1))
 }
 /// Nama program dan nama kelas jendelanya.
 fn classes(x: &Server, w: u32) -> Vec<String> {
@@ -296,6 +301,11 @@ mod tests {
         assert_eq!(half(work, false, [2, 2, 28, 4], [0; 4]), [960, 30, 956, 1018]);
         // Bayangan GTK digambar di dalam jendelanya, jadi jendelanya harus melebihi areanya.
         assert_eq!(half(work, false, [0; 4], [26, 26, 23, 29]), [934, 7, 1012, 1102]);
+    }
+
+    #[test]
+    fn nomor_aplikasi_snap() {
+        assert_eq!([packaged("snap.firefox.firefox (enforce)\n"), packaged("unconfined\n"), packaged("")], [Some("firefox_firefox".into()), None, None]);
     }
 
     #[test]

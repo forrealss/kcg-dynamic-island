@@ -29,7 +29,9 @@ pub fn read(path: &str, size: u32, icon_only: bool) -> Option<Picture> {
         return None;
     }
     let file = place(path)?;
-    autoreleasepool(|_| if icon_only || Path::new(&file).is_dir() { icon(&file, size) } else { thumbnail(&file, size).or_else(|| icon(&file, size)) })
+    // Ikon Tempat Sampah sendiri sebuah gambar, jadi yang dipakai isinya, bukan ikon berkasnya.
+    let plain = icon_only && path != RECYCLE_BIN || Path::new(&file).is_dir();
+    autoreleasepool(|_| if plain { icon(&file, size) } else { thumbnail(&file, size).or_else(|| icon(&file, size)) })
 }
 fn fitted(image: &CGImage, size: u32) -> Option<Picture> {
     let (w, h) = bits::size(image);

@@ -253,7 +253,7 @@ fn pintasan_disalin_ke_folder_sendiri() {
     let s = shortcuts::Shortcut { name: "Kerja".into(), path: link.to_string_lossy().into_owned(), target: r"C:\alat.exe".into(), ..Default::default() };
     let keep = |text: &str| {
         std::fs::write(&link, text).unwrap();
-        actions::keep(&data, &s, &known).target.rsplit('\\').next().unwrap().to_owned()
+        crate::core::shelf::name_of(&actions::keep(&data, &s, &known).target).to_owned()
     };
     assert_eq!([keep("satu"), keep("satu"), keep("dua"), keep("satu")], ["Kerja.lnk", "Kerja.lnk", "Kerja 2.lnk", "Kerja.lnk"]);
     std::fs::remove_dir_all(folder).unwrap();

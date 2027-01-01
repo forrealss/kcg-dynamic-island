@@ -62,7 +62,7 @@ enum Asked {
 
 fn claude_settings() -> PathBuf {
     let folder = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()).map(PathBuf::from);
-    folder.unwrap_or_else(|| PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join(".claude")).join("settings.json")
+    folder.unwrap_or_else(|| crate::win::program::home().join(".claude")).join("settings.json")
 }
 
 fn color(s: State) -> Color {

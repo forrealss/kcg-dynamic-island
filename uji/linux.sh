@@ -30,21 +30,21 @@ tutup() { "$exe" --tutup --data "$data"; kode=$?; wait "$pid" 2> /dev/null; }
 # Pertama kali dibuka: perkenalan.
 mulai; sleep 4
 cek "programnya jalan" hidup
-foto 1-perkenalan
+foto 01-perkenalan
 tutup
 cek "bisa ditutup dari luar" '[ "$kode" = 2 ] && ! hidup'
 cek "setelannya tersimpan" '[ -s "$data/pengaturan.json" ]'
 
 # Selanjutnya langsung ke notch-nya.
 mulai; sleep 5
-foto 2-tertutup
-ke 720 6 1.6; foto 3-beranda
+foto 02-tertutup
+ke 720 6 1.6; foto 03-beranda
 # Ikon halaman berjajar di baris atas panel, di layar 1440 mulai dari sekitar x = 430.
-n=4
+n=10
 for x in 470 500 530 560 590 620 650 680 710 740 770; do
-  klik "$x" 22 0.7; foto "$n-halaman-$x"; n=$((n + 1))
+  klik "$x" 22 0.7; foto "$n-halaman"; n=$((n + 1))
 done
-ke 720 600 1.2; foto 15-tertutup-lagi
+ke 720 600 1.2; foto 30-tertutup-lagi
 cek "masih jalan setelah semua halaman dibuka" hidup
 cat "$data/galat.txt" 2> /dev/null | head -40
 
@@ -65,7 +65,7 @@ for k in s:
 json.dump(s, open(p, "w"))
 PY
 mulai; sleep 5
-foto 16-desktop
+foto 40-desktop
 cek "Dock dan bar tidak membuatnya berhenti" hidup
 cek "jendela maksimal tidak menutupi bar" 'xprop -root _NET_WORKAREA | grep -vq "= 0, 0, 1440, 900"'
 tutup

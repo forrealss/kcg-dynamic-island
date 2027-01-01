@@ -12,7 +12,7 @@ use std::{
     io::Read,
     process::Stdio,
     sync::mpsc::{Receiver, RecvTimeoutError, channel},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use zbus::zvariant::Value;
 
@@ -63,16 +63,19 @@ pub(super) fn show(zenity: &[String], kdialog: &[String]) -> Option<(i32, String
     let text = wait(&from).unwrap_or_default();
     Some((child.wait().ok().and_then(|s| s.code()).unwrap_or(1), text))
 }
-/// Menunggu jawaban tanpa membuat jendela HanzDeck tampak macet. Yang diklik dan diketik selama itu dibuang, seperti jendela yang
-/// terkunci selama dialognya terbuka di Windows.
+/// Menunggu jawaban tanpa membuat jendela HanzDeck tampak macet. Yang diklik dan diketik selama dialognya terbuka dibuang, seperti
+/// jendela yang terkunci oleh dialognya di Windows.
 pub(super) fn wait<T>(from: &Receiver<T>) -> Option<T> {
     // Kejadian jendela hanya milik thread utama.
     if unsafe { libc::syscall(libc::SYS_gettid) } != std::process::id() as libc::c_long {
         return from.recv().ok();
     }
+    let start = Instant::now();
     loop {
         match from.recv_timeout(Duration::from_millis(40)) {
             Err(RecvTimeoutError::Timeout) => view::pump(),
+            // Yang dijawab seketika tidak menampilkan apa-apa, jadi klik yang bersamaan tetap berlaku.
+            done if start.elapsed() < Duration::from_millis(400) => return done.ok(),
             done => {
                 view::pump();
                 let all: Vec<Input> = std::iter::from_fn(next).collect();

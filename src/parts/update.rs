@@ -506,13 +506,13 @@ mod tests {
     #[test]
     fn folder_yang_tidak_bisa_ditulis_diarahkan_ke_halaman_unduhan() {
         let list = || serde_json::json!([listed("99.0.0", NEW.as_bytes())]);
-        let page = "https://github.com/forrealss/kcg-dynamic-island/releases/tag/hanzdeck-rust-v99.0.0";
+        let page = format!("https://github.com/forrealss/kcg-dynamic-island/releases/tag/{}99.0.0", release::TAG);
         // Dijalankan dari folder hasil membangun sendiri: tidak ada yang diunduh.
         let (mut a, seen) = app("baru-proyek", list(), |s| answer(s, 200, "", NEW));
         fs::create_dir(exe(&a).with_file_name("deps")).unwrap();
         press(&mut a);
         press(&mut a);
-        assert_eq!((part(&a).opened.as_str(), seen.lock().unwrap().len(), part(&a).state), (page, 1, State::Available));
+        assert_eq!((part(&a).opened.as_str(), seen.lock().unwrap().len(), part(&a).state), (page.as_str(), 1, State::Available));
         end(a);
         // Penggantiannya ditolak di tengah jalan.
         let (mut a, _) = app("baru-ditolak", list(), |s| answer(s, 200, "", NEW));

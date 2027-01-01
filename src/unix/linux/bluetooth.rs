@@ -43,11 +43,6 @@ pub(super) fn adapter() -> Option<(String, bool)> {
 pub(super) fn power(path: &str, on: bool) -> bool {
     bus::set_prop(System, BLUEZ, path, ADAPTER, "Powered", Value::from(on))
 }
-/// Menyambungkan atau memutuskan perangkat beralamat ini, yang ditulis tanpa titik dua.
-pub(super) fn link(address: &str, on: bool) -> bool {
-    let found = objects().into_iter().find(|(_, f)| f.get(DEVICE).is_some_and(|d| d.text("Address").replace(':', "").eq_ignore_ascii_case(address)));
-    found.is_some_and(|(path, _)| connect(&path, on))
-}
 /// Membangunkan headset bisa belasan detik, jadi lewat sambungan yang lebih sabar.
 fn connect(path: &str, on: bool) -> bool {
     bus::open(System, 30).is_some_and(|c| bus::call(&c, BLUEZ, path, DEVICE, if on { "Connect" } else { "Disconnect" }, &()).is_some())

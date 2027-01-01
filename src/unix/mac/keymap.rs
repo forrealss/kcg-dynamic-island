@@ -2,7 +2,11 @@
 use crate::win::keys::*;
 use objc2_core_foundation::{CFData, CFRetained, CFString, CFType};
 use objc2_core_graphics::CGEventFlags;
-use std::{ffi::c_void, ptr::NonNull};
+use std::{
+    ffi::c_void,
+    ptr::NonNull,
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
+};
 
 /// Nomor tombol macOS, yang mengikuti letaknya di papan ketik biasa, dan kode tombolnya. Yang pertama dipakai bila kodenya kembar.
 const KEYS: [(u16, u16); 97] = [
@@ -58,11 +62,17 @@ pub fn modifier(code: u16) -> Option<(VIRTUAL_KEY, CGEventFlags)> {
         _ => return None,
     })
 }
+static RECORDING: AtomicBool = AtomicBool::new(false);
+/// Selama pintasan direkam, Control dan Command dibedakan.
+pub fn record(on: bool) {
+    RECORDING.store(on, Relaxed);
+}
 /// Penanda yang berarti tombol pengubah ini ditahan. Command juga dihitung sebagai Ctrl, supaya Cmd+C dan kawan-kawannya
 /// bekerja di kolom ketik yang mengenal Ctrl+C.
 pub fn flags(key: VIRTUAL_KEY) -> Option<CGEventFlags> {
     Some(match key {
         VK_SHIFT | VK_LSHIFT | VK_RSHIFT => CGEventFlags::MaskShift,
+        VK_CONTROL | VK_LCONTROL | VK_RCONTROL if RECORDING.load(Relaxed) => CGEventFlags::MaskControl,
         VK_CONTROL | VK_LCONTROL | VK_RCONTROL => CGEventFlags::MaskControl | CGEventFlags::MaskCommand,
         VK_MENU | VK_LMENU | VK_RMENU => CGEventFlags::MaskAlternate,
         VK_LWIN | VK_RWIN => CGEventFlags::MaskCommand,

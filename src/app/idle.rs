@@ -725,7 +725,7 @@ fn lyric_style(th: &Theme) -> Txt {
     Txt { weight: 700, ..Txt::new(13.0, th.fg) }
 }
 
-const BROWSERS: [&str; 16] = ["chrome", "msedge", "firefox", "opera", "opera_gx", "brave", "vivaldi", "arc", "zen", "librewolf", "waterfox", "chromium", "thorium", "floorp", "iexplore", "duckduckgo"];
+const BROWSERS: [&str; 17] = ["chrome", "msedge", "firefox", "opera", "opera_gx", "brave", "vivaldi", "arc", "zen", "librewolf", "waterfox", "chromium", "thorium", "floorp", "iexplore", "duckduckgo", "safari"];
 
 #[cfg(test)]
 mod tests {

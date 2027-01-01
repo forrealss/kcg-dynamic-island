@@ -79,8 +79,10 @@ pub fn remove(ids: Vec<u32>) {
 
 /// Mulai mendengar sebagai pemantau bus; salah bila busnya menolak. Sambungannya tidak bisa dipakai untuk hal lain sesudahnya.
 fn listen() -> bool {
-    let mut k = kept();
-    if k.on {
+    // Bukan kunci daftarnya, karena tampilannya menanyakan daftarnya setiap detik selagi busnya mungkin lambat menjawab.
+    static TURN: Mutex<()> = Mutex::new(());
+    let _turn = TURN.lock();
+    if kept().on {
         return true;
     }
     let Some(c) = bus::open(Session, 5) else { return false };
@@ -93,7 +95,7 @@ fn listen() -> bool {
     if bus::call(&c, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.Monitoring", "BecomeMonitor", &(rules, 0u32)).is_none() {
         return false;
     }
-    k.on = true;
+    kept().on = true;
     spawn(move || {
         messages.map_while(Result::ok).for_each(|m| heard(&m));
         kept().on = false;

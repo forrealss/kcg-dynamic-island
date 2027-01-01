@@ -1,5 +1,5 @@
 //! Riwayat salinan yang hanya ada di memori, dan rak berisi alamat berkas.
-use crate::gfx::Picture;
+use crate::{gfx::Picture, win::program};
 use serde::{Deserialize, Serialize};
 use std::{path::Path, sync::Arc};
 
@@ -142,26 +142,35 @@ impl Shelf {
     }
 }
 
+/// Di Linux huruf besar dan kecil membedakan berkasnya.
 fn same(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
+    a == b || !cfg!(target_os = "linux") && a.to_lowercase() == b.to_lowercase()
+}
+/// Alamatnya lengkap: di Windows diawali disk atau komputer lain, di sistem lain juga garis miring.
+pub fn is_full(path: &str) -> bool {
+    path.starts_with(r"\\") || !cfg!(windows) && path.starts_with('/') || path.as_bytes().get(1..3).is_some_and(|b| b[0] == b':' && matches!(b[1], b'\\' | b'/'))
 }
 
 /// Alamat lengkap yang rapi; None bila tidak lengkap atau tidak ada di disk.
 fn existing(path: &str) -> Option<String> {
-    let full = path.starts_with(r"\\") || path.as_bytes().get(1..3).is_some_and(|b| b[0] == b':' && matches!(b[1], b'\\' | b'/'));
-    if !full || !Path::new(path).exists() {
+    if !is_full(path) || !Path::new(path).exists() {
         return None;
     }
     let path = std::path::absolute(path).ok()?.display().to_string();
+    if !cfg!(windows) {
+        return Some(if path.len() > 1 { path.trim_end_matches('/').to_owned() } else { path });
+    }
     // "C:\" harus tetap memakai garis miringnya.
     Some(if path.len() > 3 { path.trim_end_matches('\\').to_owned() } else { path })
 }
 
-/// Alamat yang diketik atau ditempel: boleh bertanda kutip, memakai %variabel%, atau berbentuk file:///.
+/// Alamat yang diketik atau ditempel: boleh bertanda kutip, memakai %variabel% atau ~, atau berbentuk file:///.
 /// None bila tidak ada di disk.
 pub fn resolve(text: &str) -> Option<String> {
     let text = variables(text.trim().trim_matches('"'));
     let text = match text.get(..5).filter(|s| s.eq_ignore_ascii_case("file:")) {
+        Some(_) if !cfg!(windows) => unescape(&text[5..]).trim_start_matches("//").to_owned(),
+        None if !cfg!(windows) && text.starts_with("~/") => text.replacen('~', &program::home().to_string_lossy(), 1),
         Some(_) => {
             let rest = unescape(&text[5..]).replace('/', "\\");
             match rest.strip_prefix(r"\\\") {
@@ -264,20 +273,24 @@ mod tests {
     fn rak_hanya_menyimpan_alamatnya() {
         let dir = std::env::temp_dir().join(format!("hanzdeck-rak-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (file, folder) = (dir.join("Laporan akhir é.txt").display().to_string(), dir.display().to_string());
+        let (file, folder, slash) = (dir.join("Laporan akhir é.txt").display().to_string(), dir.display().to_string(), std::path::MAIN_SEPARATOR);
         std::fs::write(&file, "isi").unwrap();
         let mut s = Shelf::default();
-        assert_eq!(s.add([format!("\"{file}\""), file.to_uppercase(), format!("{folder}\\"), "relatif.txt".into(), format!("{folder}\\tidak ada")]), 2);
+        assert_eq!(s.add([format!("\"{file}\""), file.to_uppercase(), format!("{folder}{slash}"), "relatif.txt".into(), format!("{folder}{slash}tidak ada")]), 2);
         assert_eq!(name_of(&s.paths[1]), "Laporan akhir é.txt");
         s.remove(&file);
         assert_eq!(s.paths, [folder.clone()]);
         assert!(Path::new(&file).exists());
 
         assert_eq!(resolve(&format!(" \"{file}\" ")).as_deref(), Some(file.as_str()));
-        let url = format!("file:///{}", file.replace('\\', "/").replace(' ', "%20").replace('é', "%C3%A9"));
+        let url = format!("file:///{}", file.replace('\\', "/").trim_start_matches('/').replace(' ', "%20").replace('é', "%C3%A9"));
         assert_eq!(resolve(&url).as_deref(), Some(file.as_str()));
-        assert!(resolve("%TEMP%").is_some_and(|t| t.eq_ignore_ascii_case(std::env::var("TEMP").unwrap().trim_end_matches('\\'))));
-        for bad in ["", "relatif.txt", "https://contoh.id/a.txt", &format!("{folder}\\tidak ada"), "100%"] {
+        if cfg!(windows) {
+            assert!(resolve("%TEMP%").is_some_and(|t| t.eq_ignore_ascii_case(std::env::var("TEMP").unwrap().trim_end_matches('\\'))));
+        } else {
+            assert_eq!((resolve("/").as_deref(), resolve("~/")), (Some("/"), Some(std::env::var("HOME").unwrap())));
+        }
+        for bad in ["", "relatif.txt", "https://contoh.id/a.txt", &format!("{folder}{slash}tidak ada"), "100%"] {
             assert!(resolve(bad).is_none(), "{bad}");
         }
         assert_eq!(name_of("C:\\"), "C:\\");

@@ -240,7 +240,7 @@ fn general(r: &mut Rows, a: &App) {
 
 /// Folder pengguna, yang namanya tidak ikut tersimpan di berkas tata letak.
 fn profile() -> String {
-    std::env::var("USERPROFILE").unwrap_or_default()
+    crate::win::program::home().to_string_lossy().into_owned()
 }
 
 fn look(r: &mut Rows, a: &App) {
@@ -513,7 +513,7 @@ fn worship(r: &mut Rows, s: &Settings) {
     r.toggle("Hitung mundur 15 menit terakhir di bilah", s.prayer_in_bar, |s, v| s.prayer_in_bar = v);
     r.choice("Suara", &[("Nada", PrayerSound::Tone), ("Takbir saja", PrayerSound::Takbir), ("Azan lengkap", PrayerSound::File), ("Tanpa suara", PrayerSound::None)], s.prayer_sound, |s, v| s.prayer_sound = v);
     if matches!(s.prayer_sound, PrayerSound::File | PrayerSound::Takbir) {
-        let name = s.prayer_sound_file.rsplit('\\').next().filter(|n| !n.is_empty()).unwrap_or("Belum ada berkas azan");
+        let name = Some(crate::core::shelf::name_of(&s.prayer_sound_file)).filter(|n| !n.is_empty()).unwrap_or("Belum ada berkas azan");
         r.action(name, "Pilih berkas", Cmd::AzanFile);
         if s.prayer_sound == PrayerSound::Takbir {
             r.range("Panjang takbir dari awal berkas", (5, 60, 1), s.prayer_takbir_seconds, seconds, |s, v| s.prayer_takbir_seconds = v);
