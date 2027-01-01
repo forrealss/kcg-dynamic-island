@@ -1,6 +1,7 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
 mod app;
+mod cleanup;
 mod clock;
 mod core;
 mod field;
@@ -30,7 +31,7 @@ use windows::{
         },
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
-            WindowsAndMessaging::{FindWindowW, PostMessageW},
+            WindowsAndMessaging::PostMessageW,
         },
     },
     core::w,
@@ -199,28 +200,29 @@ fn main() {
         [win::taskbar::RECOVER, folder] => return win::taskbar::recover(folder.as_ref(), || PathBuf::from(folder) == default_folder() && running()),
         _ => {}
     }
-    // Layanan pembaca kipas, serta pemasang dan penghapusnya, memakai program yang sama.
-    if let Some(code) = win::fans::command(&args) {
-        std::process::exit(code);
-    }
     let after = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(PathBuf::from);
     // Folder data sendiri berarti salinan yang berdiri sendiri, misalnya untuk mencoba tanpa mengganggu yang sedang dipakai.
     let own = after("--data");
     let single = own.is_none();
     let folder = own.unwrap_or_else(default_folder);
+    // Layanan pembaca kipas serta pemasang dan penghapusnya, dan pembersihan saat HanzDeck dihapus, memakai program yang sama.
+    if let Some(code) = win::fans::command(&args).or_else(|| cleanup::command(&args, &folder)) {
+        std::process::exit(code);
+    }
+    let launch = app::Launch { by_windows: args.iter().any(|a| a == win::shell::BY_WINDOWS), language: after("--bahasa").map(|c| c.display().to_string()) };
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         // Dijalankan dua kali berarti meminta yang sudah berjalan memperlihatkan diri.
         let lock = CreateMutexW(None, false, SINGLE);
         if single && lock.is_ok() && GetLastError() == ERROR_ALREADY_EXISTS {
-            if let Ok(hwnd) = FindWindowW(win::window::CLASS, None) {
+            if let Some(hwnd) = win::window::of_folder(&folder).filter(|_| !launch.by_windows) {
                 let _ = PostMessageW(Some(hwnd), win::window::WM_SHOW, WPARAM(0), LPARAM(0));
             }
             return;
         }
     }
-    if let Err(e) = app::App::new(folder).map(|mut a| a.run()) {
+    if let Err(e) = app::App::new(folder, launch).map(|mut a| a.run()) {
         let _ = std::fs::write(std::env::temp_dir().join("hanzdeck-galat.txt"), e.to_string());
     }
 }

@@ -181,7 +181,9 @@ pub fn build(a: &App, section: usize) -> Vec<Row> {
 fn general(r: &mut Rows, a: &App) {
     let s = &a.set;
     r.head("Umum");
-    r.item("Mulai saat masuk Windows", Editor::Startup(shell::starts()));
+    // Salinan dengan folder data sendiri tidak boleh ikut berjalan saat Windows dimulai.
+    let own = a.store().0 == crate::default_folder();
+    r.item("Mulai saat masuk Windows", if own { Editor::Startup(shell::starts()) } else { Editor::Switch { on: false, enabled: false, set: Rc::new(|_| {}) } });
     r.toggle("Sapaan saat HanzDeck dimulai", s.greeting, |s, v| s.greeting = v);
     r.toggle("Sematkan terbuka saat HanzDeck dimulai", s.keep_open, |s, v| s.keep_open = v);
     r.head("Bahasa dan waktu");
@@ -198,6 +200,7 @@ fn general(r: &mut Rows, a: &App) {
     r.action("Simpan tata letak ini ke berkas", "Ekspor", Cmd::Export);
     r.action("Pakai tata letak dari berkas", "Impor", Cmd::Import);
     r.note("Berkasnya tidak memuat kalender, lokasi, catatan, API key, atau data pribadi lain.");
+    crate::parts::intro::rows(r);
 }
 
 /// Folder pengguna, yang namanya tidak ikut tersimpan di berkas tata letak.

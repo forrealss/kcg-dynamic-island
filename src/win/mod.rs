@@ -28,6 +28,7 @@ pub mod places;
 pub mod project;
 pub mod notices;
 pub mod pdf;
+pub mod plain;
 pub mod radio;
 pub mod senses;
 pub mod images;

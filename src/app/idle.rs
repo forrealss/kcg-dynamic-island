@@ -261,7 +261,7 @@ struct Parts {
 
 impl App {
     pub fn greeting(&self, now: f64) -> bool {
-        self.set.greeting && (GREET_AT..GREET_END).contains(&now) && !self.ctl.open
+        self.set.greeting && !self.resting && (GREET_AT..GREET_END).contains(&now) && !self.ctl.open
     }
 
     /// Menentukan bentuk notch menurut layar penuh, layar terbagi, dan intipan berkala.
@@ -414,6 +414,11 @@ impl App {
     }
     fn bolt(&self, slot: IdleSlot) -> bool {
         slot == IdleSlot::Battery && self.stats.plugged && self.stats.battery.is_some()
+    }
+
+    /// Lebar isinya sekarang, tanpa pesan singkat dan sapaan.
+    pub fn idle_width(&self) -> f32 {
+        self.measure_idle(&self.g, &self.parts()).0
     }
 
     /// Lebar yang dibutuhkan, lebar tiap sisi, dan lebar teks tengahnya.

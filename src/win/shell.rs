@@ -3,10 +3,10 @@ use super::window::WM_TRAY;
 use windows::{
     Win32::{
         Foundation::*,
+        Graphics::Gdi::{CreateBitmap, DeleteObject},
         System::{
             Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree},
             DataExchange::*,
-            LibraryLoader::GetModuleHandleW,
             Memory::*,
             Ole::CF_UNICODETEXT,
             Power::SetSuspendState,
@@ -19,18 +19,15 @@ use windows::{
 };
 
 const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
+/// Task Manager mencatat di sini bila pengguna mematikannya dari sana.
+const APPROVED: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
+/// Dijalankan Windows saat pengguna masuk, bukan dibuka pengguna.
+pub const BY_WINDOWS: &str = "--mulai";
 const PERSONAL: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
 const NAME: PCWSTR = w!("HanzDeck Rust");
 
-pub struct Tray(NOTIFYICONDATAW);
-
-#[derive(PartialEq, Clone, Copy, Debug)]
-pub enum Choice {
-    Open,
-    Settings,
-    Startup,
-    Exit,
-}
+/// Ikon di dekat jam, dan apakah digambar untuk taskbar terang.
+pub struct Tray(NOTIFYICONDATAW, bool);
 
 impl Tray {
     pub fn new(hwnd: HWND) -> Tray {
@@ -38,16 +35,22 @@ impl Tray {
         for (to, from) in d.szTip.iter_mut().zip("HanzDeck".encode_utf16()) {
             *to = from;
         }
-        unsafe {
-            let side = GetSystemMetrics(SM_CXSMICON);
-            if let Ok(m) = GetModuleHandleW(None)
-                && let Ok(icon) = LoadImageW(Some(m.into()), PCWSTR(1 as _), IMAGE_ICON, side, side, LR_DEFAULTCOLOR)
-            {
-                d.hIcon = HICON(icon.0);
+        let light = theme(w!("SystemUsesLightTheme"));
+        d.hIcon = mark(light);
+        let _ = unsafe { Shell_NotifyIconW(NIM_ADD, &d) };
+        Tray(d, light)
+    }
+    /// Taskbar terang butuh ikon gelap, dan sebaliknya.
+    pub fn paint(&mut self) {
+        let light = theme(w!("SystemUsesLightTheme"));
+        if light != self.1 {
+            let before = std::mem::replace(&mut self.0.hIcon, mark(light));
+            self.1 = light;
+            unsafe {
+                let _ = Shell_NotifyIconW(NIM_MODIFY, &self.0);
+                let _ = DestroyIcon(before);
             }
-            let _ = Shell_NotifyIconW(NIM_ADD, &d);
         }
-        Tray(d)
     }
 
     /// Ikonnya dipasang lagi setelah Explorer dimulai ulang.
@@ -66,24 +69,6 @@ impl Tray {
         put(&mut d.szInfo, if text.is_empty() { " " } else { text });
         let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &d) };
     }
-
-    pub fn menu(&self) -> Option<Choice> {
-        let items = [(Choice::Open, w!("Buka HanzDeck")), (Choice::Settings, w!("Pengaturan")), (Choice::Startup, w!("Mulai bersama Windows")), (Choice::Exit, w!("Keluar"))];
-        unsafe {
-            let menu = CreatePopupMenu().ok()?;
-            for (i, (choice, label)) in items.iter().enumerate() {
-                let tick = if *choice == Choice::Startup && starts() { MF_CHECKED } else { MF_STRING };
-                let _ = AppendMenuW(menu, tick, i + 1, *label);
-            }
-            let mut p = POINT::default();
-            let _ = GetCursorPos(&mut p);
-            // Tanpa ini menunya tidak menutup saat pengguna mengeklik tempat lain.
-            let _ = SetForegroundWindow(self.0.hWnd);
-            let picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, None, self.0.hWnd, None).0;
-            let _ = DestroyMenu(menu);
-            (picked > 0).then(|| items[picked as usize - 1].0)
-        }
-    }
 }
 
 impl Drop for Tray {
@@ -95,34 +80,84 @@ impl Drop for Tray {
     }
 }
 
-fn command() -> HSTRING {
-    HSTRING::from(format!("\"{}\"", std::env::current_exe().unwrap_or_default().display()))
-}
-/// Perintah yang sekarang terdaftar untuk dijalankan saat masuk Windows.
-fn entry() -> Option<String> {
-    let (mut text, mut size) = ([0u16; 1024], 2048);
-    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, NAME, RRF_RT_REG_SZ, None, Some(text.as_mut_ptr().cast()), Some(&mut size)) };
-    r.is_ok().then(|| String::from_utf16_lossy(&text[..(size as usize / 2).saturating_sub(1)]))
-}
-pub fn starts() -> bool {
-    entry().is_some_and(|e| e.eq_ignore_ascii_case(&command().to_string_lossy()))
-}
-pub fn set_starts(on: bool) {
-    unsafe {
-        if on {
-            let wide: Vec<u16> = command().iter().copied().chain([0]).collect();
-            let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN, NAME, REG_SZ.0, Some(wide.as_ptr().cast()), wide.len() as u32 * 2);
-        } else {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, NAME);
+/// Logo HanzDeck dalam satu warna: tujuh ubin yang membentuk huruf H. Ukurannya genap supaya tetap tajam saat dikecilkan.
+fn mark(light: bool) -> HICON {
+    const SIDE: usize = 32;
+    let shade = if light { 0 } else { 255 };
+    let mut px = [0u8; SIDE * SIDE * 4];
+    for (column, row) in [(0, 0), (0, 1), (0, 2), (1, 1), (2, 0), (2, 1), (2, 2)] {
+        for y in 2 + row * 10..10 + row * 10 {
+            for x in 2 + column * 10..10 + column * 10 {
+                px[(y * SIDE + x) * 4..][..4].copy_from_slice(&[shade, shade, shade, 255]);
+            }
         }
+    }
+    unsafe {
+        let (color, mask) = (CreateBitmap(SIDE as i32, SIDE as i32, 1, 32, Some(px.as_ptr().cast())), CreateBitmap(SIDE as i32, SIDE as i32, 1, 1, Some([0u8; SIDE * SIDE / 8].as_ptr().cast())));
+        let icon = CreateIconIndirect(&ICONINFO { fIcon: true.into(), hbmMask: mask, hbmColor: color, ..Default::default() }).unwrap_or_default();
+        let _ = (DeleteObject(color.into()), DeleteObject(mask.into()));
+        icon
     }
 }
 
+fn program() -> String {
+    std::env::current_exe().unwrap_or_default().display().to_string()
+}
+/// Nilai pengguna di registri.
+fn value(key: PCWSTR, kind: REG_ROUTINE_FLAGS, to: &mut [u8]) -> Option<usize> {
+    let mut size = to.len() as u32;
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, key, NAME, kind, None, Some(to.as_mut_ptr().cast()), Some(&mut size)) }.is_ok().then_some(size as usize)
+}
+/// Perintah yang sekarang terdaftar untuk dijalankan saat masuk Windows.
+fn entry() -> Option<String> {
+    let mut text = [0u8; 2048];
+    let n = value(RUN, RRF_RT_REG_SZ, &mut text)?;
+    let wide: Vec<u16> = text[..n].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|c| *c != 0).collect();
+    Some(String::from_utf16_lossy(&wide))
+}
+pub fn starts() -> bool {
+    let mut state = [0u8; 64];
+    // Bit terendah berarti dimatikan dari Task Manager.
+    let off = value(APPROVED, RRF_RT_REG_BINARY, &mut state).is_some_and(|n| n > 0 && state[0] & 1 == 1);
+    !off && entry().is_some_and(|e| e.to_lowercase().contains(&program().to_lowercase()))
+}
+/// Salah bila Windows menolak perubahannya. Tes biasa tidak pernah mengubah registri.
+pub fn set_starts(on: bool) -> bool {
+    cfg!(test) || write_starts(on)
+}
+fn write_starts(on: bool) -> bool {
+    unsafe {
+        let done = if on {
+            let wide: Vec<u16> = format!("\"{}\" {BY_WINDOWS}", program()).encode_utf16().chain([0]).collect();
+            RegSetKeyValueW(HKEY_CURRENT_USER, RUN, NAME, REG_SZ.0, Some(wide.as_ptr().cast()), wide.len() as u32 * 2).is_ok()
+        } else {
+            matches!(RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, NAME), ERROR_SUCCESS | ERROR_FILE_NOT_FOUND)
+        };
+        if done {
+            // Pilihan terakhir pengguna yang berlaku, jadi catatan lama dari Task Manager dihapus.
+            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, APPROVED, NAME);
+        }
+        done
+    }
+}
+
+fn theme(name: PCWSTR) -> bool {
+    let (mut v, mut size) = (0u32, 4);
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, PERSONAL, name, RRF_RT_REG_DWORD, None, Some((&raw mut v).cast()), Some(&mut size)) };
+    r.is_ok() && v != 0
+}
 /// Tema terang untuk aplikasi di Pengaturan Windows.
 pub fn light() -> bool {
-    let (mut v, mut size) = (0u32, 4);
-    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, PERSONAL, w!("AppsUseLightTheme"), RRF_RT_REG_DWORD, None, Some((&raw mut v).cast()), Some(&mut size)) };
-    r.is_ok() && v != 0
+    theme(w!("AppsUseLightTheme"))
+}
+/// Warna aksen Windows yang cukup kontras untuk tombol di jendela biasa.
+pub fn accent(light: bool) -> crate::theme::Color {
+    use crate::theme::rgb;
+    let (mut all, mut size) = ([0u8; 32], 32);
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent"), w!("AccentPalette"), RRF_RT_REG_BINARY, None, Some(all.as_mut_ptr().cast()), Some(&mut size)) };
+    // Delapan warna dari terang ke gelap; yang keempat pilihan pengguna.
+    let c = &all[if light { 16 } else { 4 }..];
+    if r.is_ok() && size >= 28 { rgb((c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32) } else { rgb(if light { 0x005FB8 } else { 0x60CDFF }) }
 }
 pub fn set_light(on: bool) {
     unsafe {
@@ -284,9 +319,9 @@ mod laptop {
         if entry().is_some() {
             return; // sudah dipakai pengguna; jangan disentuh
         }
-        set_starts(true);
+        write_starts(true);
         let on = starts();
-        set_starts(false);
+        write_starts(false);
         assert!(on && entry().is_none());
     }
 }

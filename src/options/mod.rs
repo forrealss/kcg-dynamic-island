@@ -288,7 +288,8 @@ const MENU_MOST: f32 = 335.0;
 impl App {
     /// Jendela Pengaturan, sebagai pemilik dialog.
     pub fn options_hwnd(&self) -> windows::Win32::Foundation::HWND {
-        self.options.as_ref().map(|o| o.frame.hwnd).unwrap_or_default()
+        // Dialog yang dibuka jendela lain, misalnya pengenalan, mengikuti jendela itu.
+        if !self.owner().is_invalid() { self.owner() } else { self.options.as_ref().map(|o| o.frame.hwnd).unwrap_or_default() }
     }
 
     /// Membuka jendela Pengaturan, atau memindahkan yang sudah terbuka ke bagian ini.

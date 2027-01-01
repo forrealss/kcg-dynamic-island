@@ -135,12 +135,16 @@ impl App {
     }
     /// Mengolah masukan jendela milik sebuah fitur: sorotan, klik, penggeser, gulir, dan ketikan.
     pub fn board_input(&mut self, board: &mut Board, view: View, layer: &Layer, pane: Pane) {
+        if let Pane::Move(..) = pane {
+            layer.track();
+        }
+        self.board_pane(board, view, pane);
+    }
+    /// Seperti `board_input`, untuk jendela yang meminta sendiri kabar saat mouse meninggalkannya.
+    pub fn board_pane(&mut self, board: &mut Board, view: View, pane: Pane) {
         self.on_board(board, view, |a| {
             let input = match pane {
-                Pane::Move(x, y) => {
-                    layer.track();
-                    return a.board_move(x, y);
-                }
+                Pane::Move(x, y) => return a.board_move(x, y),
                 Pane::Leave => {
                     a.mouse = None;
                     return;

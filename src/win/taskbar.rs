@@ -240,6 +240,11 @@ fn in_turn<T>(work: impl FnOnce() -> T) -> T {
     }
 }
 
+/// Mengembalikan taskbar saat HanzDeck dihapus; salah bila belum bisa.
+pub fn undo(folder: &Path) -> bool {
+    cfg!(test) || in_turn(|| Record(folder.to_owned()).restore(None))
+}
+
 // ---------------------------------------------------------------- menyembunyikan dan mengembalikan
 
 #[derive(Default)]
