@@ -1,6 +1,6 @@
 # HanzDeck versi Rust
 
-Notch di tengah atas layar **Windows 10/11** yang terbuka menjadi panel saat ditunjuk, ditambah Dock, bar atas, Menu Mulai, widget, dan perkakas lain. Ini penulisan ulang [HanzDeck](https://github.com/hanzhighmekaniq/Lekuk) (C# + WPF) dengan Rust supaya jauh lebih ringan: satu berkas `.exe` 4,5 MB, dengan RAM sekitar 37 MB saat hanya notch yang tampil, dan sekitar 80 MB dengan Dock, bar atas, dan Stage Manager menyala.
+Notch di tengah atas layar **Windows 10/11** yang terbuka menjadi panel saat ditunjuk, ditambah Dock, bar atas, Menu Mulai, widget, dan perkakas lain. Ini penulisan ulang [HanzDeck](https://github.com/hanzhighmekaniq/Lekuk) (C# + WPF) dengan Rust supaya jauh lebih ringan: satu berkas `.exe` kurang dari 5 MB, dengan RAM sekitar 40 MB saat hanya notch yang tampil, dan sekitar 86 MB dengan Dock, bar atas, Stage Manager, dan tiga widget menyala sekaligus.
 
 <p align="center">
   <img src="docs/gambar/demo.gif" width="720" alt="Notch tertutup menampilkan jam, lirik, dan baterai, lalu terbuka dan berpindah ke Beranda, Hari ini, Pusat Kontrol, Musik, Kalender, Salat, Cuaca, dan Sistem">
@@ -20,6 +20,8 @@ Versi Linux dan macOS belum ada.
 2. Programnya belum bertanda tangan digital, jadi SmartScreen bisa menampilkan *"Windows protected your PC"*: klik **More info → Run anyway**.
 3. Saat pertama dibuka, ada perkenalan empat langkah untuk memilih bahasa, susunan, dan tampilannya, lalu tur singkat.
 4. Notch muncul di **tengah atas layar utama**. Arahkan mouse ke sana untuk membukanya.
+
+<p align="center"><img src="docs/gambar/perkenalan.png" width="640" alt="Langkah ketiga perkenalan: memilih tema, warna aksen, dan gaya notch, dengan contohnya di atas"></p>
 
 | Ingin | Caranya |
 |---|---|
