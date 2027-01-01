@@ -832,6 +832,20 @@ impl App {
     pub fn hwnd(&self) -> HWND {
         self.win.hwnd
     }
+    /// Notch tidak terlihat, misalnya karena ada aplikasi satu layar penuh.
+    pub fn hidden(&self) -> bool {
+        self.look == Look::Hidden
+    }
+    /// Mata notch terpejam selama kata sandi diketik.
+    pub fn shut_eyes(&mut self, on: bool) {
+        let now = self.now();
+        self.eyes.shut_for(on, now, self.ms(if on { 170.0 } else { 260.0 }));
+        self.dirty = true;
+    }
+    /// Saluran ke pengatur volume.
+    pub fn audio_to(&self) -> Option<Sender<audio::Ask>> {
+        self.audio.clone()
+    }
     pub fn read_radios(&self) {
         radio::run(self.link.clone(), None);
     }
@@ -1744,7 +1758,7 @@ impl App {
                 (self.city, self.cities, self.weather) = (false, None, None);
                 match self.picking {
                     Picking::Weather => self.set.weather_place = Some(p).filter(|p| self.set.place.as_ref() != Some(p)),
-                    Picking::Worship => self.set.place = Some(p),
+                    Picking::Worship => (self.set.place, self.set.place_auto) = (Some(p), false),
                 }
                 self.save();
                 self.ensure_weather(true);
@@ -2088,7 +2102,7 @@ fn sample_tools(a: &mut App) {
 fn gaya(a: &mut App, to: &Path) {
     use crate::settings::*;
     let base = Settings { place: a.set.place.clone(), ..Default::default() };
-    let changes: [(&str, bool, Page, fn(&mut App)); 12] = [
+    let changes: [(&str, bool, Page, fn(&mut App)); 13] = [
         ("melayang", false, Page::Home, |a| (a.set.style, a.set.ring, a.set.ring_percent) = (NotchStyle::Floating, StatusRing::Battery, true)),
         ("melayang-buka", true, Page::Home, |a| (a.set.style, a.set.home_wide) = (NotchStyle::Floating, true)),
         ("gradasi", true, Page::Timer, |a| (a.set.theme, a.set.surface_fill, a.set.surface_grain, a.set.pomodoro_style, a.kind) = (NotchTheme::Custom, SurfaceFill::Full, 60, PomodoroStyle::Wheel, Clockwork::Pomodoro)),
@@ -2100,6 +2114,10 @@ fn gaya(a: &mut App, to: &Path) {
         }),
         ("mata", false, Page::Home, |a| a.set.idle_eyes = true),
         ("mata-klasik", false, Page::Home, |a| (a.set.idle_eyes, a.set.eye_style) = (true, EyeStyle::Classic)),
+        ("mata-terpejam", false, Page::Home, |a| {
+            a.set.idle_eyes = true;
+            a.shut_eyes(true);
+        }),
         ("minimal", false, Page::Home, |a| (a.set.notch_minimal, a.look) = (true, Look::Minimal)),
         ("tipis", false, Page::Home, |a| a.look = Look::Thin),
         ("hud-volume", false, Page::Home, |a| a.hud = Some((Hud::volume(0.62, false), f64::MAX))),

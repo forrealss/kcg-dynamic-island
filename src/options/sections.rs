@@ -260,6 +260,8 @@ fn bar(r: &mut Rows, s: &Settings) {
     r.toggle("Mata yang berkedip saat bagian tengah kosong", s.idle_eyes, |s, v| s.idle_eyes = v);
     r.choice("Gaya mata", &[("Bersinar", EyeStyle::Glow), ("Klasik", EyeStyle::Classic)], s.eye_style, |s, v| s.eye_style = v);
     r.toggle("Melirik ke arah kursor", s.eyes_follow, |s, v| s.eyes_follow = v);
+    r.toggle("Terpejam saat kata sandi diketik", s.eyes_shy, |s, v| s.eyes_shy = v);
+    r.note("HanzDeck hanya menanyakan ke Windows apakah kolom yang dipakai kolom sandi. Isinya tidak pernah dibaca.");
     r.head("Kegiatan di tengah");
     r.note("Kegiatan yang sedang berlangsung tampil di sebelah isi slot tengah.");
     r.toggle("Timer yang berjalan", s.show_timer_in_bar, |s, v| s.show_timer_in_bar = v);
@@ -336,6 +338,8 @@ fn hud(r: &mut Rows, s: &Settings) {
     r.head("Indikator");
     r.note("Muncul sebentar di notch saat ada perubahan.");
     r.toggle("Volume dan senyap", s.hud_volume, |s, v| s.hud_volume = v);
+    r.toggle("Ganti indikator volume Windows", s.hud_replace_windows, |s, v| s.hud_replace_windows = v);
+    r.note("HanzDeck menangani tombol volume di keyboard supaya indikator Windows tidak ikut muncul. Berhenti otomatis saat aplikasi layar penuh dipakai.");
     r.toggle("Kecerahan layar", s.hud_brightness, |s, v| s.hud_brightness = v);
     r.toggle("Pengisi daya dan baterai lemah", s.hud_power, |s, v| s.hud_power = v);
     r.toggle("Jaringan tersambung atau terputus", s.hud_network, |s, v| s.hud_network = v);
@@ -377,6 +381,7 @@ fn daily(r: &mut Rows, s: &Settings) {
 
 fn place_row(r: &mut Rows, s: &Settings) {
     r.action(s.place.as_ref().map_or("Kota belum dipilih".into(), |p| format!("Kota: {}", p.name)), "Pilih kota", Cmd::PickCity(false));
+    r.toggle("Ikuti lokasi perangkat", s.place_auto, |s, v| s.place_auto = v);
 }
 
 /// "Doa pagi 05.30" per baris.

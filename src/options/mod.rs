@@ -647,7 +647,7 @@ impl App {
                 let Some((weather, Some(found), _)) = o.city.take() else { return };
                 o.typing = None;
                 let Some(p) = found.get(n).cloned() else { return };
-                self.change(|s| if weather { s.weather_place = Some(p) } else { s.place = Some(p) });
+                self.change(|s| if weather { s.weather_place = Some(p) } else { (s.place, s.place_auto) = (Some(p), false) });
             }
             Hit::Find | Hit::CityField | Hit::Type(_) | Hit::Slide(_) | Hit::Grip(_) => {}
         }

@@ -9,6 +9,7 @@ pub mod links;
 pub mod menu;
 pub mod prompter;
 pub mod running;
+pub mod watch;
 
 use crate::{
     FieldId, Page,
@@ -105,6 +106,7 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(running::Running::default())),
         Some(Box::new(glass::Glass::default())),
         Some(Box::new(links::Links::default())),
+        Some(Box::new(watch::Watch::default())),
         Some(Box::new(prompter::Prompter::new(store.0.clone()))),
         Some(Box::new(color::ColorCamera::default())),
     ]

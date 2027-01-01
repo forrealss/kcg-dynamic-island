@@ -5,7 +5,7 @@ use crate::{
     core::lyrics::Found,
     geom::{Rect, rect},
     gfx::{Gfx, Txt},
-    motion::Ease,
+    motion::{Anim, Ease},
     pages,
     settings::{EyeStyle, FullscreenMode, IdleSlot, NotchTrigger, StatusRing},
     theme::{ORANGE, RED, Theme, WHITE, rgba},
@@ -120,17 +120,25 @@ pub struct Eyes {
     wander_until: f64,
     seed: u32,
     pub next: f64,
+    /// 1 berarti terpejam, selama kata sandi diketik.
+    shut: Anim,
+    shy: bool,
 }
 
 impl Default for Eyes {
     fn default() -> Self {
-        Eyes { sight: (0.0, 0.0), mouse: (0, 0), moved: 0.0, drawn: 0.0, blink: 2000.0, wander: (0.0, 0.0), wander_at: 6000.0, wander_until: 0.0, seed: 0x1234_5678, next: 0.0 }
+        Eyes { sight: (0.0, 0.0), mouse: (0, 0), moved: 0.0, drawn: 0.0, blink: 2000.0, wander: (0.0, 0.0), wander_at: 6000.0, wander_until: 0.0, seed: 0x1234_5678, next: 0.0, shut: Anim::still(0.0), shy: false }
     }
 }
 
 const LID: f64 = 78.0;
 
 impl Eyes {
+    pub fn shut_for(&mut self, on: bool, now: f64, time: f64) {
+        self.shy = on;
+        self.shut.go(now, if on { 1.0 } else { 0.0 }, time, Ease::Smooth);
+        self.next = now;
+    }
     fn random(&mut self) -> f32 {
         self.seed ^= self.seed << 13;
         self.seed ^= self.seed >> 17;
@@ -144,6 +152,10 @@ impl Eyes {
     }
     /// `here` letak matanya di layar. Mengembalikan benar bila perlu digambar lagi.
     fn look(&mut self, now: f64, here: (i32, i32), follows: bool) -> bool {
+        if self.shy || self.shut.moving(now) {
+            self.next = now + if self.shut.moving(now) { 16.0 } else { 140.0 };
+            return self.shut.moving(now);
+        }
         let passed = ((now - self.drawn) / 1000.0).min(0.2) as f32;
         self.drawn = now;
         let blinking = (0.0..LID * 2.0 + 40.0).contains(&(now - self.blink));
@@ -183,15 +195,23 @@ impl Eyes {
     fn paint(&self, g: &Gfx, th: &Theme, style: EyeStyle, mid: (f32, f32), now: f64) {
         let glow = style == EyeStyle::Glow;
         let ink = if glow && !th.light { WHITE } else { th.fg };
-        let ((x, y), open) = (self.sight, self.lid(now));
+        let shut = self.shut.at(now);
+        let (x, y, open) = (self.sight.0 * (1.0 - shut), self.sight.1 * (1.0 - shut), (self.lid(now) * (1.0 - shut * 1.15)).max(0.0));
         for side in [-1.0, 1.0] {
             // Mata yang lebih dekat ke arah pandang sedikit membesar, jadi wajahnya terasa menoleh.
             let near = 1.0 + side * x * 0.1;
             let at = if glow { (mid.0 + side * 12.0 + x * 9.0, mid.1 + y * 3.6) } else { (mid.0 + side * 9.0, mid.1) };
+            if glow && !th.light {
+                g.halo(at.0, at.1, 13.5 * near, 14.0 * (0.45 + 0.55 * open), rgba(0x78BEFF, 150));
+            }
+            if shut > 0.6 {
+                // Kelopak tertutup sebagai lengkung ke bawah.
+                let (half, drop) = (if glow { 5.6 } else { 5.4 }, ((shut - 0.6) / 0.4).clamp(0.0, 1.0));
+                let points: Vec<_> = (0..=8).map(|i| i as f32 / 8.0).map(|t| (at.0 - half + 2.0 * half * t, at.1 + 2.0 * t * (1.0 - t) * 6.4 * drop)).collect();
+                g.curve(&points, ink, 2.2);
+                continue;
+            }
             if glow {
-                if !th.light {
-                    g.halo(at.0, at.1, 13.5 * near, 14.0 * (0.45 + 0.55 * open), rgba(0x78BEFF, 150));
-                }
                 let (w, h) = (4.7 * near, (7.4 * near * open).max(0.8));
                 g.fill(rect(at.0 - w, at.1 - h, w * 2.0, h * 2.0), 4.7, ink);
             } else {
@@ -514,5 +534,20 @@ mod tests {
         assert!(g.update(606_000.0, 5));
         assert!(!g.update(606_001.0, 0));
         assert!(!g.update(900_000.0, 5), "menyalakannya lagi mulai dari awal");
+    }
+}
+
+#[cfg(test)]
+mod shy {
+    use super::*;
+
+    #[test]
+    fn mata_terpejam_lalu_terbuka_lagi() {
+        let mut e = Eyes::default();
+        e.shut_for(true, 1000.0, 170.0);
+        assert!(e.look(1050.0, (0, 0), true) && e.shut.at(1050.0) > 0.0, "sedang menutup");
+        assert!(!e.look(1200.0, (0, 0), true) && e.shut.at(1200.0) == 1.0, "tetap terpejam tanpa menggambar terus");
+        e.shut_for(false, 2000.0, 260.0);
+        assert!(e.look(2010.0, (0, 0), true) && e.shut.at(2300.0) == 0.0);
     }
 }

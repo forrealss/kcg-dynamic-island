@@ -13,6 +13,9 @@ use windows::{
 pub enum Ask {
     Level(f32),
     Mute(bool),
+    /// Satu langkah naik atau turun, seperti tombol di keyboard.
+    Step(bool),
+    Toggle,
     Device,
     Changed,
 }
@@ -95,6 +98,12 @@ pub fn start(link: Link) -> Sender<Ask> {
                 (Ask::Mute(on), Some(v)) => {
                     let _ = v.SetMute(*on, &GUID::zeroed());
                 }
+                (Ask::Step(up), Some(v)) => {
+                    let _ = if *up { v.VolumeStepUp(&GUID::zeroed()).and_then(|_| v.SetMute(false, &GUID::zeroed())) } else { v.VolumeStepDown(&GUID::zeroed()) };
+                }
+                (Ask::Toggle, Some(v)) => {
+                    let _ = v.GetMute().and_then(|m| v.SetMute(!m.as_bool(), &GUID::zeroed()));
+                }
                 (Ask::Device, _) => {
                     if let Some(v) = now.take() {
                         let _ = v.UnregisterControlChangeNotify(&changes);
@@ -109,6 +118,10 @@ pub fn start(link: Link) -> Sender<Ask> {
                     worn = new.or(worn);
                 }
                 _ => {}
+            }
+            // Tombol volume tetap menampilkan indikatornya walau nilainya sudah mentok.
+            if matches!(ask, Ask::Step(_) | Ask::Toggle) {
+                last = last.map(|l| (-1.0, l.1));
             }
             tell(&now, &mut last);
         }
