@@ -21,6 +21,7 @@ mod win;
 pub use field::Field;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use win::program;
 use windows::{
     Win32::{
         Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, LPARAM, WPARAM},
@@ -203,13 +204,13 @@ fn main() {
     if let Some(code) = win::fans::command(&args) {
         std::process::exit(code);
     }
-    let after = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(PathBuf::from);
+    let after = |name: &str| program::value(&args, name);
     // Dimulai lagi oleh dirinya sendiri: yang lama ditunggu dulu, supaya datanya selesai ditulis.
-    if let Some(old) = after(win::program::AFTER).and_then(|p| p.to_str()?.parse().ok()) {
-        win::program::wait(old);
+    if let Some(old) = after(program::AFTER).and_then(|p| p.parse().ok()) {
+        program::wait(old);
     }
     // Folder data sendiri berarti salinan yang berdiri sendiri, misalnya untuk mencoba tanpa mengganggu yang sedang dipakai.
-    let own = after("--data");
+    let own = after(program::DATA).map(PathBuf::from);
     let single = own.is_none();
     let folder = own.unwrap_or_else(default_folder);
     unsafe {
@@ -229,8 +230,8 @@ fn main() {
         let applied = core::backups::apply(&folder);
         let mut a = app::App::new(folder)?;
         a.part_mut::<parts::backup::Backup>().into_iter().for_each(|b| b.applied = applied);
-        if let Some(section) = after(win::program::OPEN) {
-            a.open_options(section.to_str());
+        if let Some(section) = after(program::OPEN) {
+            a.open_options(Some(section));
         }
         a.run();
         windows::core::Result::Ok(())

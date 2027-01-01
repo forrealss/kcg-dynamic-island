@@ -499,8 +499,10 @@ mod tests {
         with(&mut a, |b, a| b.restore(a, old.path)); // ditekan dua kali
         a.until("siap dimulai lagi", App::finished);
         assert_eq!((notes(&a).len(), all(&a).len()), (2, 1), "belum ditukar, dan data sekarang sudah dicadangkan");
-        let text = a.again(Some("Umum")).join(" ");
-        assert_eq!(text, format!("--lanjut {} --buka Umum --data {}", std::process::id(), folder.display()));
+        let (next, value) = (a.again(Some("Umum")), crate::win::program::value);
+        assert_eq!(next.join(" "), format!("--lanjut {} --buka Umum --data {}", std::process::id(), folder.display()));
+        assert_eq!(["--lanjut", "--buka", "--data"].map(|n| value(&next, n).unwrap().to_owned()), [std::process::id().to_string(), "Umum".into(), folder.display().to_string()]);
+        assert!(value(&a.again(None), "--buka").is_none() && value(&["--data".to_owned()], "--data").is_none());
         drop(a);
 
         // Yang dilakukan `main` saat dibuka lagi.

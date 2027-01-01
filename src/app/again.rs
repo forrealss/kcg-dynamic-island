@@ -15,7 +15,7 @@ impl App {
             all.extend([program::OPEN.to_owned(), s.to_owned()]);
         }
         if self.store.0 != crate::default_folder() {
-            all.extend(["--data".to_owned(), self.folder()]);
+            all.extend([program::DATA.to_owned(), self.folder()]);
         }
         all
     }

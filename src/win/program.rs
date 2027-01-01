@@ -19,6 +19,13 @@ use windows::Win32::{
 pub const AFTER: &str = "--lanjut";
 /// Diikuti bagian Pengaturan yang dibuka lagi.
 pub const OPEN: &str = "--buka";
+/// Diikuti folder data selain yang biasa.
+pub const DATA: &str = "--data";
+
+/// Argumen yang mengikuti nama ini.
+pub fn value<'a>(arguments: &'a [String], name: &str) -> Option<&'a str> {
+    arguments.iter().position(|a| a == name).and_then(|i| arguments.get(i + 1)).map(String::as_str)
+}
 
 /// Menunggu proses ini selesai, paling lama 15 detik.
 pub fn wait(process: u32) {
@@ -82,7 +89,7 @@ fn swap(exe: &Path, fresh: &Path, new: &[u8], same: impl Fn(&[u8]) -> bool, star
 pub fn sweep(exe: &Path) -> bool {
     let (Some(folder), Some(name)) = (exe.parent(), exe.file_name().and_then(|n| n.to_str())) else { return true };
     let Ok(files) = fs::read_dir(folder) else { return true };
-    let ours = |f: &str| f.strip_prefix(name).is_some_and(|t| t == ".baru" || t.strip_prefix(".lama").is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit())));
+    let ours = |f: &str| f.strip_prefix(name).is_some_and(|t| t == ".baru" || t == ".uji" || t.strip_prefix(".lama").is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit())));
     files.flatten().filter(|f| f.file_name().to_str().is_some_and(ours)).fold(true, |all, f| fs::remove_file(f.path()).is_ok() && all)
 }
 
