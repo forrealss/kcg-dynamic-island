@@ -1109,6 +1109,9 @@ impl App {
     pub fn k(&self) -> f32 {
         scale(self.set.scale_percent as u32, self.mon.w as f32 / self.mon.dpi) * self.mon.dpi
     }
+    pub fn closed_height(&self) -> f32 {
+        crate::notch::closed_height(&self.set, self.mon.primary, self.k() / self.mon.dpi)
+    }
     /// Isi panel sedikit dikecilkan bila diringkas.
     fn compact(&self) -> f32 {
         if self.set.compact_notch { 0.88 } else { 1.0 }
@@ -1260,7 +1263,7 @@ impl App {
             Some((g, _)) => self.th.tint_over(wallpaper::tone(g), s.glass_tint as f32 / 100.0),
             None => s.opacity_percent as f32 / 100.0,
         };
-        Skin { floating: s.style == NotchStyle::Floating, closed: s.closed_height as f32, top: self.th.surface.fade(share), bottom: self.th.bottom.fade(share), glow, grain: s.surface_grain, glass }
+        Skin { floating: s.style == NotchStyle::Floating, closed: self.closed_height(), top: self.th.surface.fade(share), bottom: self.th.bottom.fade(share), glow, grain: s.surface_grain, glass }
     }
 
     /// Menyiapkan wallpaper yang diburamkan bila gaya kaca dipakai dan wallpapernya berganti.
@@ -1766,8 +1769,7 @@ impl App {
         ui.field_at(Drawn { id, area: r, lines: false, size: 14.0, pad: 13.0, tail: 29.0 }, f, hint, self.focus == Some(id), self.caret_on());
         if !f.text.is_empty() {
             let (b, accent) = (rect(r.right() - 38.0, r.cy() - 15.0, 34.0, 30.0), ui.th.accent);
-            ui.icon_button(b, "\u{E710}", 15.0, accent, send, true);
-            ui.tip(b, lang::t("Tambah"), false);
+            ui.icon_button(b, "\u{E710}", 15.0, accent, &lang::t("Tambah"), send, true);
         }
     }
     pub fn caret_on(&self) -> bool {

@@ -36,8 +36,7 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
     ui.primary_button(run, &label, Act::Run);
     let mut key = |ui: &mut Ui, icon, act, on, tip: &str| {
         let b = body.cut_right(36.0).center(34.0, 30.0);
-        ui.icon_button(b, icon, 15.0, ui.th.fg, act, on);
-        ui.tip(b, tr(tip), false);
+        ui.icon_button(b, icon, 15.0, ui.th.fg, &tr(tip), act, on);
     };
     key(ui, "\u{E777}", Act::Reset, active, "Ulang dari awal");
     match kind {

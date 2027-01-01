@@ -111,9 +111,13 @@ impl<'a> Ui<'a> {
         share
     }
 
-    pub fn icon_button(&mut self, r: Rect, icon: &str, size: f32, c: Color, act: Act, on: bool) {
+    /// Tombol ikon. `name` tampil sebagai petunjuknya selama tombolnya bisa dipakai.
+    pub fn icon_button(&mut self, r: Rect, icon: &str, size: f32, c: Color, name: &str, act: Act, on: bool) {
         let share = self.face(r, 10.0, None, act, on);
         self.glyph(icon, r, size, c.fade(share));
+        if on && !name.is_empty() {
+            self.tip(r, name, false);
+        }
     }
     /// Lebar tombol yang cukup untuk tulisan ini, karena panjangnya berbeda di tiap bahasa.
     pub fn fit(&self, label: &str, least: f32) -> f32 {

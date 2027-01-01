@@ -441,7 +441,7 @@ impl App {
 
     /// Menghitung ulang isi, lebar, dan tinggi notch tertutup; digambar lagi hanya bila berubah.
     pub(super) fn refresh_idle(&mut self, now: f64) {
-        let normal = self.set.closed_height as f32;
+        let normal = self.closed_height();
         let greeting = self.greeting(now);
         let (p, hud) = (self.parts(), self.hud.as_ref().filter(|h| now < h.1).map(|h| h.0.clone()));
         let (width, height) = if let Some(h) = &hud {

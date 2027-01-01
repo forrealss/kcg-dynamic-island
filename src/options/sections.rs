@@ -84,7 +84,7 @@ impl Rows {
         self.0.push(Row::Warn(text));
     }
     pub fn item(&mut self, label: impl Into<String>, editor: Editor) -> &mut Item {
-        self.0.push(Row::Item(Item { label: label.into(), note: None, value: None, status: String::new(), dot: None, icon: None, grip: None, editor }));
+        self.0.push(Row::Item(Item { label: label.into(), note: None, value: None, status: String::new(), dot: None, icon: None, grip: None, editor, tips: vec![] }));
         match self.0.last_mut() {
             Some(Row::Item(i)) => i,
             _ => unreachable!(),
@@ -252,7 +252,11 @@ fn look(r: &mut Rows, a: &App) {
     use NotchStyle::{Attached, Floating};
     r.choice("Gaya", &[("Klasik", (Attached, Plain)), ("Kaca buram", (Attached, Glass)), ("Melayang", (Floating, Plain)), ("Melayang, kaca buram", (Floating, Glass))], (s.style, s.backdrop), |s, v| (s.style, s.backdrop) = v);
     enabled(r.range("Jarak dari tepi atas", (0, 24, 1), s.top_margin, px, |s, v| s.top_margin = v), s.style == Floating);
-    r.range("Tinggi saat tertutup", (28, 44, 1), s.closed_height, px, |s, v| s.closed_height = v);
+    let free = !crate::notch::follows_bar(s) || (!window::monitor(&s.notch_monitor).primary && !s.bar_all_screens);
+    enabled(r.range("Tinggi saat tertutup", (28, 44, 1), s.closed_height, px, |s, v| s.closed_height = v), free);
+    if !free {
+        r.note("Selama bar atas menyala, tinggi notch mengikuti tinggi bar itu.");
+    }
 
     r.head("Letak dan ukuran");
     let mut screens: Vec<(String, String)> = vec![(t("Layar utama"), String::new())];

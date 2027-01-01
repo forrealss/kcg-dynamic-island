@@ -64,8 +64,7 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
         (rect(keys.x + 26.0, keys.y, 40.0, 34.0), if t.playing { "\u{E769}" } else { "\u{E768}" }, 19.0, Act::Toggle, true, if t.playing { "Jeda" } else { "Putar" }),
         (rect(keys.x + 66.0, keys.y + 2.0, 34.0, 30.0), "\u{E893}", 15.0, Act::Next, t.can_next, "Lagu berikutnya"),
     ] {
-        ui.icon_button(b, icon, size, ui.th.fg, act, on);
-        ui.tip(b, tr(tip), false);
+        ui.icon_button(b, icon, size, ui.th.fg, &tr(tip), act, on);
     }
 
     // Lirik melayang, dan kuncinya selama menyala.
@@ -73,12 +72,10 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
     let float = keys.cut_right(34.0);
     let lit = |on: bool| if on { ui.th.accent } else { ui.th.fg };
     let (on, locked) = (lit(a.set.floating_lyrics), lit(a.set.floating_lyrics_locked));
-    ui.icon_button(rect(float.x, float.y + 2.0, 34.0, 30.0), "\u{E90A}", 15.0, on, Act::Part("lirik", "ganti", 0), true);
-    ui.tip(rect(float.x, float.y + 2.0, 34.0, 30.0), tr("Lirik melayang"), false);
+    ui.icon_button(rect(float.x, float.y + 2.0, 34.0, 30.0), "\u{E90A}", 15.0, on, &tr("Lirik melayang"), Act::Part("lirik", "ganti", 0), true);
     if a.set.floating_lyrics {
         let b = keys.cut_right(30.0);
-        ui.icon_button(rect(b.x, b.y + 2.0, 30.0, 30.0), "\u{E72E}", 13.0, locked, Act::Part("lirik", "ganti-kunci", 0), true);
-        ui.tip(rect(b.x, b.y + 2.0, 30.0, 30.0), tr(if a.set.floating_lyrics_locked { "Buka kunci lirik melayang" } else { "Kunci lirik melayang" }), false);
+        ui.icon_button(rect(b.x, b.y + 2.0, 30.0, 30.0), "\u{E72E}", 13.0, locked, &tr(if a.set.floating_lyrics_locked { "Buka kunci lirik melayang" } else { "Kunci lirik melayang" }), Act::Part("lirik", "ganti-kunci", 0), true);
     }
 
     r.cut_top(52.0);
@@ -87,11 +84,9 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
         Found::Ready(l) if l.synced => {
             let shift = a.set.lyrics_offset_ms as i64;
             let label = if shift == 0 { tr("Lirik pas") } else { format!("{:+.1} {}", shift as f32 / 1000.0, tr("dtk")).replacen('.', &habits().decimal.to_string(), 1) };
-            ui.icon_button(rect(keys.right() - 26.0, keys.y + 2.0, 26.0, 30.0), "\u{E710}", 11.0, ui.th.fg, Act::LyricShift(100), true);
-            ui.tip(rect(keys.right() - 26.0, keys.y + 2.0, 26.0, 30.0), tr("Lirik lebih lambat"), false);
-            ui.tip(rect(keys.right() - 112.0, keys.y + 2.0, 26.0, 30.0), tr("Lirik lebih cepat"), false);
+            ui.icon_button(rect(keys.right() - 26.0, keys.y + 2.0, 26.0, 30.0), "\u{E710}", 11.0, ui.th.fg, &tr("Lirik lebih lambat"), Act::LyricShift(100), true);
             ui.text(&label, rect(keys.right() - 86.0, keys.y + 2.0, 60.0, 30.0), ui.dim(12.0).center());
-            ui.icon_button(rect(keys.right() - 112.0, keys.y + 2.0, 26.0, 30.0), "\u{E738}", 11.0, ui.th.fg, Act::LyricShift(-100), true);
+            ui.icon_button(rect(keys.right() - 112.0, keys.y + 2.0, 26.0, 30.0), "\u{E738}", 11.0, ui.th.fg, &tr("Lirik lebih cepat"), Act::LyricShift(-100), true);
 
             if let Some(p) = a.part::<Lyric>() {
                 p.paint_page(a, ui, rect(r.x, r.y, r.w, r.h), a.now());

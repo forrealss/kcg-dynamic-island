@@ -1,5 +1,5 @@
 //! Membaca warna benda lewat kamera. Kamera hanya menyala setelah diminta, dan mati begitu halamannya ditinggalkan.
-use super::Part;
+use super::{Part, kit};
 use crate::{
     Act, Page,
     app::App,
@@ -137,7 +137,7 @@ impl Part for ColorCamera {
         ui.text(&codes, line, ui.dim(13.0));
         let done = a.now() - self.copied < 1400.0;
         let dim = ui.th.dim;
-        ui.icon_button(rect(line.x + g.width(&codes, ui.dim(13.0)) + 6.0, line.y, 28.0, 28.0), if done { "\u{E73E}" } else { "\u{E8C8}" }, 13.0, dim, act("salin"), true);
+        kit::copy(ui, rect(line.x + g.width(&codes, ui.dim(13.0)) + 6.0, line.y, 28.0, 28.0), 13.0, dim, done, act("salin"), true);
         let mut x = side.x;
         for (label, what) in [(t(if self.kept { "Lanjutkan" } else { "Bekukan" }), "bekukan"), (t("Ucapkan"), "ucapkan"), (t("Matikan kamera"), "mati")] {
             let b = rect(x, side.bottom() - 34.0, g.width(&label, ui.strong(13.0)) + 28.0, 34.0);

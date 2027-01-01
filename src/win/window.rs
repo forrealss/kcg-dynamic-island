@@ -372,6 +372,15 @@ pub fn lively() -> bool {
     on.as_bool()
 }
 
+/// Layar tempat titik ini berada, atau layar utama.
+pub fn monitor_at((x, y): (i32, i32)) -> Monitor {
+    measure(unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) })
+}
+/// Jendela paling atas di bawah mouse.
+pub fn at_mouse() -> isize {
+    let (x, y) = cursor();
+    unsafe { WindowFromPoint(POINT { x, y }) }.0 as isize
+}
 pub fn cursor() -> (i32, i32) {
     let mut p = POINT::default();
     let _ = unsafe { GetCursorPos(&mut p) };

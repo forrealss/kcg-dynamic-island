@@ -2,6 +2,7 @@
 //! Isinya digambar dan diklik dengan kode yang sama dengan notch; selama itu keadaan papannya ditukar.
 use super::*;
 use crate::{
+    parts::flyout::Asked,
     settings::ControlSize,
     win::{
         appwindows,
@@ -31,6 +32,7 @@ pub struct Board {
     pressed: Option<Act>,
     drag: Option<Drag>,
     focus: Option<FieldId>,
+    asked: Asked,
 }
 
 pub struct Shade {
@@ -102,20 +104,22 @@ pub type View = (f32, f32, f32);
 impl App {
     /// Menggambar `draw` ke `surface` untuk jendela milik sebuah fitur, dan mencatat kliknya di `board`.
     pub fn draw_board(&mut self, board: &mut Board, view: View, surface: &Surface, th: Theme, draw: impl FnOnce(&App, &mut Ui)) {
-        self.on_board(board, view, |a| {
+        let tip = self.on_board(board, view, |a| {
             let (g, (z, ox, oy)) = (&a.g, view);
             if g.begin(surface).is_err() {
-                return;
+                return None;
             }
             g.alpha.set(1.0);
             g.place(z, ox, oy);
             let mouse = a.mouse.filter(|_| a.drag.is_none()).map(|(x, y)| ((x - ox) / z, (y - oy) / z));
             let mut ui = Ui::new(g, th, mouse, a.pressed.clone(), &a.scrolls);
             draw(a, &mut ui);
-            let out = (ui.hits, ui.scrolled, ui.fields, ui.rights);
+            let (tip, out) = (ui.tip, (ui.hits, ui.scrolled, ui.fields, ui.rights));
             let _ = g.end();
             (a.hits, a.scrolled, a.fields_at, a.rights) = out;
+            tip
         });
+        board.asked.tell(self, tip, th);
     }
     /// Seperti `draw_board`, tetapi hanya melukis ulang daerah `part` (piksel). Yang bisa diklik tidak berubah.
     pub fn draw_board_part(&mut self, board: &mut Board, view: View, surface: &Surface, part: Rect, th: Theme, draw: impl FnOnce(&App, &mut Ui)) {
@@ -132,6 +136,9 @@ impl App {
     }
     /// Mengolah masukan jendela milik sebuah fitur: sorotan, klik, penggeser, gulir, dan ketikan.
     pub fn board_input(&mut self, board: &mut Board, view: View, layer: &Layer, pane: Pane) {
+        if !matches!(pane, Pane::Move(..) | Pane::Leave) {
+            self.hide_tip();
+        }
         self.on_board(board, view, |a| {
             let input = match pane {
                 Pane::Move(x, y) => {
@@ -348,13 +355,14 @@ impl App {
         if let Some(surface) = s.layer.take((w * dpi).ceil() as i32, (h * dpi).ceil() as i32) {
             let shift = (s.shown(now) - 1.0) * (s.card.1 + BELOW);
             let card = rect(EDGE, BELOW, s.card.0, s.card.1);
-            let _ = self.hosted(&mut s, |a| a.draw_shade(&surface, card, shift, dpi, now));
+            let tip = self.hosted(&mut s, |a| a.draw_shade(&surface, card, shift, dpi)).unwrap_or_default();
+            s.board.asked.tell(self, tip, self.th);
             s.layer.present(surface, s.x, s.y, 1.0);
         }
         s.stale = moving;
         self.shade = Some(s);
     }
-    fn draw_shade(&mut self, surface: &Surface, card: Rect, shift: f32, dpi: f32, now: f64) -> windows::core::Result<()> {
+    fn draw_shade(&mut self, surface: &Surface, card: Rect, shift: f32, dpi: f32) -> windows::core::Result<Option<(Rect, String, f64)>> {
         let g = &self.g;
         g.begin(surface)?;
         g.alpha.set(1.0);
@@ -370,13 +378,12 @@ impl App {
         let mut ui = Ui::new(g, self.th, mouse, self.pressed.clone(), &self.scrolls);
         let tall = pages::height(self);
         pages::paint(self, &mut ui, rect(0.0, NAV, self.wide, tall - NAV));
-        let out = (ui.hits, ui.scrolled, ui.fields, ui.rights);
+        let (tip, out) = (ui.tip, (ui.hits, ui.scrolled, ui.fields, ui.rights));
         g.place(dpi, 0.0, shift * dpi);
         g.fill(rect(card.cx() - 20.0, card.bottom() - GRIP / 2.0 - 2.0, 40.0, 4.0), 2.0, self.th.faint);
         g.end()?;
         (self.hits, self.scrolled, self.fields_at, self.rights) = out;
-        let _ = now;
-        Ok(())
+        Ok(tip)
     }
 
     /// Masukan untuk jendela panel samping; salah bila bukan miliknya.
@@ -457,7 +464,7 @@ impl App {
         let (w, h) = (s.card.0 + 2.0 * EDGE, s.card.1 + BELOW + EDGE);
         let surface = Surface::new((w * 1.5).ceil() as i32, (h * 1.5).ceil() as i32).ok()?;
         let card = rect(EDGE, BELOW, s.card.0, s.card.1);
-        self.hosted(&mut s, |a| a.draw_shade(&surface, card, 0.0, 1.5, 0.0)).ok()?;
+        self.hosted(&mut s, |a| a.draw_shade(&surface, card, 0.0, 1.5)).ok()?;
         Some(surface)
     }
 }

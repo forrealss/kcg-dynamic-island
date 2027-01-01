@@ -1,6 +1,6 @@
 //! Terjemahan berdampingan: teks di kiri, hasilnya mengalir di kanan. Bahasa asalnya dikenali sendiri.
 use super::{
-    Call, Part,
+    Call, Part, kit,
     chat::{
         Chat,
         ask::Flow,
@@ -198,7 +198,7 @@ impl Part for Translate {
         let top = rect(24.0, r.y + 2.0, HALF, 34.0);
         let from = self.shown.from.as_ref().map_or_else(|| t("Deteksi bahasa otomatis"), |c| f("{0}, dikenali otomatis", &[&self.called(c)]));
         ui.text(&from, rect(top.x + 4.0, top.y, HALF - 4.0, top.h), ui.dim(13.0));
-        ui.icon_button(rect(top.right() + 3.0, top.y + 2.0, 34.0, 30.0), "\u{E8AB}", 15.0, fg, act("tukar"), full && self.shown.from.is_some());
+        ui.icon_button(rect(top.right() + 3.0, top.y + 2.0, 34.0, 30.0), "\u{E8AB}", 15.0, fg, &t("Tukar bahasa"), act("tukar"), full && self.shown.from.is_some());
         let to = format!("{}  ▾", self.called(self.shown.to.as_deref().unwrap_or(target(&a.set))));
         let b = rect(RIGHT, top.y, ui.g.width(&to, ui.strong(13.0)) + 18.0, 34.0);
         ui.row(b, false, act("pilih"));
@@ -207,11 +207,11 @@ impl Part for Translate {
         let foot = rect(24.0, r.bottom() - 14.0 - 26.0, HALF, 26.0);
         ui.text(&format!("{} / {LONGEST}", a.field(BOX).chars().count()), rect(foot.x + 4.0, foot.y, 160.0, foot.h), ui.dim(12.0));
         if a.parts.iter().flatten().any(|p| p.name() == SCAN.0) {
-            ui.icon_button(rect(foot.right() - 26.0, foot.y, 26.0, 26.0), "\u{E8D2}", 11.0, fg, act("layar"), true);
+            ui.icon_button(rect(foot.right() - 26.0, foot.y, 26.0, 26.0), "\u{E8D2}", 11.0, fg, &t("Ambil teks dari layar"), act("layar"), true);
         }
         let hint = if self.flow.is_some() { t("Menerjemahkan…") } else if full { chat::model(&a.set).name } else { t("Enter untuk menerjemahkan") };
         ui.text(&hint, rect(RIGHT + 4.0, foot.y, HALF - 34.0, foot.h), ui.dim(13.0));
-        ui.icon_button(rect(RIGHT + HALF - 26.0, foot.y, 26.0, 26.0), if a.now() < self.copied { "\u{E73E}" } else { "\u{E8C8}" }, 11.0, fg, act("salin"), full);
+        kit::copy(ui, rect(RIGHT + HALF - 26.0, foot.y, 26.0, 26.0), 11.0, fg, a.now() < self.copied, act("salin"), full);
 
         let middle = rect(24.0, top.bottom(), HALF, foot.y - 6.0 - top.bottom());
         typebox(a, ui, middle, middle.inset(13.0, 11.5), BOX, &t("Ketik atau tempel teks"));

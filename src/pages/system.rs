@@ -36,6 +36,9 @@ fn glyph(s: &Shortcut) -> &str {
 fn shortcut(a: &App, ui: &mut Ui, r: Rect, s: &Shortcut) {
     let icon = own_icon(a, s);
     ui.tile(r, if icon.is_some() { "" } else { glyph(s) }, &t(&s.name), None, Act::Launch(s.target.clone()), true);
+    if s.glyph.is_none() {
+        ui.tip(r, s.target.replace(crate::win::apps::FOLDER, ""), false);
+    }
     if let Some(p) = icon {
         ui.g.picture(&p, icons::inside(&p, rect(r.cx() - 13.0, r.cy() - 25.0, 26.0, 26.0)), 0.0);
     }
@@ -92,9 +95,9 @@ fn player(a: &App, ui: &mut Ui, song: &Track, mut r: Rect) {
     ui.text(&song.title, rect(r.x, r.y, r.w, 21.0), ui.strong(15.0));
     ui.text(&song.artist, rect(r.x, r.y + 21.0, r.w, 18.0), ui.dim(13.0));
     let (y, fg) = (r.y + 43.0, ui.th.fg);
-    ui.icon_button(rect(r.x - 9.0, y, 34.0, 30.0), "\u{E892}", 15.0, fg, Act::Previous, song.can_previous);
-    ui.icon_button(rect(r.x + 25.0, y, 34.0, 30.0), if song.playing { "\u{E769}" } else { "\u{E768}" }, 15.0, fg, Act::Toggle, true);
-    ui.icon_button(rect(r.x + 59.0, y, 34.0, 30.0), "\u{E893}", 15.0, fg, Act::Next, song.can_next);
+    ui.icon_button(rect(r.x - 9.0, y, 34.0, 30.0), "\u{E892}", 15.0, fg, &t("Lagu sebelumnya"), Act::Previous, song.can_previous);
+    ui.icon_button(rect(r.x + 25.0, y, 34.0, 30.0), if song.playing { "\u{E769}" } else { "\u{E768}" }, 15.0, fg, &t(if song.playing { "Jeda" } else { "Putar" }), Act::Toggle, true);
+    ui.icon_button(rect(r.x + 59.0, y, 34.0, 30.0), "\u{E893}", 15.0, fg, &t("Lagu berikutnya"), Act::Next, song.can_next);
 }
 
 /// Isi lengkap: yang terakhir disalin. Saat ada lagu, salinannya pindah ke bawah lagu itu dan cukup dua.
@@ -125,7 +128,7 @@ fn foot(a: &App, ui: &mut Ui, r: Rect) {
         r.cut_right(4.0);
         for s in a.set.shortcuts.iter().take(4).rev() {
             let (b, icon, fg) = (r.cut_right(36.0).center(36.0, 34.0), own_icon(a, s), ui.th.fg);
-            ui.icon_button(b, if icon.is_some() { "" } else { glyph(s) }, 15.0, fg, Act::Launch(s.target.clone()), true);
+            ui.icon_button(b, if icon.is_some() { "" } else { glyph(s) }, 15.0, fg, &t(&s.name), Act::Launch(s.target.clone()), true);
             if let Some(p) = icon {
                 ui.g.picture(&p, icons::inside(&p, b.center(18.0, 18.0)), 0.0);
             }
@@ -175,6 +178,9 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
     let (wide, top) = (body.w / dials.len() as f32, body.cy() - 59.0);
     for (i, (percent, name, detail, alarm)) in dials.into_iter().enumerate() {
         let cell = rect(body.x + wide * i as f32, top, wide, 118.0);
+        if let Some(g) = i.checked_sub(1).and_then(|i| h.gpus.iter().take(MOST_GPUS).nth(i)) {
+            ui.tip(cell, &g.name, false);
+        }
         let ring = rect(cell.cx() - 37.0, cell.y, 74.0, 74.0);
         ui.g.ring(ring, percent.unwrap_or(0) as f32 / 100.0, if alarm { RED } else { ui.th.accent }, ui.th.track);
         ui.text(&percent.map_or("–".into(), |p| format!("{p}%")), ring, ui.strong(18.0).center());

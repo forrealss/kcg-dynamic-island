@@ -7,6 +7,7 @@ use crate::{
     },
     geom::{Rect, rect},
     gfx::{Gfx, Txt},
+    parts::kit,
     theme::{Color, WHITE},
     ui::Ui,
 };
@@ -99,7 +100,8 @@ impl Laid {
             ui.g.fill(r.moved(x, y), 0.0, ui.th.soft);
         }
         ui.g.draw(&self.layout, x, y, c);
-        for (i, (r, _)) in self.links.iter().enumerate() {
+        for (i, (r, address)) in self.links.iter().enumerate() {
+            ui.tip(r.moved(x, y), address, false);
             ui.hit(r.moved(x, y), link(i));
         }
     }
@@ -197,7 +199,7 @@ impl Rich {
                     ui.card(all);
                     ui.text(&b.block.mark, rect(all.x + 12.0, all.y + 4.0, all.w - 60.0, 28.0), ui.dim(12.0));
                     let fg = ui.th.fg;
-                    ui.icon_button(rect(all.right() - 31.0, all.y + 5.0, 26.0, 26.0), if done(i) { "\u{E73E}" } else { "\u{E8C8}" }, 11.0, fg, copy(i), true);
+                    kit::copy(ui, rect(all.right() - 31.0, all.y + 5.0, 26.0, 26.0), 11.0, fg, done(i), copy(i), true);
                     if let Some(l) = &b.body {
                         // Latarnya sudah digambar untuk seluruh bloknya.
                         ui.g.draw(&l.layout, all.x + 12.0, all.y + CODE_HEAD, ui.th.fg);

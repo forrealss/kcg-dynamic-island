@@ -77,7 +77,7 @@ pub fn frame(ui: &mut Ui, c: Rect, title: &str, close: Act) {
     g.fill(c, 12.0, th.panel);
     g.frame(c.inset(0.5, 0.5), 11.5, th.track, 1.0);
     ui.text(title, rect(c.x + 18.0, c.y + 8.0, c.w - 70.0, 30.0), ui.strong(14.0));
-    ui.icon_button(rect(c.right() - 42.0, c.y + 7.0, 32.0, 32.0), "\u{E8BB}", 11.0, th.fg, close, true);
+    ui.icon_button(rect(c.right() - 42.0, c.y + 7.0, 32.0, 32.0), "\u{E8BB}", 11.0, th.fg, "", close, true);
 }
 fn act(what: &'static str, n: usize) -> Act {
     Act::Part("pemilih", what, n as i64)

@@ -228,7 +228,16 @@ impl Part for Prompter {
         let fg = ui.th.fg;
         let mut icon = |ui: &mut Ui, x: f32, icon: &str, what: &'static str| {
             b = rect(x, row.y, 34.0, 34.0);
-            ui.icon_button(b, icon, 15.0, fg, act(what), true);
+            let name = match what {
+                "ulang" => "Ulang dari awal",
+                "pelan" => "Lebih pelan",
+                "cepat" => "Lebih cepat",
+                "kecil" => "Perkecil huruf",
+                "besar" => "Perbesar huruf",
+                "sunting" => "Sunting di editor teks",
+                _ => "Lepas naskah",
+            };
+            ui.icon_button(b, icon, 15.0, fg, &t(name), act(what), true);
             b.right()
         };
         let x = icon(ui, row.x + (ui.g.width(&play, ui.strong(13.0)) + 32.0).max(86.0) + 6.0, "\u{E72C}", "ulang");

@@ -1,4 +1,5 @@
 //! Kapan notch terbuka dan menutup. Waktu (milidetik) diberikan dari luar agar mudah diuji.
+use crate::settings::{NotchStyle, Settings};
 
 pub const OPEN_DELAY: f64 = 90.0;
 pub const CLOSE_DELAY: f64 = 280.0;
@@ -90,6 +91,14 @@ impl Controller {
     }
 }
 
+/// Tinggi notch tertutup sebelum diperbesar. Notch yang menempel di layar yang punya bar atas setinggi bar itu, supaya tepi bawahnya rata.
+pub fn closed_height(s: &Settings, primary: bool, scale: f32) -> f32 {
+    if follows_bar(s) && (primary || s.bar_all_screens) { s.bar_height as f32 / scale } else { s.closed_height as f32 }
+}
+pub fn follows_bar(s: &Settings) -> bool {
+    s.bar_on && s.style == NotchStyle::Attached
+}
+
 /// Skala dalam persen; 0 memilih sendiri menurut lebar layar setelah skala Windows.
 pub fn scale(percent: u32, screen: f32) -> f32 {
     (match percent {
@@ -105,6 +114,19 @@ pub fn scale(percent: u32, screen: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notch_setinggi_bar_atas_di_layar_yang_sama() {
+        let mut s = Settings { bar_on: true, bar_all_screens: false, bar_height: 30, closed_height: 34, ..Default::default() };
+        assert!((closed_height(&s, true, 1.15) * 1.15 - 30.0).abs() < 0.001);
+        assert_eq!(closed_height(&s, false, 1.15), 34.0); // tidak ada bar di layar itu
+        s.bar_all_screens = true;
+        assert_eq!(closed_height(&s, false, 1.0), 30.0);
+        s.style = NotchStyle::Floating;
+        assert_eq!(closed_height(&s, true, 1.0), 34.0);
+        (s.style, s.bar_on) = (NotchStyle::Attached, false);
+        assert_eq!(closed_height(&s, true, 1.0), 34.0);
+    }
 
     #[test]
     fn terbuka_setelah_ditunjuk_sebentar_lalu_menutup() {

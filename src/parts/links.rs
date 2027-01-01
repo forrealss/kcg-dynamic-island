@@ -323,9 +323,9 @@ impl Links {
         let (title, settings) = self.title();
         let head = rect(side, r.y + 4.0, r.w - 2.0 * side, HEAD - 4.0);
         let fg = ui.th.fg;
-        ui.icon_button(rect(head.x - 8.0, head.y + 3.0, 34.0, 34.0), "\u{E72B}", 15.0, fg, act("kembali", 0), true);
+        ui.icon_button(rect(head.x - 8.0, head.y + 3.0, 34.0, 34.0), "\u{E72B}", 15.0, fg, &t("Kembali"), act("kembali", 0), true);
         ui.text(&title, rect(head.x + 30.0, head.y, 260.0, head.h), ui.strong(15.0));
-        ui.icon_button(rect(head.right() - 34.0, head.y + 3.0, 34.0, 34.0), "\u{E713}", 15.0, fg, Act::Open(settings), true);
+        ui.icon_button(rect(head.right() - 34.0, head.y + 3.0, 34.0, 34.0), "\u{E713}", 15.0, fg, &f("Pengaturan {0}", &[&title]), Act::Open(settings), true);
         let busy = match module {
             ControlModule::Wifi => a.wifi != Some(false) && self.joining.is_empty() && self.ticks < 6 && !matches!(self.access, Some(Access::NoPermission | Access::NoDevice)),
             ControlModule::Bluetooth => a.bluetooth != Some(false) && self.searching(),

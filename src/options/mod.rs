@@ -9,13 +9,13 @@ use crate::{
     geom::{Rect, rect},
     lang::t,
     gfx::{Gfx, Surface, Txt},
-    parts::Call,
+    parts::{Call, flyout::{Asked, TIP_WAIT}},
     settings::Settings,
     theme::{Color, ORANGE, WHITE, hex, rgb, rgba},
     win::{shell, window::{self as keys, Pane}},
 };
 pub use sections::{Rows, SECTIONS, filled};
-use std::{borrow::Cow, rc::Rc};
+use std::{borrow::Cow, cell::RefCell, rc::Rc};
 use window::Frame;
 pub use window::recording;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -107,7 +107,11 @@ pub struct Item {
     /// Daftar dan nomornya; None di nomor berarti sedang disembunyikan.
     pub grip: Option<(List, Option<usize>)>,
     pub editor: Editor,
+    /// Petunjuk tombol ke sekian; `VALUE` untuk keterangan di kirinya.
+    pub tips: Vec<(usize, String)>,
 }
+/// Nomor petunjuk untuk `Item::value` dan tulisan `Editor::Said`.
+pub const VALUE: usize = usize::MAX;
 
 impl Item {
     /// Keterangan di bawah namanya.
@@ -185,6 +189,9 @@ pub struct Options {
     rows_at: Vec<Rect>,
     /// Bagian jendela tempat barisnya terlihat, dari atas ke bawah.
     room: (f32, f32),
+    /// Petunjuk untuk yang sedang ditunjuk mouse, dan yang terakhir diminta.
+    tip: Option<(Rect, String)>,
+    asked: Asked,
     undo: Option<Settings>,
     said: Option<(String, f64)>,
     /// Baris yang baru dituju dari pencarian, dan kapan sorotnya hilang.
@@ -249,8 +256,15 @@ pub struct Paper<'a> {
     pressed: Option<Hit>,
     /// Bagian jendela yang terlihat, dari atas ke bawah.
     room: (f32, f32),
+    tip: RefCell<Option<(Rect, String)>>,
 }
 impl Paper<'_> {
+    /// Petunjuk yang muncul bila mouse diam di daerah ini.
+    pub fn tip(&self, r: Rect, text: impl Into<String>) {
+        if self.over(r) {
+            *self.tip.borrow_mut() = Some((r, text.into()));
+        }
+    }
     /// Salah bila daerah ini tergulir keluar, jadi tidak perlu digambar.
     pub fn seen(&self, r: Rect) -> bool {
         r.bottom() > self.room.0 && r.y < self.room.1
@@ -335,6 +349,8 @@ impl App {
             rail: 0.0,
             rail_most: 0.0,
             menu: None,
+            tip: None,
+            asked: Asked::default(),
             mouse: None,
             pressed: None,
             hits: vec![],
@@ -395,6 +411,8 @@ impl App {
                     if o.draw(self, &s, now).is_ok() {
                         o.frame.present(&s);
                     }
+                    let tip = o.tip.take().filter(|_| o.pressed.is_none() && o.menu.is_none());
+                    o.asked.tell(self, tip.map(|(r, text)| (r, text, TIP_WAIT)), self.th);
                     o.surface = Some(s);
                 }
             }
@@ -931,6 +949,7 @@ impl Options {
             let clear = rect(find.right() - 32.0, find.y + 3.0, 28.0, 30.0);
             g.text("\u{E711}", clear, Txt::icon(12.0, look.ink));
             self.hits.push((clear, Hit::ClearFind));
+            self.tell(clear, || t("Bersihkan"));
         }
         let caret = typing.then_some(now - self.typed);
         draw_field(g, look, &self.find, inner, false, false, caret);
@@ -1098,9 +1117,10 @@ impl Options {
         let g = app.gfx();
         if let Editor::Drawn { part, what, wide, tall } = &item.editor {
             let b = if *wide > 0.0 { rect(at.right() - wide, at.y + 10.0, *wide, tall(*wide)) } else { at };
-            let paper = Paper { g, look, mouse: self.mouse.filter(|_| self.menu.is_none()), pressed: self.pressed, room: self.room };
+            let paper = Paper { g, look, mouse: self.mouse.filter(|_| self.menu.is_none()), pressed: self.pressed, room: self.room, tip: RefCell::default() };
             let spots = app.parts.iter().flatten().find(|p| p.name() == *part).map_or(vec![], |p| p.drawn(app, &paper, what, b));
             self.hits.extend(spots.into_iter().map(|(r, call)| (r, Hit::Call(call))));
+            self.tip = paper.tip.into_inner().or(self.tip.take());
             at.w -= wide + 16.0;
             return g.text(&item.label, at, Txt::new(14.0, look.ink).wrap());
         }
@@ -1127,7 +1147,9 @@ impl Options {
         if let Some(value) = &item.value {
             let w = g.width(value, Txt::new(13.0, look.muted)).min(200.0) + 1.0;
             at.cut_right(10.0);
-            g.text(value, at.cut_right(w), Txt::new(13.0, look.muted));
+            let b = at.cut_right(w);
+            g.text(value, b, Txt::new(13.0, look.muted));
+            self.tell_of(item, VALUE, b);
         }
         at.cut_right(16.0);
         if let Some((_, index)) = item.grip {
@@ -1135,6 +1157,7 @@ impl Options {
             if index.is_some() {
                 g.text("\u{E76F}", rect(b.x - 2.0, b.y, 20.0, b.h), Txt::icon(13.0, look.muted));
                 self.hits.push((b, Hit::Grip(i)));
+                self.tell(b, || t("Tahan lalu geser untuk mengurutkan. Dengan keyboard, tekan panah atas atau bawah."));
             }
         }
         if let Some(icon) = item.icon {
@@ -1163,6 +1186,7 @@ impl Options {
                 let b = rect(editor.x, mid - 14.0, 30.0, 28.0);
                 self.button(g, look, b, "", Hit::Button(i, 0), true);
                 g.text("\u{E74D}", b, Txt::icon(12.0, look.ink));
+                self.tell(b, || t("Hapus"));
                 self.draw_switch(g, look, rect(editor.right() - 46.0, mid - 13.0, 46.0, 26.0), *on, true, i);
             }
             Editor::Choice { options, now } => {
@@ -1196,22 +1220,28 @@ impl Options {
                 let mut x = editor.x;
                 for (n, (label, _)) in all.iter().enumerate() {
                     let w = button_width(g, label);
-                    self.button(g, look, rect(x, mid - 15.5, w, 31.0), label, Hit::Button(i, n), true);
+                    let b = rect(x, mid - 15.5, w, 31.0);
+                    self.button(g, look, b, label, Hit::Button(i, n), true);
+                    self.tell_of(item, n, b);
+                    if *label == "\u{E74D}" {
+                        self.tell(b, || t("Hapus"));
+                    }
                     x += w + 8.0;
                 }
             }
             Editor::Accent(now) => {
-                for (n, (c, _)) in crate::settings::ACCENTS.iter().enumerate() {
+                for (n, (c, name)) in crate::settings::ACCENTS.iter().enumerate() {
                     let b = rect(editor.x + n as f32 * 40.0 + 6.0, mid - 17.0, 34.0, 34.0);
                     g.dot(b.cx(), b.cy(), 12.5, hex(c));
                     if n == *now {
                         g.circle(b.cx(), b.cy(), 15.5, look.ink, 2.0);
                     }
                     self.hits.push((b, Hit::Accent(i, n)));
+                    self.tell(b, || t(name));
                 }
             }
             Editor::Color { now: text, .. } => {
-                for (n, (_, c)) in BACK.iter().enumerate() {
+                for (n, (name, c)) in BACK.iter().enumerate() {
                     let b = rect(editor.x + n as f32 * 36.0, editor.y + 10.0, 32.0, 32.0);
                     g.fill(b, 9.0, hex(c));
                     g.frame(b.inset(0.5, 0.5), 9.0, look.rim, 1.0);
@@ -1219,16 +1249,23 @@ impl Options {
                         g.frame(b.inset(-2.0, -2.0), 11.0, look.mark, 2.0);
                     }
                     self.hits.push((b, Hit::Swatch(i, n)));
+                    self.tell(b, || t(name));
                 }
-                self.draw_entry(g, look, i, text, "", rect(editor.x, editor.y + 50.0, 96.0, 33.0), now);
+                let b = rect(editor.x, editor.y + 50.0, 96.0, 33.0);
+                self.draw_entry(g, look, i, text, "", b, now);
+                self.tell(b, || t("Kode warna, misalnya #16213A"));
             }
             Editor::Entry { now: text, hint, .. } => self.draw_entry(g, look, i, text, hint, rect(editor.x, mid - 16.5, editor.w, 33.0), now),
             Editor::Said(text, all) => {
                 let mut x = editor.right() - all.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>() + 8.0;
-                g.text(text, rect(editor.x, editor.y, x - 8.0 - editor.x, editor.h), Txt::new(13.5, look.ink.fade(0.72)));
+                let b = rect(editor.x, editor.y, x - 8.0 - editor.x, editor.h);
+                g.text(text, b, Txt::new(13.5, look.ink.fade(0.72)));
+                self.tell_of(item, VALUE, b);
                 for (n, (label, _)) in all.iter().enumerate() {
                     let w = button_width(g, label);
-                    self.button(g, look, rect(x, mid - 15.5, w, 31.0), label, Hit::Button(i, n), true);
+                    let b = rect(x, mid - 15.5, w, 31.0);
+                    self.tell_of(item, n, b);
+                    self.button(g, look, b, label, Hit::Button(i, n), true);
                     x += w + 8.0;
                 }
             }
@@ -1241,7 +1278,9 @@ impl Options {
                 let mut x = editor.x + SECRET + 8.0;
                 for (n, (label, _)) in buttons.iter().enumerate() {
                     let w = button_width(g, label);
-                    self.button(g, look, rect(x, mid - 15.5, w, 31.0), label, Hit::Button(i, n), *enabled && (n > 0 || filled));
+                    let b = rect(x, mid - 15.5, w, 31.0);
+                    self.tell_of(item, n, b);
+                    self.button(g, look, b, label, Hit::Button(i, n), *enabled && (n > 0 || filled));
                     x += w + 8.0;
                 }
             }
@@ -1249,6 +1288,18 @@ impl Options {
         }
     }
 
+    /// Petunjuk yang muncul bila mouse diam di daerah ini.
+    fn tell(&mut self, r: Rect, text: impl FnOnce() -> String) {
+        let m = self.mouse.filter(|m| r.has(*m) && (r.x < self.rail_width() || m.1 > self.room.0 && m.1 < self.room.1));
+        if m.is_some() {
+            self.tip = Some((r, text()));
+        }
+    }
+    fn tell_of(&mut self, item: &Item, n: usize, r: Rect) {
+        if let Some((_, text)) = item.tips.iter().find(|x| x.0 == n).filter(|x| !x.1.is_empty()) {
+            self.tell(r, || text.clone());
+        }
+    }
     fn draw_switch(&mut self, g: &Gfx, look: &Look, r: Rect, on: bool, enabled: bool, i: usize) {
         draw_switch(g, look, r, on, enabled);
         if enabled {
