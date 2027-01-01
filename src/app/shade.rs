@@ -1,0 +1,402 @@
+//! Panel samping: satu halaman di jendelanya sendiri, misalnya Pusat Kontrol atau Kalender di bawah bar atas.
+//! Isinya digambar dan diklik dengan kode yang sama dengan notch; selama itu keadaan papannya ditukar.
+use super::*;
+use crate::{
+    settings::ControlSize,
+    win::{
+        appwindows,
+        layer::{Layer, Level},
+        window::Pane,
+    },
+};
+
+/// Jarak panel dari tepi layar dan dari bar.
+const EDGE: f32 = 10.0;
+const BELOW: f32 = 8.0;
+/// Tinggi baris navigasi notch yang tidak ada di sini, ruang di atas isi, dan pegangannya.
+const NAV: f32 = HEADER;
+const HEAD: f32 = 12.0;
+const GRIP: f32 = 20.0;
+const ENOUGH: f32 = 70.0;
+
+/// Yang berbeda antara notch dan panel samping: apa yang terakhir digambar, mouse, dan kolom yang diketik.
+#[derive(Default)]
+struct Board {
+    hits: Vec<Hit>,
+    scrolled: Vec<Scrolled>,
+    rights: Vec<Hit>,
+    fields_at: Vec<(FieldId, Rect, bool)>,
+    scrolls: HashMap<ScrollId, f32>,
+    mouse: Option<(f32, f32)>,
+    pressed: Option<Act>,
+    drag: Option<Drag>,
+    focus: Option<FieldId>,
+}
+
+pub struct Shade {
+    layer: Layer,
+    page: Page,
+    monitor: Monitor,
+    /// Tinggi bar di atasnya dan titik yang diikuti, dalam satuan tanpa skala dari sudut kiri atas layar.
+    top: f32,
+    anchor: Option<f32>,
+    open: bool,
+    before: isize,
+    slide: Anim,
+    /// Geseran selama ditarik mouse; menggantikan `slide`.
+    pulled: Option<f32>,
+    grab: Option<i32>,
+    board: Board,
+    /// Letak jendelanya dan ukuran kartunya.
+    x: i32,
+    y: i32,
+    card: (f32, f32),
+    zoom: f32,
+    stale: bool,
+    second: f64,
+}
+
+impl Shade {
+    fn shown(&self, now: f64) -> f32 {
+        let tall = self.card.1 + BELOW;
+        self.pulled.map_or(self.slide.at(now), |p| (p / tall).clamp(0.0, 1.0))
+    }
+}
+
+impl App {
+    fn swap(&mut self, s: &mut Shade) {
+        let b = &mut s.board;
+        std::mem::swap(&mut self.hits, &mut b.hits);
+        std::mem::swap(&mut self.scrolled, &mut b.scrolled);
+        std::mem::swap(&mut self.rights, &mut b.rights);
+        std::mem::swap(&mut self.fields_at, &mut b.fields_at);
+        std::mem::swap(&mut self.scrolls, &mut b.scrolls);
+        std::mem::swap(&mut self.mouse, &mut b.mouse);
+        std::mem::swap(&mut self.pressed, &mut b.pressed);
+        std::mem::swap(&mut self.drag, &mut b.drag);
+        std::mem::swap(&mut self.focus, &mut b.focus);
+        std::mem::swap(&mut self.page, &mut s.page);
+    }
+    /// Menjalankan `f` seolah-olah panel samping ini adalah notch-nya.
+    fn hosted<T>(&mut self, s: &mut Shade, f: impl FnOnce(&mut App) -> T) -> T {
+        self.swap(s);
+        let (wide, view) = (self.wide, self.view);
+        self.wide = self.shade_width(self.page);
+        self.view = Some((s.zoom, EDGE * s.monitor.dpi + 1.0, (BELOW + HEAD) * s.monitor.dpi - NAV * s.zoom));
+        let out = f(self);
+        (self.wide, self.view) = (wide, view);
+        self.swap(s);
+        out
+    }
+    /// Sedang menggambar atau mengolah klik untuk panel samping.
+    pub(super) fn elsewhere(&self) -> bool {
+        self.view.is_some()
+    }
+    fn shade_width(&self, page: Page) -> f32 {
+        match page {
+            Page::Control => {
+                let unit = match self.set.control_size {
+                    ControlSize::Small => 88.0,
+                    ControlSize::Medium => 100.0,
+                    ControlSize::Large => 112.0,
+                };
+                4.0 * unit + 3.0 * 8.0 + 32.0
+            }
+            Page::Search => 460.0,
+            _ => PANEL_WIDTH,
+        }
+    }
+    pub fn shade_page(&self) -> Option<Page> {
+        self.shade.as_ref().filter(|s| s.open).map(|s| s.page)
+    }
+    /// Ada panel samping yang terlihat di layar ini.
+    pub fn shade_on(&self, device: &str) -> bool {
+        self.shade.as_ref().is_some_and(|s| s.monitor.device == device)
+    }
+
+    /// Membuka halaman ini di panel samping, atau menutupnya bila sudah terbuka.
+    /// `top` tinggi bar di layar itu dan `x` titik yang diikuti, tanpa skala.
+    pub fn toggle_shade(&mut self, page: Page, m: &Monitor, top: f32, x: Option<f32>, now: f64) {
+        if self.shade_page() == Some(page) {
+            return self.close_shade(true, now);
+        }
+        self.pull_shade(page, m, top, x, 0.0, now);
+        if let Some(s) = &mut self.shade {
+            s.open = true;
+            let from = s.shown(now);
+            s.pulled = None;
+            s.slide = Anim::still(from);
+            s.slide.go(now, 1.0, 320.0, Ease::Smooth);
+            // Dengan fokus di sini, klik di mana pun di luarnya menutup panel ini.
+            s.layer.focus();
+        }
+    }
+    /// Panel mengikuti mouse yang menarik bar ke bawah sejauh `down`.
+    pub fn pull_shade(&mut self, page: Page, m: &Monitor, top: f32, x: Option<f32>, down: f32, now: f64) {
+        let same = self.shade.as_ref().is_some_and(|s| s.page == page && s.monitor.device == m.device);
+        if !same {
+            self.drop_shade(now);
+            let Ok(layer) = Layer::new("Panel HanzDeck", Level::Top, true) else { return };
+            let mut s = Shade {
+                layer,
+                page,
+                monitor: m.clone(),
+                top,
+                anchor: x,
+                open: false,
+                before: window::foreground().0 as isize,
+                slide: Anim::still(0.0),
+                pulled: None,
+                grab: None,
+                board: Board::default(),
+                x: 0,
+                y: 0,
+                card: (0.0, 0.0),
+                zoom: 1.0,
+                stale: true,
+                second: now,
+            };
+            self.hosted(&mut s, |a| a.entered(now));
+            self.shade = Some(s);
+        }
+        if let Some(s) = &mut self.shade
+            && !s.open
+        {
+            (s.pulled, s.stale, s.anchor) = (Some(down), true, x);
+        }
+        self.paint_shade(now);
+        if let Some(s) = self.shade.as_ref().filter(|_| !same) {
+            s.layer.show(true);
+        }
+    }
+    /// Tarikannya dilepas: terbuka penuh bila sudah cukup jauh, selain itu masuk lagi.
+    pub fn let_go_shade(&mut self, down: f32, now: f64) {
+        let Some(s) = self.shade.as_mut().filter(|s| !s.open) else { return };
+        let (page, m, top, x) = (s.page, s.monitor.clone(), s.top, s.anchor);
+        if down >= ENOUGH {
+            self.toggle_shade(page, &m, top, x, now);
+        } else {
+            self.leave_shade(now);
+        }
+    }
+    /// `back` berarti fokus kembali ke jendela yang tadi dipakai.
+    pub fn close_shade(&mut self, back: bool, now: f64) {
+        let Some(s) = self.shade.as_mut().filter(|s| s.open) else { return };
+        s.open = false;
+        if back {
+            appwindows::hand_back(s.before);
+        }
+        self.leave_shade(now);
+    }
+    fn leave_shade(&mut self, now: f64) {
+        if let Some(s) = &mut self.shade {
+            let from = s.shown(now);
+            s.pulled = None;
+            s.slide = Anim::still(from);
+            s.slide.go(now, 0.0, 200.0, Ease::Smooth);
+        }
+    }
+    fn drop_shade(&mut self, now: f64) {
+        if let Some(mut s) = self.shade.take() {
+            self.hosted(&mut s, |a| {
+                a.focus = None;
+                a.power_menu = false;
+                let page = a.page;
+                a.on_page(page, |p, a| p.closed(a, now));
+            });
+        }
+    }
+    pub(super) fn shade_moving(&self, now: f64) -> bool {
+        self.shade.as_ref().is_some_and(|s| s.slide.moving(now) || s.stale)
+    }
+
+    /// Dipanggil setiap putaran; `stale` bila ada yang berubah di notch atau datanya.
+    pub(super) fn tend_shade(&mut self, stale: bool, now: f64) {
+        let Some(s) = &mut self.shade else { return };
+        if !s.open && s.pulled.is_none() && !s.slide.moving(now) {
+            return self.drop_shade(now);
+        }
+        let second = now - s.second >= 1000.0;
+        if second {
+            s.second = now;
+        }
+        if stale || second || s.stale || s.slide.moving(now) {
+            self.paint_shade(now);
+        }
+    }
+    fn paint_shade(&mut self, now: f64) {
+        let Some(mut s) = self.shade.take() else { return };
+        let dpi = s.monitor.dpi;
+        let (wide, tall) = self.hosted(&mut s, |a| (a.wide, pages::height(a) - NAV));
+        let screen = s.monitor.w as f32 / dpi;
+        let scale = (if self.set.compact_notch { 0.94f32 } else { 1.0 }).min((screen - 2.0 * EDGE - 2.0).max(1.0) / wide);
+        s.zoom = scale * dpi;
+        s.card = ((wide * scale).ceil() + 2.0, HEAD + tall * scale + GRIP);
+        let (w, h) = (s.card.0 + 2.0 * EDGE, s.card.1 + BELOW + EDGE);
+        let left = (s.anchor.unwrap_or(screen) - w / 2.0).clamp(0.0, (screen - w).max(0.0));
+        (s.x, s.y) = (s.monitor.left + (left * dpi).round() as i32, s.monitor.top + (s.top * dpi).round() as i32);
+        let moving = s.slide.moving(now) || s.pulled.is_some();
+        if let Some(surface) = s.layer.take((w * dpi).ceil() as i32, (h * dpi).ceil() as i32) {
+            let shift = (s.shown(now) - 1.0) * (s.card.1 + BELOW);
+            let card = rect(EDGE, BELOW, s.card.0, s.card.1);
+            let _ = self.hosted(&mut s, |a| a.draw_shade(&surface, card, shift, dpi, now));
+            s.layer.present(surface, s.x, s.y, 1.0);
+        }
+        s.stale = moving;
+        self.shade = Some(s);
+    }
+    fn draw_shade(&mut self, surface: &Surface, card: Rect, shift: f32, dpi: f32, now: f64) -> windows::core::Result<()> {
+        let g = &self.g;
+        g.begin(surface)?;
+        g.alpha.set(1.0);
+        g.place(dpi, 0.0, shift * dpi);
+        g.fill(card, 20.0, self.th.panel);
+        g.frame(card.inset(0.5, 0.5), 20.0, self.th.track, 1.0);
+        let (z, ox, oy) = self.view.unwrap_or((dpi, 0.0, 0.0));
+        let mut mouse = self.mouse.filter(|_| self.drag.is_none()).map(|(x, y)| ((x - ox) / z, (y - oy) / z));
+        if shift != 0.0 {
+            mouse = None;
+        }
+        g.place(z, ox, oy + shift * dpi);
+        let mut ui = Ui::new(g, self.th, mouse, self.pressed.clone(), &self.scrolls);
+        let tall = pages::height(self);
+        pages::paint(self, &mut ui, rect(0.0, NAV, self.wide, tall - NAV));
+        let out = (ui.hits, ui.scrolled, ui.fields, ui.rights);
+        g.place(dpi, 0.0, shift * dpi);
+        g.fill(rect(card.cx() - 20.0, card.bottom() - GRIP / 2.0 - 2.0, 40.0, 4.0), 2.0, self.th.faint);
+        g.end()?;
+        (self.hits, self.scrolled, self.fields_at, self.rights) = out;
+        let _ = now;
+        Ok(())
+    }
+
+    /// Masukan untuk jendela panel samping; salah bila bukan miliknya.
+    pub(super) fn shade_input(&mut self, id: isize, pane: Pane, now: f64) -> bool {
+        if self.shade.as_ref().is_none_or(|s| s.layer.id() != id) {
+            return false;
+        }
+        let Some(mut s) = self.shade.take() else { return false };
+        let dpi = s.monitor.dpi;
+        let on_grip = |y: i32| y as f32 / dpi > BELOW + s.card.1 - GRIP;
+        let mut leave = None;
+        match pane {
+            Pane::Down(_, y) if on_grip(y) => s.grab = Some(y),
+            Pane::Move(_, y) if s.grab.is_some() => {
+                let down = s.grab.map_or(0.0, |g| (y - g) as f32 / dpi);
+                s.pulled = Some(s.card.1 + BELOW + down.min(0.0));
+            }
+            Pane::Up(_, y) if s.grab.is_some() => {
+                let moved = s.grab.take().map_or(0.0, |g| (y - g) as f32 / dpi);
+                // Diketuk atau didorong ke atas: tutup. Hanya tersentuh sedikit: kembali.
+                if moved.abs() < 5.0 || moved < -ENOUGH {
+                    leave = Some(true);
+                } else {
+                    s.slide = Anim::still(s.shown(now));
+                    s.pulled = None;
+                    s.slide.go(now, 1.0, 320.0, Ease::Smooth);
+                }
+            }
+            Pane::Key(k) if k == VK_ESCAPE.0 && s.board.focus.is_none() && !self.power_menu => leave = Some(true),
+            Pane::Move(x, y) => {
+                s.layer.track();
+                self.hosted(&mut s, |a| {
+                    a.mouse = Some((x as f32, y as f32));
+                    let m = a.at(x as f32, y as f32);
+                    if let Some(d) = &mut a.drag {
+                        d.value = Ui::slide_at(d.area, m.0);
+                        a.slid();
+                    } else if let (Some(Act::Focus(id)), true) = (a.pressed.clone(), a.focus.is_some()) {
+                        a.point(id, m, true);
+                    }
+                });
+            }
+            Pane::Leave => s.board.mouse = None,
+            Pane::Close => leave = Some(true),
+            pane => {
+                let input = match pane {
+                    Pane::Down(x, y) | Pane::Double(x, y) => Some(Input::Down(x, y)),
+                    Pane::Up(x, y) => Some(Input::Up(x, y)),
+                    Pane::Right(x, y) => Some(Input::Right(x, y)),
+                    Pane::Wheel(by) => Some(Input::Wheel(by)),
+                    Pane::Key(k) if k == VK_ESCAPE.0 && self.power_menu => {
+                        self.power_menu = false;
+                        None
+                    }
+                    Pane::Key(k) => Some(Input::Key(k)),
+                    Pane::Char(c) => Some(Input::Char(c)),
+                    _ => None,
+                };
+                if let Some(i) = input {
+                    self.hosted(&mut s, |a| a.input(i));
+                }
+            }
+        }
+        s.stale = true;
+        // Perintahnya bisa saja sudah membuka panel lain.
+        if self.shade.is_none() {
+            self.shade = Some(s);
+        }
+        if let Some(back) = leave {
+            self.close_shade(back, now);
+        }
+        true
+    }
+    /// Pindah ke jendela lain menutup panelnya.
+    pub(super) fn shade_left(&mut self, hwnd: isize, now: f64) {
+        if self.shade.as_ref().is_some_and(|s| s.open && s.layer.id() != hwnd) {
+            self.close_shade(false, now);
+        }
+    }
+
+    /// Gambar panel samping untuk halaman ini, untuk memeriksa tampilannya.
+    #[cfg(test)]
+    pub fn shade_photo(&mut self, page: Page) -> Option<Surface> {
+        let m = Monitor { device: "uji".into(), w: 1920, h: 1080, dpi: 1.5, ..Default::default() };
+        self.pull_shade(page, &m, 32.0, None, 0.0, 0.0);
+        let mut s = self.shade.take()?;
+        let (w, h) = (s.card.0 + 2.0 * EDGE, s.card.1 + BELOW + EDGE);
+        let surface = Surface::new((w * 1.5).ceil() as i32, (h * 1.5).ceil() as i32).ok()?;
+        let card = rect(EDGE, BELOW, s.card.0, s.card.1);
+        self.hosted(&mut s, |a| a.draw_shade(&surface, card, 0.0, 1.5, 0.0)).ok()?;
+        Some(surface)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn panel_samping_tidak_mengganggu_notch() {
+        let folder = std::env::temp_dir().join(format!("hanzdeck-samping-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&folder);
+        let mut a = App::quiet(folder).unwrap();
+        let m = Monitor { device: "uji".into(), w: 1920, h: 1080, dpi: 1.5, ..Default::default() };
+        let notch = a.page;
+        a.pull_shade(Page::Control, &m, 32.0, Some(1200.0), 0.0, 0.0);
+        let s = a.shade.as_mut().unwrap();
+        s.open = true;
+        let id = s.layer.id();
+        // Empat kolom, jadi ubinnya lebih sempit dari notch dan semuanya ada di dalam kartunya.
+        assert!(s.card.0 < 480.0 && s.board.hits.len() > 5);
+        let tile = s.board.hits.iter().find(|h| h.act == Act::Quiet(true)).unwrap().area;
+        let (z, ox, oy) = (s.zoom, EDGE * 1.5 + 1.0, (BELOW + HEAD) * 1.5 - NAV * s.zoom);
+        let (x, y) = ((tile.cx() * z + ox) as i32, (tile.cy() * z + oy) as i32);
+        assert!(x > 0 && (x as f32) < s.card.0 * 1.5 + 30.0);
+        for pane in [Pane::Move(x, y), Pane::Down(x, y), Pane::Up(x, y)] {
+            assert!(a.shade_input(id, pane, 10.0));
+        }
+        assert!(a.set.quiet_mode, "kliknya sampai ke ubin yang benar");
+        assert!(a.page == notch && !a.ctl.open && a.hits.is_empty() && a.view.is_none() && a.wide == PANEL_WIDTH);
+        assert!(a.is_open(Page::Control) && !a.is_open(notch));
+        // Mendorong pegangannya ke atas menutup panelnya.
+        let grip = ((BELOW + a.shade.as_ref().unwrap().card.1 - 8.0) * 1.5) as i32;
+        for pane in [Pane::Down(300, grip), Pane::Move(300, grip - 200), Pane::Up(300, grip - 200)] {
+            a.shade_input(id, pane, 20.0);
+        }
+        assert!(a.shade_page().is_none());
+        a.tend_shade(false, 9e9);
+        assert!(a.shade.is_none());
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+}

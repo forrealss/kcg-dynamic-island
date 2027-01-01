@@ -37,6 +37,7 @@ use windows::{
 };
 
 mod idle;
+mod shade;
 pub use idle::{Hud, Look};
 use idle::{Eyes, Glancer};
 
@@ -115,6 +116,11 @@ pub struct App {
     /// Kolom ketik yang terakhir digambar.
     fields_at: Vec<(FieldId, Rect, bool)>,
     rights: Vec<Hit>,
+    shade: Option<shade::Shade>,
+    /// Lebar halaman yang sedang digambar; panel samping bisa lebih sempit dari notch.
+    pub wide: f32,
+    /// Skala dan letak isinya selama panel samping yang diolah, bukan notch.
+    view: Option<(f32, f32, f32)>,
     /// Jendela yang dipakai sebelum mengetik di notch.
     pub unsaved: bool,
     surface: Option<Surface>,
@@ -250,6 +256,9 @@ impl App {
             show_all: false,
             fields_at: vec![],
             rights: vec![],
+            shade: None,
+            wide: PANEL_WIDTH,
+            view: None,
             unsaved: false,
             surface: None,
             progress: Anim::still(0.0),
@@ -424,7 +433,7 @@ impl App {
             }
             let now = self.now();
             self.step(now);
-            let moving = self.moving(now);
+            let (moving, stale) = (self.moving(now), self.dirty);
             let fast = moving || self.parts.iter().flatten().any(|p| p.moving(now));
             // Keadaan akhir setelah gerakannya selesai juga harus digambar, supaya jendelanya kembali kecil.
             if (self.dirty || moving || self.moved) && self.look != Look::Hidden {
@@ -433,6 +442,8 @@ impl App {
             }
             self.moved = moving;
             self.paint_options();
+            self.tend_shade(stale, now);
+            let fast = fast || self.shade_moving(now);
             let wait = if fast { 1000.0 / self.fps() - (self.now() - now) } else { self.wake(now) - self.now() };
             self.sleep(timer, wait);
         }
@@ -805,7 +816,7 @@ impl App {
         }
     }
     pub fn is_open(&self, page: Page) -> bool {
-        self.ctl.open && self.page == page && self.alert.is_none()
+        self.ctl.open && self.page == page && self.alert.is_none() || self.shade_page() == Some(page) || self.elsewhere() && self.page == page
     }
     /// Selama benar, notch tidak menutup sendiri.
     pub fn hold(&mut self, on: bool, now: f64) {
@@ -1030,8 +1041,15 @@ impl App {
         (k * c, w / 2.0 - PANEL_WIDTH / 2.0 * k * c)
     }
     fn at(&self, x: f32, y: f32) -> (f32, f32) {
+        if let Some((z, ox, oy)) = self.view {
+            return ((x - ox) / z, (y - oy) / z);
+        }
         let (z, ox) = self.panel();
         ((x - ox) / z, (y - self.top() * self.k()) / z)
+    }
+    /// Yang digambar terakhir bisa diklik: notch terbuka, atau ini panel samping.
+    fn live(&self) -> bool {
+        self.ctl.open || self.elsewhere()
     }
     fn hit(&self, m: (f32, f32)) -> Option<Hit> {
         self.hits.iter().rev().find(|h| h.area.has(m)).cloned()
@@ -1067,19 +1085,19 @@ impl App {
             }
             Input::Right(x, y) => {
                 let m = self.at(x as f32, y as f32);
-                if let Some(h) = self.rights.iter().rev().find(|h| h.area.has(m)).cloned().filter(|_| self.ctl.open) {
+                if let Some(h) = self.rights.iter().rev().find(|h| h.area.has(m)).cloned().filter(|_| self.live()) {
                     self.act(h.act);
                 }
             }
             Input::Leave => self.leave(now),
             Input::Down(x, y) => {
                 let m = self.at(x as f32, y as f32);
-                let hit = self.hit(m).filter(|_| self.ctl.open);
+                let hit = self.hit(m).filter(|_| self.live());
                 self.pressed = hit.as_ref().map(|h| h.act.clone());
                 self.dirty = true;
                 let Some(h) = hit else {
                     self.blur(true);
-                    if !self.set.notch_locked && self.alert.is_none() && (!self.ctl.open || m.1 <= HEADER) {
+                    if !self.elsewhere() && !self.set.notch_locked && self.alert.is_none() && (!self.ctl.open || m.1 <= HEADER) {
                         self.grab = Some((window::cursor().0, self.offset(self.set.notch_offset as f32), false));
                     }
                     return;
@@ -1118,10 +1136,10 @@ impl App {
                     }
                     return;
                 }
-                let hit = self.hit(self.at(x as f32, y as f32)).filter(|_| self.ctl.open);
+                let hit = self.hit(self.at(x as f32, y as f32)).filter(|_| self.live());
                 match (pressed, hit) {
                     (Some(a), Some(h)) if h.act == a => self.act(a),
-                    (None, _) => self.ctl.clicked(now),
+                    (None, _) if !self.elsewhere() => self.ctl.clicked(now),
                     _ => {}
                 }
             }
@@ -1130,11 +1148,14 @@ impl App {
             Input::Char(c) => self.char(c),
             Input::Blur => self.blur(false),
             Input::Pane(p) => self.options_input(p),
-            Input::Foreground(hwnd) => self.each_part(|p, a| p.foreground(a, hwnd, now)),
+            Input::Foreground(hwnd) => {
+                self.shade_left(hwnd, now);
+                self.each_part(|p, a| p.foreground(a, hwnd, now));
+            }
             Input::Shell(what, hwnd) => self.each_part(|p, a| p.shell(a, what, hwnd, now)),
             Input::Explorer => self.each_part(|p, a| p.explorer(a, now)),
             Input::Layer(id, pane) => {
-                let mut done = false;
+                let mut done = self.shade_input(id, pane, now);
                 self.each_part(|p, a| done = done || p.layer(a, id, pane, now));
             }
             Input::Caps => {
@@ -1185,7 +1206,7 @@ impl App {
     }
 
     fn wheel(&mut self, by: f32) {
-        let Some((x, y)) = self.mouse.filter(|_| self.ctl.open) else { return };
+        let Some((x, y)) = self.mouse.filter(|_| self.live()) else { return };
         let (m, now, mut done) = (self.at(x, y), self.now(), false);
         self.on_page(self.page, |p, a| done = p.wheel(a, m, by, now));
         if done {
@@ -1276,18 +1297,25 @@ impl App {
 
     pub fn focus_on(&mut self, id: FieldId) {
         self.typed = self.now();
-        if self.focus.is_none() {
+        let here = !self.elsewhere();
+        if self.focus.is_none() && here {
             self.previous = window::foreground();
             self.win.typing(true);
         }
         self.focus = Some(id);
         self.fields.entry(id).or_default();
         let now = self.now();
-        self.ctl.hold(true, now);
+        if here {
+            self.ctl.hold(true, now);
+        }
         self.dirty = true;
     }
     pub fn blur(&mut self, back: bool) {
         if self.focus.take().is_none() {
+            return;
+        }
+        self.dirty = true;
+        if self.elsewhere() {
             return;
         }
         self.win.typing(false);
@@ -1953,6 +1981,11 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     for (page, name) in [(Page::Prompter, "prompter-naskah"), (Page::Color, "warna-menyala")] {
         a.page = page;
         shot(&mut a, name);
+    }
+    for (page, name) in [(Page::Control, "samping-kontrol"), (Page::Weather, "samping-cuaca")] {
+        if let Some(s) = a.shade_photo(page) {
+            let _ = std::fs::write(to.join(format!("{name}.bmp")), bmp(&s));
+        }
     }
     a.show_all = true;
     shot(&mut a, "semua-halaman");

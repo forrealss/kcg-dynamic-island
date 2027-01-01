@@ -10,10 +10,12 @@ use crate::{
     ui::Ui,
 };
 
-const COLUMNS: usize = 6;
-const UNIT: f32 = 100.0;
 const GAP: f32 = 8.0;
-const SIDE: f32 = 30.0;
+
+/// Jumlah kolom, lebar ubin, dan jarak tepinya: enam kolom di notch, empat di panel samping.
+fn grid(a: &App) -> (usize, f32, f32) {
+    if a.wide > 600.0 { (6, 100.0, 30.0) } else { (4, (a.wide - 32.0 - 3.0 * GAP) / 4.0, 16.0) }
+}
 
 pub fn module_name(m: ControlModule) -> &'static str {
     use ControlModule::*;
@@ -53,11 +55,11 @@ fn tall(a: &App) -> f32 {
 }
 
 /// Letak tiap modul: kolom, baris, dan lebarnya dalam satuan ubin. Yang tidak muat turun ke baris berikutnya.
-fn flow(modules: &[ControlModule]) -> (Vec<(ControlModule, usize, usize, usize)>, usize) {
+fn flow(modules: &[ControlModule], columns: usize) -> (Vec<(ControlModule, usize, usize, usize)>, usize) {
     let (mut all, mut column, mut row) = (vec![], 0, 0);
     for m in modules {
         let n = units(*m);
-        if column + n > COLUMNS {
+        if column + n > columns {
             (column, row) = (0, row + 1);
         }
         all.push((*m, column, row, n));
@@ -70,7 +72,7 @@ pub fn height(a: &App) -> f32 {
     if a.power_menu {
         return 190.0;
     }
-    let rows = flow(&a.set.control_modules).1;
+    let rows = flow(&a.set.control_modules, grid(a).0).1;
     50.0 + 4.0 + (rows as f32 * (tall(a) + GAP)).max(60.0) + 10.0
 }
 
@@ -78,15 +80,16 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
     if a.power_menu {
         return power(a, ui, r);
     }
+    let (columns, unit, side) = grid(a);
     if a.set.control_modules.is_empty() {
-        return ui.text("Semua modul disembunyikan. Pilih yang ingin ditampilkan di Pengaturan, bagian Pusat Kontrol.", rect(SIDE, r.y + 4.0, r.w - 2.0 * SIDE, 40.0), ui.plain(13.0).wrap().top());
+        return ui.text("Semua modul disembunyikan. Pilih yang ingin ditampilkan di Pengaturan, bagian Pusat Kontrol.", rect(side, r.y + 4.0, r.w - 2.0 * side, 40.0), ui.plain(13.0).wrap().top());
     }
     // Ubinnya memakai kepekatan pilihan pengguna.
     let soft = ui.th.soft;
     ui.th.soft = soft.fade(a.set.control_opacity as f32 / 100.0);
     let h = tall(a);
-    for (m, column, row, n) in flow(&a.set.control_modules).0 {
-        let c = rect(SIDE + column as f32 * (UNIT + GAP), r.y + 4.0 + row as f32 * (h + GAP), n as f32 * (UNIT + GAP) - GAP, h);
+    for (m, column, row, n) in flow(&a.set.control_modules, columns).0 {
+        let c = rect(side + column as f32 * (unit + GAP), r.y + 4.0 + row as f32 * (h + GAP), n as f32 * (unit + GAP) - GAP, h);
         module(a, ui, m, c);
     }
     ui.th.soft = soft;
@@ -173,12 +176,13 @@ fn slider(ui: &mut Ui, mut r: Rect, icon: &str, value: Option<f32>, act: Act, cl
 fn power(a: &App, ui: &mut Ui, r: Rect) {
     ui.icon_button(rect(22.0, r.y + 4.0, 34.0, 30.0), "\u{E72B}", 15.0, ui.th.fg, Act::PowerMenu(false), true);
     ui.text("Daya", rect(60.0, r.y + 4.0, 200.0, 30.0), ui.strong(15.0));
-    let wide = (r.w - 2.0 * SIDE + GAP) / 5.0;
+    let side = grid(a).2;
+    let wide = (r.w - 2.0 * side + GAP) / 5.0;
     for (i, (icon, name, what)) in
         [("\u{E72E}", "Kunci", Daya::Lock), ("\u{E708}", "Tidur", Daya::Sleep), ("\u{F3B1}", "Keluar akun", Daya::SignOut), ("\u{E777}", "Mulai ulang", Daya::Restart), ("\u{E7E8}", "Matikan", Daya::ShutDown)].into_iter().enumerate()
     {
         let armed = a.armed.is_some_and(|x| x.0 == what);
-        let c = rect(SIDE + i as f32 * wide, r.y + 46.0, wide - GAP, 68.0);
+        let c = rect(side + i as f32 * wide, r.y + 46.0, wide - GAP, 68.0);
         ui.tile(c, icon, if armed { "Klik lagi" } else { name }, armed.then_some(DEEP_RED), Act::Power(what), true);
     }
 }
@@ -189,9 +193,9 @@ mod tests {
 
     #[test]
     fn susunan_bawaan_mengisi_baris_penuh() {
-        let (all, rows) = flow(ControlModule::ALL);
-        assert!(all.iter().all(|(_, c, _, n)| c + n <= COLUMNS));
+        let (all, rows) = flow(ControlModule::ALL, 6);
+        assert!(all.iter().all(|(_, c, _, n)| c + n <= 6));
         assert_eq!(rows, 4);
-        assert_eq!(flow(&[ControlModule::Music, ControlModule::Sound]).0[1], (ControlModule::Sound, 0, 1, 3));
+        assert_eq!(flow(&[ControlModule::Music, ControlModule::Sound], 6).0[1], (ControlModule::Sound, 0, 1, 3));
     }
 }
