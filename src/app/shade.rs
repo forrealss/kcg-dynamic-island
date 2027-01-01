@@ -71,9 +71,6 @@ impl Board {
     pub fn has_hits(&self) -> bool {
         !self.hits.is_empty()
     }
-    pub fn focused(&self) -> bool {
-        self.focus.is_some()
-    }
     pub fn set_focus(&mut self, id: Option<FieldId>) {
         self.focus = id;
     }
@@ -218,6 +215,10 @@ impl App {
         self.shade.as_ref().filter(|s| s.open).map(|s| s.page)
     }
     /// Ada panel samping yang terlihat di layar ini.
+    /// Jendela panel samping yang sedang masuk lagi.
+    pub fn leaving_shade(&self) -> Option<isize> {
+        self.shade.as_ref().filter(|s| !s.open).map(|s| s.layer.id())
+    }
     pub fn shade_on(&self, device: &str) -> bool {
         self.shade.as_ref().is_some_and(|s| s.monitor.device == device)
     }

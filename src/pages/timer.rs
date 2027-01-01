@@ -1,10 +1,11 @@
 use crate::{
     Act, Clockwork,
     app::App,
-    clock::{hm, offset, unix_ms},
-    core::timers::{Phase, countdown, precise},
+    clock::{offset, unix_ms},
+    core::{culture::clock, timers::{Phase, countdown, precise}},
     geom::{Rect, rect},
     gfx::Txt,
+    lang::{f, t as tr},
     settings::PomodoroStyle,
     theme::{BLUE, Color},
     ui::Ui,
@@ -18,10 +19,10 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
     let tabs = r.cut_top(30.0);
     let mut x = tabs.x;
     for (k, name) in [(Clockwork::Timer, "Timer"), (Clockwork::Pomodoro, "Pomodoro"), (Clockwork::Stopwatch, "Stopwatch")] {
-        x = ui.chip(x, tabs.y, name, k == kind, Act::Kind(k), true);
+        x = ui.chip(x, tabs.y, &tr(name), k == kind, Act::Kind(k), true);
     }
     let foot = r.cut_bottom(30.0);
-    let until = |ends: i64| hm(ends / 1000 + offset());
+    let until = |ends: i64| clock(ends / 1000 + offset());
 
     let (running, active) = match kind {
         Clockwork::Timer => (t.timer.running(), t.timer.active()),
@@ -29,20 +30,23 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
         Clockwork::Stopwatch => (t.stopwatch.running(), t.stopwatch.active()),
     };
     let mut body = rect(r.x + 12.0, r.y, r.w - 18.0, r.h);
-    let run = body.cut_right(96.0).center(92.0, 32.0);
-    ui.primary_button(run, if running { "Jeda" } else if active { "Lanjutkan" } else { "Mulai" }, Act::Run);
-    let mut key = |ui: &mut Ui, icon, act, on| {
+    let label = tr(if running { "Jeda" } else if active { "Lanjutkan" } else { "Mulai" });
+    let wide = ui.fit(&label, 92.0);
+    let run = body.cut_right(wide + 4.0).center(wide, 32.0);
+    ui.primary_button(run, &label, Act::Run);
+    let mut key = |ui: &mut Ui, icon, act, on, tip: &str| {
         let b = body.cut_right(36.0).center(34.0, 30.0);
         ui.icon_button(b, icon, 15.0, ui.th.fg, act, on);
+        ui.tip(b, tr(tip), false);
     };
-    key(ui, "\u{E777}", Act::Reset, active);
+    key(ui, "\u{E777}", Act::Reset, active, "Ulang dari awal");
     match kind {
         Clockwork::Timer => {
-            key(ui, "\u{E710}", Act::AddMinutes(1), true);
-            key(ui, "\u{E738}", Act::AddMinutes(-1), true);
+            key(ui, "\u{E710}", Act::AddMinutes(1), true, "Tambah 1 menit");
+            key(ui, "\u{E738}", Act::AddMinutes(-1), true, "Kurangi 1 menit");
         }
-        Clockwork::Pomodoro => key(ui, "\u{E893}", Act::Extra, true),
-        Clockwork::Stopwatch => key(ui, "\u{E7C1}", Act::Extra, running),
+        Clockwork::Pomodoro => key(ui, "\u{E893}", Act::Extra, true, "Lewati ke berikutnya"),
+        Clockwork::Stopwatch => key(ui, "\u{E7C1}", Act::Extra, running, "Catat putaran"),
     }
 
     let big = |ui: &Ui, text: &str, caption: &str, body: Rect| {
@@ -52,14 +56,14 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
     match kind {
         Clockwork::Timer => {
             let caption = match t.timer.ends {
-                Some(e) => format!("Selesai pukul {}", until(e)),
-                None if t.timer.active() => "Dijeda".into(),
-                None => "Pilih durasi, lalu mulai".into(),
+                Some(e) => f("Selesai pukul {0}", &[&until(e)]),
+                None if t.timer.active() => tr("Dijeda"),
+                None => tr("Pilih durasi, lalu mulai"),
             };
             big(ui, &countdown(t.timer.remaining(now)), &caption, body);
             let mut x = foot.x + 4.0;
             for m in PRESETS {
-                x = ui.chip(x, foot.y, &if m == 60 { "1 jam".into() } else { format!("{m} mnt") }, t.timer.length == m * 60_000, Act::Preset(m), !t.timer.active());
+                x = ui.chip(x, foot.y, &if m == 60 { tr("1 jam") } else { f("{0} mnt", &[&m]) }, t.timer.length == m * 60_000, Act::Preset(m), !t.timer.active());
             }
         }
         Clockwork::Pomodoro => {
@@ -73,17 +77,17 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
                 ui.g.ring(ring, 1.0 - gone, c, ui.th.track);
                 ui.text(&countdown(left), ring, Txt { weight: 600, ..ui.plain(26.0) }.center());
                 body.cut_left(140.0);
-                ui.text(p.phase.name(), rect(body.x + 2.0, body.cy() - 21.0, body.w, 23.0), ui.strong(17.0));
+                ui.text(&tr(p.phase.name()), rect(body.x + 2.0, body.cy() - 21.0, body.w, 23.0), ui.strong(17.0));
             } else {
                 blocks(ui, rect(body.x, body.cy() - 52.0, 104.0, 104.0), gone, (p.clock.length / 60_000) as usize, c);
                 body.cut_left(126.0);
                 ui.text(&countdown(left), rect(body.x, body.cy() - 50.0, body.w, 52.0), Txt { weight: 600, ..ui.plain(46.0) });
-                ui.text(p.phase.name(), rect(body.x + 2.0, body.cy() + 3.0, body.w, 23.0), ui.strong(17.0));
+                ui.text(&tr(p.phase.name()), rect(body.x + 2.0, body.cy() + 3.0, body.w, 23.0), ui.strong(17.0));
             }
             let caption = match p.clock.ends {
-                Some(e) => format!("Sampai pukul {}", until(e)),
-                None if p.clock.active() => "Dijeda".into(),
-                None => "Siap dimulai".into(),
+                Some(e) => f("Sampai pukul {0}", &[&until(e)]),
+                None if p.clock.active() => tr("Dijeda"),
+                None => tr("Siap dimulai"),
             };
             ui.text(&caption, rect(body.x + 2.0, body.cy() + if wheel { 4.0 } else { 28.0 }, body.w, 18.0), ui.dim(13.0));
             let every = a.plan().every;
@@ -91,11 +95,11 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
             for i in 0..every {
                 ui.g.fill(rect(foot.x + 12.0 + i as f32 * 40.0, foot.cy() - 3.0, 34.0, 6.0), 3.0, if i < done { ui.th.accent } else { ui.th.track });
             }
-            ui.text(&format!("{done} dari {every} sesi fokus"), rect(foot.x + 12.0 + every as f32 * 40.0 + 6.0, foot.y, 200.0, foot.h), ui.dim(13.0));
+            ui.text(&f("{0} dari {1} sesi fokus", &[&done, &every]), rect(foot.x + 12.0 + every as f32 * 40.0 + 6.0, foot.y, 200.0, foot.h), ui.dim(13.0));
         }
         Clockwork::Stopwatch => {
             let (s, n) = (&t.stopwatch, t.stopwatch.laps.len());
-            let caption = if n > 0 { format!("{n} putaran") } else if s.active() && !running { "Dijeda".into() } else { String::new() };
+            let caption = if n > 0 { f("{0} putaran", &[&n]) } else if s.active() && !running { tr("Dijeda") } else { String::new() };
             big(ui, &precise(s.elapsed(now)), &caption, body);
             let mut x = foot.x + 12.0;
             for i in (0..n).rev().take(4) {

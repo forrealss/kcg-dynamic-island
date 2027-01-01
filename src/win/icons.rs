@@ -137,13 +137,26 @@ pub fn picture(w: u32, h: u32, pixels: Vec<u8>) -> Picture {
     Picture { w, h, pixels, id: NEXT.fetch_add(1, Ordering::Relaxed) }
 }
 
+/// E_PENDING: datanya belum siap.
+const PENDING: u32 = 0x8000_000A;
 /// Membaca langsung; dipanggil dari thread yang COM-nya sudah disiapkan sebagai STA.
 pub fn read(path: &str, size: u32, icon_only: bool) -> Option<Picture> {
     unsafe {
         let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
         let side = size as i32;
         let flags = if icon_only { SIIGBF_BIGGERSIZEOK | SIIGBF_ICONONLY } else { SIIGBF_BIGGERSIZEOK };
-        let bitmap = item.GetImage(SIZE { cx: side, cy: side }, flags).ok()?;
+        let mut wait = 20;
+        let bitmap = loop {
+            match item.GetImage(SIZE { cx: side, cy: side }, flags) {
+                Ok(b) => break b,
+                // Saat diminta beberapa thread sekaligus untuk pertama kali, Windows menjawab "belum siap".
+                Err(e) if e.code().0 as u32 == PENDING && wait < 1000 => {
+                    std::thread::sleep(std::time::Duration::from_millis(wait));
+                    wait *= 2;
+                }
+                Err(_) => return None,
+            }
+        };
         let found = pixels_of(bitmap);
         let _ = DeleteObject(bitmap.into());
         let (w, h, mut px) = found.ok()?;

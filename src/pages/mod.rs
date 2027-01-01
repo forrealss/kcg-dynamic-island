@@ -4,7 +4,7 @@ use crate::{
     app::{Alert, App, Badge, HEADER},
     geom::{Rect, rect},
     gfx::{Gfx, Picture, Txt},
-    lang::t,
+    lang::{f, t},
     notch::PANEL_WIDTH,
     settings::AlertStyle,
     theme::ORANGE,
@@ -89,14 +89,17 @@ pub fn header(a: &App, ui: &mut Ui) {
         return ui.text(&name, rect(32.0, 15.0, 400.0, 30.0), ui.strong(17.0));
     }
     ui.icon_button(gear, "\u{E713}", 15.0, ui.th.fg, Act::Settings, true);
+    ui.tip(gear, t("Pengaturan HanzDeck"), false);
     // Lonceng selama ada pengingat yang belum sempat dilihat.
     if a.missed() > 0 && a.page != Page::Notifications {
         let bell = row.cut_right(34.0);
         ui.icon_button(bell, "\u{EA8F}", 15.0, ui.th.fg, Act::Nav(Page::Notifications), true);
         ui.g.dot(bell.cx() + 6.5, bell.cy() - 6.5, 3.5, ui.th.accent);
+        ui.tip(bell, f("{0} pengingat terlewat", &[&a.missed()]), false);
     }
     let pinned = a.pinned();
     ui.icon_button(pin, if pinned { "\u{E77A}" } else { "\u{E718}" }, 15.0, if pinned { ui.th.accent_text } else { ui.th.fg }, Act::Pin, true);
+    ui.tip(pin, t(if pinned { "Lepas sematan" } else { "Sematkan tetap terbuka" }), false);
 
     let tabs: Vec<_> = a.shown_pages().iter().filter_map(|p| Page::NAV.into_iter().find(|n| n.0 == *p)).collect();
     let chosen_label = tabs.iter().find(|n| n.0 == a.page).map_or(0.0, |n| ui.g.width(&t(n.1), ui.plain(13.0)) + 7.0);
@@ -104,6 +107,7 @@ pub fn header(a: &App, ui: &mut Ui) {
     if whole > row.w - 8.0 || a.show_all {
         let more = row.cut_right(34.0);
         ui.icon_button(more, "\u{E80A}", 15.0, if a.show_all { ui.th.accent_text } else { ui.th.fg }, Act::AllPages(!a.show_all), true);
+        ui.tip(more, t("Semua halaman"), false);
         row.cut_right(6.0);
     }
     let most = (whole - row.w).max(0.0);
@@ -128,6 +132,8 @@ pub fn header(a: &App, ui: &mut Ui) {
         ui.glyph(icon, rect(x + 9.0, row.y, 16.0, 30.0), 15.0, c);
         if chosen {
             ui.text(name, rect(x + 32.0, row.y, label, 30.0), Txt::new(13.0, c));
+        } else {
+            ui.tip(tab.cross(&row), name, true);
         }
         ui.hit(tab, Act::Nav(page));
         x = tab.right();
@@ -217,7 +223,7 @@ pub fn undo(ui: &mut Ui, text: &str, r: Rect) {
     ui.g.fill(bar, 12.0, ui.th.surface);
     ui.g.fill(bar, 12.0, ui.th.track);
     ui.text(text, rect(bar.x + 14.0, bar.y, wide - 124.0, 36.0), ui.plain(13.0));
-    ui.soft_button(rect(bar.right() - 98.0, bar.y + 3.0, 94.0, 30.0), "Urungkan", Act::Undo, true);
+    ui.soft_button(rect(bar.right() - 98.0, bar.y + 3.0, 94.0, 30.0), &t("Urungkan"), Act::Undo, true);
 }
 
 pub fn volume_icon(v: f32) -> &'static str {

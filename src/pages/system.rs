@@ -140,17 +140,6 @@ fn foot(a: &App, ui: &mut Ui, r: Rect) {
     }
 }
 
-pub fn sky_icon(sky: crate::core::weather::Sky, day: bool) -> &'static str {
-    use crate::core::weather::Sky::*;
-    match sky {
-        Clear if day => "\u{E706}",
-        Clear => "\u{E708}",
-        Drizzle | Rain | Storm => "\u{EB42}",
-        Snow => "\u{E9CA}",
-        _ => "\u{E753}",
-    }
-}
-
 /// Satu baris lebih tinggi bila putaran kipasnya terbaca.
 pub fn height(a: &App) -> f32 {
     if a.part::<crate::parts::sensor::Sensors>().is_some_and(|s| s.hardware().fan_rpm().is_some()) { 236.0 } else { 214.0 }

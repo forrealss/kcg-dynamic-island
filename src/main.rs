@@ -3,6 +3,7 @@
 mod app;
 mod clock;
 mod core;
+mod errors;
 mod field;
 mod geom;
 mod lang;
@@ -225,10 +226,11 @@ fn main() {
             return;
         }
     }
+    errors::watch(folder.clone());
     let run = || {
         // Cadangan yang dipilih pengguna sebelum memulai ulang, sebelum datanya dibuka.
         let applied = core::backups::apply(&folder);
-        let mut a = app::App::new(folder)?;
+        let mut a = app::App::new(folder.clone())?;
         a.part_mut::<parts::backup::Backup>().into_iter().for_each(|b| b.applied = applied);
         if let Some(section) = after(program::OPEN) {
             a.open_options(Some(section));
@@ -237,6 +239,6 @@ fn main() {
         windows::core::Result::Ok(())
     };
     if let Err(e) = run() {
-        let _ = std::fs::write(std::env::temp_dir().join("hanzdeck-galat.txt"), e.to_string());
+        errors::record(&folder, &e.to_string());
     }
 }

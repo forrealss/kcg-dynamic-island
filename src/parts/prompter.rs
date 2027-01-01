@@ -249,8 +249,12 @@ impl Part for Prompter {
         match what {
             "mulai" => self.toggle(a, now),
             // Dari pintasan keyboard: hanya selama halamannya terbuka.
-            "pintasan" if a.is_open(Page::Prompter) => self.toggle(a, now),
-            "pintasan" => a.open_page(Page::Prompter, now),
+            "pintasan" => {
+                if !a.is_open(Page::Prompter) {
+                    a.open_page(Page::Prompter, now);
+                }
+                self.toggle(a, now);
+            }
             "ulang" => {
                 self.stop(a, now);
                 self.at = 0.0;
@@ -382,9 +386,6 @@ impl Part for Prompter {
 impl Prompter {
     pub fn sample(&mut self) {
         self.put("Selamat pagi, dan terima kasih sudah bergabung.\n\nHari ini aku ingin bercerita tentang tiga hal: apa yang sudah selesai, apa yang masih berjalan, dan apa yang kita butuhkan dari tim lain.\n\nPertama, aplikasinya sekarang jauh lebih ringan.".into());
-    }
-    pub fn sample_empty(&mut self) {
-        self.put(String::new());
     }
 }
 

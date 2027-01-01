@@ -11,6 +11,7 @@ pub mod holidays;
 pub mod hardware;
 pub mod country;
 pub mod hooks;
+pub mod keycombo;
 pub mod lyrics;
 pub mod media;
 pub mod money;
