@@ -280,14 +280,20 @@ impl Part for Chat {
             "kirim" => self.submit_box(a, now),
             "baru" => {
                 self.clear();
-                a.focus_on(BOX);
+                if self.ready(&a.set) {
+                    a.focus_on(BOX);
+                }
             }
             "hapus-obrolan" => self.clear(),
             "pilih" => self.choose(a, !self.choosing),
             "ganti-model" => self.choose(a, true),
             "penyedia" => {
-                a.set_field(FIND, "");
-                self.use_provider(a, PROVIDERS[n as usize % 4].id);
+                let p = PROVIDERS[n as usize % 4].id;
+                if p != a.set.chat_provider {
+                    a.set_field(FIND, "");
+                    a.scroll_to(MODELS, 0.0);
+                    self.use_provider(a, p);
+                }
             }
             "model" => {
                 if let Some(m) = self.found(a).into_iter().nth(n as usize) {

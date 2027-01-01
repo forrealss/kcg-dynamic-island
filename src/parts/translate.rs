@@ -54,8 +54,8 @@ pub struct Translate {
     /// Jawaban mentahnya sejauh ini.
     answer: String,
     shown: Translation,
-    /// Penjelasan bila gagal, di tempat hasilnya.
-    problem: String,
+    /// Yang tampil di kanan: terjemahannya, atau penjelasan bila gagal. Selama menunggu, yang lama tetap terbaca.
+    result: String,
     /// Tujuan dan teks yang terakhir diterjemahkan, supaya tidak diulang.
     done: String,
     pause: Option<f64>,
@@ -115,16 +115,17 @@ impl Translate {
     }
     fn fail(&mut self, a: &App, fault: Fault) {
         (self.flow, self.done, self.shown) = (None, String::new(), Translation::default());
-        self.problem = chat::explain(fault, chat::provider(a.set.chat_provider).name, &chat::model(&a.set).name);
+        self.result = chat::explain(fault, chat::provider(a.set.chat_provider).name, &chat::model(&a.set).name);
     }
     fn clear(&mut self) {
-        (self.flow, self.done, self.shown, self.problem) = (None, String::new(), Translation::default(), String::new());
+        (self.flow, self.done, self.shown, self.result) = (None, String::new(), Translation::default(), String::new());
     }
     fn drain(&mut self, a: &mut App, now: f64) {
         let Some((text, end)) = self.flow.as_mut().and_then(|f| f.take(now)) else { return };
         if !text.is_empty() {
             self.answer.push_str(&text);
-            (self.shown, self.problem) = (translation::read(&self.answer), String::new());
+            self.shown = translation::read(&self.answer);
+            self.result.clone_from(&self.shown.text);
             self.learn(a);
         }
         match end {
@@ -162,7 +163,7 @@ impl Translate {
         });
     }
     fn paint_result(&self, ui: &mut Ui, sheet: Rect) {
-        let text = if self.problem.is_empty() { &self.shown.text } else { &self.problem };
+        let text = &self.result;
         if text.is_empty() {
             return;
         }
@@ -262,9 +263,9 @@ impl Part for Translate {
         }
     }
     fn key(&mut self, a: &mut App, _field: FieldId, key: u16, _now: f64) -> bool {
-        // Esc menutup pilihan bahasa, lalu menghentikan terjemahannya. Yang dihentikan boleh dicoba lagi dengan Enter.
+        // Esc menutup pilihan bahasa, lalu menghentikan terjemahannya.
         if key == VK_ESCAPE.0 {
-            return std::mem::take(&mut self.choosing) || self.flow.take().map(|_| self.done.clear()).is_some();
+            return std::mem::take(&mut self.choosing) || self.flow.take().is_some();
         }
         let enter = key == VK_RETURN.0 && !window::held(VK_SHIFT);
         if enter {
@@ -354,7 +355,8 @@ pub const SHOTS: [(&str, Page, fn(&mut App)); 5] = {
         a.set_field(BOX, text);
         a.with_part("terjemah", |p, _| {
             if let Some(x) = (p as &mut dyn Any).downcast_mut::<Translate>() {
-                (x.shown, x.choosing, x.problem) = (shown, choosing, String::new());
+                x.result.clone_from(&shown.text);
+                (x.shown, x.choosing) = (shown, choosing);
             }
         });
     }
@@ -404,6 +406,7 @@ mod tests {
 
         a.order(("terjemah", "tukar", 0));
         assert_eq!((a.set.translate_to.as_str(), a.field(BOX)), ("id", "Good morning"));
+        assert_eq!((part(&a).result.as_str(), part(&a).shown.from.as_ref()), ("Good morning", None), "yang lama tetap terbaca selama menunggu");
         done(&mut a);
         assert_eq!(part(&a).shown.text, "Selamat pagi");
 
@@ -449,10 +452,10 @@ mod tests {
         a.set_field(BOX, "Ya");
         a.order(("terjemah", "terjemahkan", 0));
         done(&mut a);
-        assert_eq!(part(&a).problem, "Saldo atau kuota Claude habis. Isi ulang di situsnya, lalu coba lagi.");
+        assert_eq!(part(&a).result, "Saldo atau kuota Claude habis. Isi ulang di situsnya, lalu coba lagi.");
         a.order(("terjemah", "terjemahkan", 0));
         done(&mut a);
-        assert!(part(&a).problem.is_empty() && part(&a).shown.text == "Yes");
+        assert!(part(&a).result == "Yes" && part(&a).shown.text == "Yes");
         let _ = std::fs::remove_dir_all(a.folder());
     }
 
