@@ -169,7 +169,8 @@ pub fn set_light(on: bool) {
     }
 }
 
-/// Dialog buka atau simpan bawaan Windows. `kind` nama jenis berkas dan polanya.
+/// Dialog buka atau simpan bawaan Windows. `kinds` nama jenis berkas dan polanya; `name` nama berkas yang disarankan, atau
+/// folder yang dibuka lebih dulu bila yang dipilih folder.
 fn dialog(owner: HWND, class: &GUID, title: &str, kinds: &[(&str, &str)], name: Option<&str>, flags: FILEOPENDIALOGOPTIONS) -> Option<String> {
     unsafe {
         let d: IFileDialog = CoCreateInstance(class, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -179,9 +180,17 @@ fn dialog(owner: HWND, class: &GUID, title: &str, kinds: &[(&str, &str)], name: 
         if !kinds.is_empty() {
             d.SetFileTypes(&kinds.iter().map(|k| COMDLG_FILTERSPEC { pszName: PCWSTR(k.0.as_ptr()), pszSpec: PCWSTR(k.1.as_ptr()) }).collect::<Vec<_>>()).ok()?;
         }
-        if let Some(n) = name {
-            d.SetFileName(&HSTRING::from(n)).ok()?;
-            d.SetDefaultExtension(w!("json")).ok()?;
+        match name {
+            Some(folder) if flags.contains(FOS_PICKFOLDERS) => {
+                if let Ok(at) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(folder), None) {
+                    let _ = d.SetFolder(&at);
+                }
+            }
+            Some(n) => {
+                d.SetFileName(&HSTRING::from(n)).ok()?;
+                d.SetDefaultExtension(&HSTRING::from(n.rsplit('.').next().unwrap_or_default())).ok()?;
+            }
+            None => {}
         }
         d.Show(Some(owner)).ok()?;
         let path = d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
@@ -203,6 +212,10 @@ pub fn pick_any(owner: HWND, title: &str) -> Option<String> {
 }
 pub fn pick_folder(owner: HWND, title: &str) -> Option<String> {
     dialog(owner, &FileOpenDialog, title, &[], None, FOS_PICKFOLDERS)
+}
+/// Seperti `pick_folder`, dimulai dari folder ini bila ada.
+pub fn pick_folder_from(owner: HWND, title: &str, folder: &str) -> Option<String> {
+    dialog(owner, &FileOpenDialog, title, &[], Some(folder), FOS_PICKFOLDERS)
 }
 /// Beberapa berkas atau folder sekaligus.
 pub fn pick_many(owner: HWND, title: &str, folders: bool) -> Vec<String> {

@@ -412,7 +412,7 @@ impl Part for Capture {
                 }
             }
             "ganti-folder" => {
-                if let Some(path) = shell::pick_folder(a.options_hwnd(), &t("Folder tangkapan layar")) {
+                if let Some(path) = shell::pick_folder_from(a.options_hwnd(), &t("Folder tangkapan layar"), &folder(&a.set)) {
                     a.change(|s| s.capture_folder = path);
                 }
             }

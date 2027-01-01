@@ -609,13 +609,13 @@ impl App {
                 self.say(f("Susunan {0} dipakai.", &[&t("Ringkas")]), Some(before));
             }
             Cmd::Export => {
-                if let (Some(path), Some(text)) = (shell::save_file(owner, &t("Tata letak HanzDeck"), &format!("{}.json", t("Tata letak HanzDeck")), ("JSON", "*.json")), layout::write_file(&self.set, &profile())) {
+                if let (Some(path), Some(text)) = (shell::save_file(owner, &t("Simpan tata letak"), &format!("{}.json", t("Tata letak HanzDeck")), ("JSON", "*.json")), layout::write_file(&self.set, &profile())) {
                     let ok = std::fs::write(path, text).is_ok();
                     self.say(if ok { "Tata letak disimpan." } else { "Berkasnya tidak bisa ditulis. Pilih folder lain." }, None);
                 }
             }
             Cmd::Import => {
-                let Some(path) = shell::pick_file(owner, &t("Tata letak HanzDeck"), ("JSON", "*.json")) else { return };
+                let Some(path) = shell::pick_file(owner, &t("Pilih berkas tata letak"), ("JSON", "*.json")) else { return };
                 let small = std::fs::metadata(&path).is_ok_and(|m| m.len() < 4_000_000);
                 match std::fs::read_to_string(&path).ok().filter(|_| small).and_then(|t| layout::read_file(&t, &self.set, &profile(), &|p| std::path::Path::new(p).exists())) {
                     Some(next) => {
@@ -639,7 +639,7 @@ impl App {
             Cmd::TryTone => tone::play(self.set.alert_sound, self.set.alert_volume),
             Cmd::TryHud => self.show_hud(Hud::volume(self.volume.unwrap_or(0.5), self.muted), now),
             Cmd::AzanFile => {
-                if let Some(path) = shell::pick_file(owner, "Pilih suara", ("Suara", "*.mp3;*.wav;*.m4a;*.wma;*.flac")) {
+                if let Some(path) = shell::pick_file(owner, &t("Pilih suara"), (&t("Suara"), "*.mp3;*.wav;*.m4a;*.wma;*.flac")) {
                     self.change(|s| s.prayer_sound_file = path);
                 }
             }
