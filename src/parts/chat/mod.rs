@@ -25,7 +25,7 @@ use std::{
     cell::{Cell, RefCell},
     path::Path,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{VK_RETURN, VK_SHIFT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN, VK_SHIFT};
 
 const BOX: FieldId = FieldId::Part("tanya.kotak");
 const FIND: FieldId = FieldId::Part("tanya.cari");
@@ -231,6 +231,17 @@ impl Chat {
         self.ready(&a.set) && matches!(&self.lists[a.set.chat_provider as usize], Listing::Ready(all) if all.iter().filter(|m| m.id != now).count() >= 12)
     }
 
+    /// Esc menutup pilihan modelnya, atau menghentikan jawabannya; salah bila tidak ada yang perlu dihentikan.
+    fn escape(&mut self, a: &mut App) -> bool {
+        if self.choosing {
+            self.choose(a, false);
+            return true;
+        }
+        let busy = self.talk.busy();
+        self.stop();
+        busy
+    }
+
     fn copy(&mut self, a: &App, text: &str, which: i64, now: f64) {
         shell::copy(a.hwnd(), text);
         self.copied = Some((which, now + 1600.0));
@@ -328,19 +339,10 @@ impl Part for Chat {
     fn closed(&mut self, _a: &mut App, _now: f64) {
         self.choosing = false;
     }
-    fn chosen(&mut self, a: &mut App, _now: f64) {
+    fn selected(&mut self, a: &mut App, _now: f64) {
         if self.ready(&a.set) {
             a.focus_on(BOX);
         }
-    }
-    fn escape(&mut self, a: &mut App, _now: f64) -> bool {
-        if self.choosing {
-            self.choose(a, false);
-            return true;
-        }
-        let busy = self.talk.busy();
-        self.stop();
-        busy
     }
     fn edited(&mut self, a: &mut App, field: FieldId, _now: f64) {
         match field {
@@ -351,6 +353,7 @@ impl Part for Chat {
     }
     fn key(&mut self, a: &mut App, field: FieldId, key: u16, now: f64) -> bool {
         match field {
+            _ if key == VK_ESCAPE.0 => self.escape(a),
             BOX if key == VK_RETURN.0 && !window::held(VK_SHIFT) => {
                 self.submit_box(a, now);
                 true
@@ -420,5 +423,167 @@ impl Part for Chat {
     }
     fn rows(&self, a: &App, _section: &str, r: &mut Rows) {
         self.key_rows(a, r);
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use crate::win::http::fake::{Seen as Log, answer as reply, chunk, flow, serve};
+    use std::{net::TcpStream, thread::sleep, time::Duration};
+
+    pub const KEY: &str = "kunci-uji-123";
+
+    /// Aplikasi uji yang penyedianya server tiruan di komputer ini, dengan kunci Claude karangan.
+    pub fn app(name: &str, server: Server) -> App {
+        let mut a = App::trial(name);
+        let c = a.part_mut::<Chat>().unwrap();
+        assert!(c.secrets.write("ai/Claude", KEY));
+        c.server = Some(server);
+        a
+    }
+    pub fn claude(text: &str) -> String {
+        format!("data: {}\n\n", serde_json::json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": text } }))
+    }
+    fn on<T>(a: &mut App, f: impl FnOnce(&mut Chat, &mut App) -> T) -> T {
+        let mut out = None;
+        a.with_part("tanya", |p, a| out = (p as &mut dyn Any).downcast_mut::<Chat>().map(|p| f(p, a)));
+        out.unwrap()
+    }
+    fn chat(a: &App) -> &Chat {
+        a.part::<Chat>().unwrap()
+    }
+    fn bodies(log: &Log) -> Vec<serde_json::Value> {
+        log.lock().unwrap().iter().map(|l| serde_json::from_str(&l.1).unwrap_or_default()).collect()
+    }
+
+    #[test]
+    fn pertanyaan_dijawab_lalu_diumumkan() {
+        let (server, log) = serve(|_, _, s: &mut TcpStream| {
+            flow(s);
+            for part in ["Kabar **baik**\n", "\n- satu"] {
+                chunk(s, &claude(part));
+                sleep(Duration::from_millis(30));
+            }
+            chunk(s, "");
+        });
+        let mut a = app("tanya", server);
+        a.set.chat_instructions = "Panggil saya Kapten".into();
+        a.set_field(BOX, "  Apa\nkabar? ");
+        a.order(("tanya", "kirim", 0));
+        assert!(a.field(BOX).is_empty() && chat(&a).talk.busy());
+        a.until("jawaban pertama", |a| !chat(a).talk.busy());
+        let e = chat(&a).talk.last().unwrap();
+        assert_eq!((e.question.as_str(), e.answer.as_str(), e.state, e.model.as_str()), ("Apa\nkabar?", "Kabar **baik**\n\n- satu", State::Done, "Claude Opus 5.6"));
+        let alert = a.alert.take().unwrap();
+        assert_eq!((alert.title.as_str(), alert.text.as_str(), alert.warn), ("Claude sudah menjawab", "Kabar baik", false));
+        assert_eq!(alert.click, Some(("app", "halaman", Page::Chat as i64)));
+
+        // Pertanyaan berikutnya membawa percakapan sebelumnya, dan jawaban ulang menggantikan yang terakhir.
+        a.set_field(BOX, "Lagi");
+        a.order(("tanya", "kirim", 0));
+        a.until("jawaban kedua", |a| !chat(a).talk.busy());
+        a.order(("tanya", "ulang", 0));
+        a.until("jawaban ulang", |a| !chat(a).talk.busy());
+        assert_eq!(chat(&a).talk.entries.len(), 2);
+        let sent = bodies(&log);
+        assert_eq!(sent.iter().map(|b| b["messages"].as_array().unwrap().len()).collect::<Vec<_>>(), [1, 3, 3]);
+        assert!(sent[0]["system"].as_str().unwrap().ends_with("Panggil saya Kapten") && sent[0]["model"] == "claude-opus-5-6");
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn berhenti_dan_gagal() {
+        let (server, _) = serve(|n, _, s: &mut TcpStream| match n {
+            0 => {
+                flow(s);
+                chunk(s, &claude("Mulai"));
+                sleep(Duration::from_millis(600));
+            }
+            _ => reply(s, 403, "", r#"{"type":"error","error":{"type":"permission_error","message":"tidak boleh"}}"#),
+        });
+        let mut a = app("tanya-henti", server);
+        on(&mut a, |c, a| {
+            c.talk.ask("Satu", "A");
+            c.answer(a, 0.0);
+        });
+        a.until("potongan pertama", |a| !chat(a).talk.last().unwrap().answer.is_empty());
+        assert!(on(&mut a, |c, a| c.key(a, BOX, VK_ESCAPE.0, 0.0)), "Esc menghentikan jawabannya");
+        assert!(!on(&mut a, |c, a| c.key(a, BOX, VK_ESCAPE.0, 0.0)), "lalu dipakai untuk hal lain");
+        let e = chat(&a).talk.last().unwrap();
+        assert_eq!((e.answer.as_str(), e.state), ("Mulai", State::Stopped));
+        assert!(a.alert.is_none(), "yang dihentikan sendiri tidak diumumkan");
+
+        a.order(("tanya", "ulang", 0));
+        a.until("galatnya", |a| !chat(a).talk.busy());
+        let e = chat(&a).talk.last().unwrap();
+        assert_eq!((e.state, e.failure.fault, e.failure.detail.as_str()), (State::Failed, Fault::Forbidden, "tidak boleh"));
+        assert_eq!(a.alert.as_ref().map(|x| (x.title.as_str(), x.warn)), Some(("Claude gagal menjawab", true)));
+
+        // Tanpa kunci, tidak ada yang dikirim.
+        a.order(("tanya", "hapus-kunci", 0));
+        a.set_field(BOX, "Dua");
+        a.order(("tanya", "kirim", 0));
+        assert!(!chat(&a).ready(&a.set) && chat(&a).talk.entries.len() == 1 && a.field(BOX) == "Dua");
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn memilih_penyedia_dan_model() {
+        let (server, _) = serve(|_, _, s: &mut TcpStream| {
+            let all: Vec<_> = (0..20).map(|i| serde_json::json!({ "id": format!("model-{i}"), "display_name": format!("Model {i}") })).collect();
+            reply(s, 200, "", &serde_json::json!({ "data": all, "has_more": false }).to_string());
+        });
+        let mut a = app("tanya-model", server);
+        a.focus = Some(BOX);
+        a.order(("tanya", "pilih", 0));
+        assert!(chat(&a).choosing && a.focus == Some(AWAY), "ketikan tidak masuk ke kolom yang tersembunyi");
+        a.until("daftar model", |a| matches!(chat(a).lists[0], Listing::Ready(_)));
+        let c = chat(&a);
+        assert!(c.long_list(&a) && c.height(&a) == 424.0);
+        assert_eq!((c.found(&a).len(), c.found(&a)[0].id.as_str()), (21, "claude-opus-5-6"), "yang dipakai paling atas");
+        a.set_field(FIND, "MODEL 1");
+        assert_eq!(chat(&a).found(&a).len(), 11);
+        a.order(("tanya", "model", 2));
+        assert!(!chat(&a).choosing && a.focus == Some(BOX) && a.field(FIND).is_empty());
+        assert_eq!(chat::model(&a.set).name, "Model 11");
+        a.order(("tanya", "pilih", 0));
+        a.order(("tanya", "penyedia", 2));
+        assert_eq!((a.set.chat_provider, chat::model(&a.set).id.as_str()), (ChatProvider::Gemini, "gemini-helium"));
+        assert!(!chat(&a).ready(&a.set) && chat(&a).height(&a) < 260.0);
+        a.order(("tanya", "penyedia", 0));
+        assert_eq!(chat::model(&a.set).name, "Model 11", "pilihannya diingat per penyedia");
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn mengikuti_jawaban_kecuali_sedang_digulir() {
+        let mut a = App::trial("tanya-gulir");
+        on(&mut a, |c, a| {
+            c.sample(a);
+            c.ask_sample();
+            c.talk.append(&"Satu paragraf.\n\n".repeat(30));
+            c.scroll(a);
+            let end = a.scrolled_to(LIST);
+            assert!(end > 300.0);
+            c.talk.append(&"Satu paragraf lagi.\n\n".repeat(5));
+            c.scroll(a);
+            assert!(a.scrolled_to(LIST) > end + 100.0, "ikut turun");
+            a.scroll_to(LIST, 50.0);
+            c.talk.append(&"Dan lagi.\n\n".repeat(5));
+            c.scroll(a);
+            assert_eq!(a.scrolled_to(LIST), 50.0, "pengguna sedang membaca yang di atas");
+            a.scroll_to(LIST, 1e6);
+            c.scroll(a);
+            assert!(c.follow && a.scrolled_to(LIST) < 1e5);
+        });
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn teks_yang_disalin_diperlihatkan_sebelum_dikirim() {
+        let long = "kata ".repeat(100);
+        assert_eq!(page::preview("  satu\n\tdua  "), "satu dua");
+        assert!(page::preview(&long).chars().count() == 161 && page::preview(&long).ends_with('…'));
     }
 }

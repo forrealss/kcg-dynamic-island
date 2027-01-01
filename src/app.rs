@@ -15,7 +15,7 @@ use crate::{
     options::Options,
     settings::{AlertDuration, AlertSound, NotchBackdrop, NotchStyle, Place, PrayerSound, Settings, Store, WorshipMode},
     theme::{BLUE, Color, Theme},
-    ui::{Hit, Scrolled, Ui},
+    ui::{Drawn, Hit, Scrolled, Ui},
     win::{audio, brightness, media as player, radio::{self, Change}, shell, sound::Sound, speech, tone, wallpaper, shell::{Choice, Tray}, system::{Reader, Stats}, window::{self, Input, Monitor, Window}},
 };
 #[cfg(test)]
@@ -112,12 +112,14 @@ pub struct App {
     glass_of: String,
     pub options: Option<Options>,
     pub parts: Vec<Option<Box<dyn Part>>>,
+    /// Halaman milik fitur; tetap dikenal selagi fiturnya sedang bekerja dan keluar dari daftarnya.
+    pub owned: Vec<Page>,
     /// Perubahan setelan yang dibuat sebuah fitur, untuk dikabarkan kepadanya setelah perintahnya selesai.
     pub owed: Vec<(usize, Settings)>,
     /// Semua halaman sedang ditampilkan sebagai ubin.
     pub show_all: bool,
     /// Kolom ketik yang terakhir digambar.
-    fields_at: Vec<(FieldId, Rect, bool)>,
+    fields_at: Vec<Drawn>,
     rights: Vec<Hit>,
     /// Jendela yang dipakai sebelum mengetik di notch.
     pub unsaved: bool,
@@ -233,6 +235,7 @@ impl App {
         let link = Link::new(to, win.hwnd);
         let light = shell::light();
         let (weather_of, weather) = store.load::<Option<(Place, Report)>>("cuaca.json").map_or((None, None), |(p, r)| (Some(p), Some(r)));
+        let parts = parts::all(&store);
         let mut a = App {
             g: Gfx::new()?,
             win,
@@ -251,7 +254,8 @@ impl App {
             glass: None,
             glass_of: String::new(),
             options: None,
-            parts: parts::all(&store),
+            owned: parts.iter().flatten().filter_map(|p| p.page()).collect(),
+            parts,
             owed: vec![],
             show_all: false,
             fields_at: vec![],
@@ -824,7 +828,7 @@ impl App {
     pub fn open_page(&mut self, page: Page, now: f64) {
         self.ctl.peek(now, 20_000.0);
         self.go(page);
-        self.on_page(page, |p, a| p.chosen(a, now));
+        self.on_page(page, |p, a| p.selected(a, now));
     }
     /// Membuka sebentar tanpa diminta, misalnya karena ada kabar.
     pub fn peek_page(&mut self, page: Page, length: f64, now: f64) {
@@ -1234,9 +1238,9 @@ impl App {
             Some(Act::Volume) => self.set_volume(self.volume.unwrap_or(0.0) + by * 0.02),
             Some(Act::Brightness) => self.set_brightness(self.brightness.unwrap_or(0) as f32 / 100.0 + by * 0.02),
             Some(Act::Focus(id)) if self.lines(id) => {
-                let room = self.room(id);
+                let (room, size) = (self.room(id), self.box_of(id).size);
                 if let Some(f) = self.fields.get_mut(&id) {
-                    let most = self.g.measure(&f.text, note_text(), room.w).1 - room.h;
+                    let most = self.g.measure(&f.text, Txt { size, ..note_text() }, room.w).1 - room.h;
                     f.shift = (f.shift - by * 48.0).clamp(0.0, most.max(0.0));
                     self.dirty = true;
                 }
@@ -1289,21 +1293,21 @@ impl App {
 
     // ---------------------------------------------------------------- mengetik
 
-    fn box_of(&self, id: FieldId) -> (Rect, bool) {
-        self.fields_at.iter().find(|f| f.0 == id).map_or((rect(0.0, 0.0, 300.0, 40.0), false), |f| (f.1, f.2))
+    fn box_of(&self, id: FieldId) -> Drawn {
+        self.fields_at.iter().find(|f| f.id == id).copied().unwrap_or(Drawn { id, area: rect(0.0, 0.0, 300.0, 40.0), lines: false, size: 14.0, pad: 13.0 })
     }
     /// Kolomnya berbaris banyak.
     fn lines(&self, id: FieldId) -> bool {
-        self.box_of(id).1
+        self.box_of(id).lines
     }
     /// Daerah teks di dalam kolomnya.
     fn room(&self, id: FieldId) -> Rect {
-        let (r, lines) = self.box_of(id);
-        r.inset(13.0, if lines { 9.0 } else { 0.0 })
+        let d = self.box_of(id);
+        d.area.inset(d.pad, if d.lines { 9.0 } else { 0.0 })
     }
     fn layout(&self, id: FieldId) -> Option<windows::Win32::Graphics::DirectWrite::IDWriteTextLayout> {
-        let f = self.fields.get(&id)?;
-        self.g.layout(&f.text, &note_text(), if self.lines(id) { self.room(id).w } else { 100_000.0 }, 100_000.0).ok()
+        let (f, d) = (self.fields.get(&id)?, self.box_of(id));
+        self.g.layout(&f.text, &Txt { size: d.size, ..note_text() }, if d.lines { self.room(id).w } else { 100_000.0 }, 100_000.0).ok()
     }
 
     pub fn focus_on(&mut self, id: FieldId) {
@@ -1343,19 +1347,6 @@ impl App {
         let Some(id) = self.focus else { return };
         let (ctrl, shift) = (window::held(VK_CONTROL), window::held(VK_SHIFT));
         let lines = self.lines(id);
-        if k == VK_ESCAPE {
-            let (now, mut done) = (self.now(), false);
-            self.on_page(self.page, |p, a| done = p.escape(a, now));
-            if done {
-                self.dirty = true;
-                return;
-            }
-            self.blur(true);
-            if self.editing.take().is_some() {
-                self.fields.entry(FieldId::Task).or_default().set("");
-            }
-            return;
-        }
         if let FieldId::Part(name) = id {
             let (now, mut done) = (self.now(), false);
             self.with_part(name.split('.').next().unwrap_or(name), |p, a| done = p.key(a, id, k.0, now));
@@ -1363,6 +1354,15 @@ impl App {
                 self.dirty = true;
                 return;
             }
+        }
+        if k == VK_ESCAPE {
+            self.blur(true);
+            if self.editing.take().is_some() {
+                self.fields.entry(FieldId::Task).or_default().set("");
+            } else if matches!(id, FieldId::Part(_)) {
+                self.close_notch();
+            }
+            return;
         }
         if k == VK_RETURN && !lines {
             match id {
@@ -1563,11 +1563,8 @@ impl App {
         self.dirty = true;
         match a {
             Act::Nav(p) => {
-                let fresh = self.show_all || self.page != p;
                 self.go(p);
-                if fresh {
-                    self.on_page(p, |p, a| p.chosen(a, now));
-                }
+                self.on_page(p, |p, a| p.selected(a, now));
             }
             Act::Settings => self.open_options(None),
             Act::Launch(target) => {
@@ -2207,6 +2204,27 @@ fn sample_place() -> Place {
 
 #[cfg(test)]
 impl App {
+    /// Untuk menguji fitur: folder data sementara, tanpa nada peringatan.
+    pub fn trial(name: &str) -> App {
+        let folder = std::env::temp_dir().join(format!("hanzdeck-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let mut a = App::quiet(folder).unwrap();
+        a.set.alert_volume = 0;
+        a
+    }
+    /// Memutar lingkaran utama sampai `done`, termasuk kabar dari thread latar.
+    pub fn until(&mut self, what: &str, done: impl Fn(&App) -> bool) {
+        let start = Instant::now();
+        while !done(self) {
+            assert!(start.elapsed() < Duration::from_secs(8), "{what}");
+            let now = self.now();
+            while let Ok(n) = self.news.try_recv() {
+                self.heard(n, now);
+            }
+            self.each_part(|p, a| p.step(a, now));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
     fn sample(&mut self) {
         let (unix, local) = (unix_ms(), clock::local());
         let pixels = (0..120 * 120u32).flat_map(|i| [(i % 120 + 90) as u8, 60, (i / 120 + 120) as u8, 255]).collect::<Vec<u8>>();

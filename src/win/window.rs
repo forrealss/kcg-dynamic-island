@@ -213,7 +213,8 @@ impl Window {
             let style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
             let flag = WS_EX_NOACTIVATE.0 as isize;
             SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, if on { style & !flag } else { style | flag });
-            if on {
+            // Saat menguji, jendela yang sedang dipakai pengguna tidak boleh kehilangan fokus.
+            if on && !cfg!(test) {
                 let _ = SetForegroundWindow(self.hwnd);
                 let _ = SetFocus(Some(self.hwnd));
             }

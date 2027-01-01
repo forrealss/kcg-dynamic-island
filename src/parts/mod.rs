@@ -44,16 +44,12 @@ pub trait Part: Any {
     /// Halamannya baru saja tampil, atau ditinggalkan.
     fn opened(&mut self, a: &mut App, now: f64) {}
     fn closed(&mut self, a: &mut App, now: f64) {}
-    /// Halamannya dipilih langsung oleh pengguna, bukan sekadar ikut terbuka; saatnya memindahkan ketikan ke kolomnya.
-    fn chosen(&mut self, a: &mut App, now: f64) {}
-    /// Esc di halamannya; benar bila sudah dipakai, misalnya untuk menutup pilihan.
-    fn escape(&mut self, a: &mut App, now: f64) -> bool {
-        false
-    }
+    /// Halamannya dipilih langsung oleh pengguna, bukan sekadar ikut terbuka; saatnya menaruh kursor di kolom ketiknya.
+    fn selected(&mut self, a: &mut App, now: f64) {}
     /// Isi kolom ketik berubah, dan Enter di kolom satu baris.
     fn edited(&mut self, a: &mut App, field: FieldId, now: f64) {}
     fn submit(&mut self, a: &mut App, field: FieldId, now: f64) {}
-    /// Tombol lain selama mengetik, misalnya panah; benar bila sudah ditangani.
+    /// Tombol lain selama mengetik, misalnya panah atau Esc; benar bila sudah ditangani.
     fn key(&mut self, a: &mut App, field: FieldId, key: u16, now: f64) -> bool {
         false
     }
@@ -175,7 +171,7 @@ impl App {
     }
     /// Halaman ini sudah bisa dipakai.
     pub fn has_page(&self, page: Page) -> bool {
-        crate::pages::core_page(page) || self.page_part(page).is_some()
+        crate::pages::core_page(page) || self.owned.contains(&page)
     }
     /// Halaman yang tampil, sesuai urutan pengguna.
     pub fn shown_pages(&self) -> Vec<Page> {

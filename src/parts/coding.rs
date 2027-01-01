@@ -504,4 +504,30 @@ mod tests {
         let big = format!(r#"{{"hook_event_name":"PostToolUse","session_id":"s","tool_response":"{}"}}"#, "x".repeat(3_000_000));
         assert_eq!(post("POST", hooks::PATH, "rahasia", &big), 200);
     }
+
+    #[test]
+    fn notch_mengintip_dan_titik_statusnya() {
+        let mut a = App::trial("aicoding");
+        let tell = |a: &mut App, name: &str, tool: Option<&str>| {
+            let e = Event { name: name.into(), session: "s".into(), project: "Toko".into(), tool: tool.map(Into::into), ..Default::default() };
+            a.with_part("aicoding", |p, a| p.heard(a, Box::new(e), 0.0));
+        };
+        let light = |a: &App| a.part::<Coding>().unwrap().light(a).map(|l| (l.1, l.2));
+        tell(&mut a, "UserPromptSubmit", None);
+        assert_eq!((light(&a), a.notch_open()), (Some(("Bekerja".into(), false)), false));
+
+        a.set.quiet_mode = true;
+        tell(&mut a, "PermissionRequest", Some("Bash"));
+        assert_eq!((light(&a), a.notch_open()), (Some(("Perlu izin".into(), true)), false), "mode tenang");
+        a.set.quiet_mode = false;
+        tell(&mut a, "PostToolUse", Some("Bash"));
+        a.set.peek_when_attention = false;
+        tell(&mut a, "PermissionRequest", Some("Bash"));
+        assert!(!a.notch_open(), "dimatikan di Pengaturan");
+        tell(&mut a, "Stop", None);
+        assert!(a.is_open(Page::Ai), "selesai");
+        a.set.show_ai_in_bar = false;
+        assert_eq!(light(&a), None);
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
 }

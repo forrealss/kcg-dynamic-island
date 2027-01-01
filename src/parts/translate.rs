@@ -29,7 +29,7 @@ use windows::{
     Win32::{
         Foundation::{FreeLibrary, HMODULE},
         System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW},
-        UI::Input::KeyboardAndMouse::{VK_RETURN, VK_SHIFT},
+        UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN, VK_SHIFT},
     },
     core::{s, w},
 };
@@ -42,8 +42,8 @@ const HALF: f32 = 306.0;
 const RIGHT: f32 = 24.0 + HALF + 40.0;
 /// Jeda sejak ketikan terakhir sebelum diterjemahkan sendiri.
 const PAUSE: f64 = 900.0;
-/// Fitur tangkapan membaca tulisan di layar, lalu memanggil `App::translate` dengan hasilnya.
-const SCAN: Call = ("tangkapan", "terjemahkan", 0);
+/// Fitur tangkapan membaca tulisan di layar, lalu menyerahkan hasilnya ke `App::translate`.
+const SCAN: Call = ("tangkap", "teks", 1);
 
 /// Nama bahasa di luar daftar pilihan, dari ICU bawaan Windows.
 struct Named(String, String);
@@ -242,10 +242,7 @@ impl Part for Translate {
                 shell::copy(a.hwnd(), &self.shown.text);
                 self.copied = now + 1600.0;
             }
-            "layar" => {
-                a.close_notch();
-                a.order(SCAN);
-            }
+            "layar" => a.order(SCAN),
             "pengaturan" => a.open_options(Some("Tanya AI")),
             _ => {}
         }
@@ -253,17 +250,10 @@ impl Part for Translate {
     fn closed(&mut self, _a: &mut App, _now: f64) {
         (self.pause, self.choosing) = (None, false);
     }
-    fn chosen(&mut self, a: &mut App, _now: f64) {
+    fn selected(&mut self, a: &mut App, _now: f64) {
         if ready(a) {
             a.focus_on(BOX);
         }
-    }
-    fn escape(&mut self, _a: &mut App, _now: f64) -> bool {
-        if std::mem::take(&mut self.choosing) {
-            return true;
-        }
-        // Yang dihentikan boleh dicoba lagi dengan Enter.
-        self.flow.take().map(|_| self.done.clear()).is_some()
     }
     fn edited(&mut self, a: &mut App, _field: FieldId, now: f64) {
         self.pause = (!a.field(BOX).trim().is_empty()).then_some(now + PAUSE);
@@ -272,6 +262,10 @@ impl Part for Translate {
         }
     }
     fn key(&mut self, a: &mut App, _field: FieldId, key: u16, _now: f64) -> bool {
+        // Esc menutup pilihan bahasa, lalu menghentikan terjemahannya. Yang dihentikan boleh dicoba lagi dengan Enter.
+        if key == VK_ESCAPE.0 {
+            return std::mem::take(&mut self.choosing) || self.flow.take().map(|_| self.done.clear()).is_some();
+        }
         let enter = key == VK_RETURN.0 && !window::held(VK_SHIFT);
         if enter {
             self.run(a);
@@ -380,3 +374,91 @@ pub const SHOTS: [(&str, Page, fn(&mut App)); 5] = {
         ("terjemah-arab", Page::Translate, |a| on(a, &TEXT.repeat(4), done("pl", "ar", "صباح الخير! لنلتقِ غدًا في الساعة 10 في غرفة ميلاتي.\n\nمن فضلك أحضر ملاحظات اجتماع الأسبوع الماضي."), false)),
     ]
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        parts::chat::tests::{app, claude},
+        win::http::fake::{answer as reply, serve},
+    };
+
+    fn part(a: &App) -> &Translate {
+        a.part::<Translate>().unwrap()
+    }
+    fn done(a: &mut App) {
+        a.until("terjemahan", |a| part(a).flow.is_none());
+    }
+
+    #[test]
+    fn diterjemahkan_ditukar_dan_diganti_bahasanya() {
+        let (server, log) = serve(|n, _, s| reply(s, 200, "", &claude(["id>en\nGood morning", "en>id\nSelamat pagi", "id>ja\nおはよう"][n.min(2)])));
+        let mut a = app("terjemah", server);
+        a.set.translate_to = "en".into();
+        a.translate("Selamat pagi");
+        assert_eq!(a.page, Page::Translate);
+        done(&mut a);
+        assert_eq!(part(&a).shown, translation::read("id>en\nGood morning"));
+        a.order(("terjemah", "terjemahkan", 0));
+        assert!(part(&a).flow.is_none(), "yang sama tidak diterjemahkan dua kali");
+
+        a.order(("terjemah", "tukar", 0));
+        assert_eq!((a.set.translate_to.as_str(), a.field(BOX)), ("id", "Good morning"));
+        done(&mut a);
+        assert_eq!(part(&a).shown.text, "Selamat pagi");
+
+        a.order(("terjemah", "bahasa", 6));
+        assert_eq!(a.set.translate_to, "ja");
+        done(&mut a);
+        assert_eq!(part(&a).shown.text, "おはよう");
+        let sent: Vec<serde_json::Value> = log.lock().unwrap().iter().map(|l| serde_json::from_str(&l.1).unwrap()).collect();
+        assert!(sent[0]["system"].as_str().unwrap().contains("Translate it into English") && sent[2]["system"].as_str().unwrap().contains("Translate it into Japanese"));
+        assert_eq!(sent[1]["messages"][0]["content"], "Good morning");
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn sendiri_setelah_berhenti_mengetik_hanya_bila_diminta() {
+        let (server, log) = serve(|_, _, s| reply(s, 200, "", &claude("id>en\nYes")));
+        let mut a = app("terjemah-sendiri", server);
+        let typed = |a: &mut App, text: &str, now: f64| {
+            a.set_field(BOX, text);
+            a.with_part("terjemah", |p, a| p.edited(a, BOX, now));
+        };
+        let step = |a: &mut App, now: f64| a.with_part("terjemah", |p, a| p.step(a, now));
+        typed(&mut a, "Ya", 0.0);
+        step(&mut a, 950.0);
+        assert!(part(&a).flow.is_none(), "menunggu Enter");
+        a.set.translate_live = true;
+        typed(&mut a, "Ya", 1000.0);
+        step(&mut a, 1800.0);
+        assert!(part(&a).flow.is_none(), "masih mengetik");
+        step(&mut a, 1901.0);
+        assert!(part(&a).flow.is_some());
+        done(&mut a);
+        assert_eq!(part(&a).shown.text, "Yes");
+        typed(&mut a, "  ", 3000.0);
+        assert!(part(&a).shown == Translation::default() && log.lock().unwrap().len() == 1, "kolom kosong mengosongkan hasilnya");
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn kegagalan_dijelaskan_dan_bisa_dicoba_lagi() {
+        let (server, _) = serve(|n, _, s| if n == 0 { reply(s, 402, "", "{}") } else { reply(s, 200, "", &claude("id>en\nYes")) });
+        let mut a = app("terjemah-gagal", server);
+        a.set_field(BOX, "Ya");
+        a.order(("terjemah", "terjemahkan", 0));
+        done(&mut a);
+        assert_eq!(part(&a).problem, "Saldo atau kuota Claude habis. Isi ulang di situsnya, lalu coba lagi.");
+        a.order(("terjemah", "terjemahkan", 0));
+        done(&mut a);
+        assert!(part(&a).problem.is_empty() && part(&a).shown.text == "Yes");
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn nama_bahasa_di_luar_daftar() {
+        assert_eq!((icu_name("pl", "id").as_deref(), icu_name("uk", "ru").as_deref()), (Some("Polski"), Some("Украинский")));
+        assert_eq!((other("en"), other("id"), other("ja")), ("id", "en", "en"));
+    }
+}

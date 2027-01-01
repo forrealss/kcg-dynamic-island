@@ -8,7 +8,7 @@ use crate::{
     gfx::{Gfx, Txt},
     lang::{f, t},
     theme::{ORANGE, WHITE},
-    ui::Ui,
+    ui::{Drawn, Ui},
 };
 
 /// Tinggi kolom pertanyaan yang masih satu baris, dan yang paling tinggi.
@@ -34,7 +34,7 @@ pub fn last_copied(a: &App) -> Option<String> {
     a.parts.iter().flatten().find_map(|p| p.copied(a)).filter(|_| a.set.clipboard_enabled)
 }
 /// Ringkasan satu baris.
-fn preview(text: &str) -> String {
+pub fn preview(text: &str) -> String {
     let line = text.chars().take(400).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() > 160 { line.chars().take(160).collect::<String>() + "…" } else { line }
 }
@@ -49,7 +49,7 @@ pub fn typebox(a: &App, ui: &mut Ui, whole: Rect, text: Rect, id: FieldId, hint:
     }
     ui.hit(whole, Act::Focus(id));
     // Jaraknya sama dengan yang dihitung `App` untuk kolom berbaris banyak.
-    ui.fields.push((id, rect(text.x - 13.0, text.y - 9.0, text.w + 26.0, text.h + 18.0), true));
+    ui.fields.push(Drawn { id, area: rect(text.x - 13.0, text.y - 9.0, text.w + 26.0, text.h + 18.0), lines: true, size: 14.0, pad: 13.0 });
     if f.text.is_empty() {
         ui.text(hint, text, Txt { color: ui.th.faint, ..ui.plain(14.0).top() });
     }

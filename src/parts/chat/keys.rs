@@ -151,3 +151,79 @@ impl Chat {
         r.note("Bila pengaman Claude menolak pertanyaan yang sebenarnya wajar, Anthropic mencoba menjawabnya dengan model pengganti.");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        settings::ChatProvider,
+        win::http::{Server, fake::{answer as reply, serve}},
+    };
+
+    const KEY: &str = "kunci-uji-baru";
+
+    /// Mengetik kunci untuk penyedia ini, menekan Simpan, lalu menunggu hasilnya.
+    fn save(server: Server, at: usize, key: &str) -> App {
+        let mut a = App::trial(&format!("kunci-{at}-{}", server.port));
+        a.part_mut::<Chat>().unwrap().server = Some(server);
+        a.set_field(DRAFTS[at], key);
+        a.order(("tanya", "simpan-kunci", at as i64));
+        a.until("pemeriksaan kunci", |a| !matches!(a.part::<Chat>().unwrap().checks[at], Check::Busy));
+        a
+    }
+    fn said(a: &App, at: usize) -> String {
+        if let Check::Said(text) = &a.part::<Chat>().unwrap().checks[at] { text.clone() } else { String::new() }
+    }
+
+    #[test]
+    fn kunci_yang_sah_disimpan_dan_menentukan_penyedianya() {
+        let (server, seen) = serve(|_, _, s| reply(s, 200, "", r#"{"models":[{"name":"models/gemini-helium","displayName":"Gemini Helium"}]}"#));
+        let mut a = save(server, 2, &format!(" {KEY} "));
+        let c = a.part::<Chat>().unwrap();
+        assert!(c.has_key(ChatProvider::Gemini) && c.ready(&a.set) && a.set.chat_provider == ChatProvider::Gemini);
+        assert_eq!(c.secrets.read("ai/Gemini").as_deref(), Some(KEY));
+        assert!(matches!(&c.lists[2], Listing::Ready(m) if m.len() == 1) && a.field(DRAFTS[2]).is_empty());
+        assert!(seen.lock().unwrap()[0].0.contains(&format!("x-goog-api-key: {KEY}")));
+        assert!(!serde_json::to_string(&a.set).unwrap().contains(KEY), "tidak pernah masuk setelan");
+        a.order(("tanya", "hapus-kunci", 2));
+        let c = a.part::<Chat>().unwrap();
+        assert!(!c.has_key(ChatProvider::Gemini) && c.secrets.read("ai/Gemini").is_none());
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn kunci_yang_ditolak_tidak_disimpan() {
+        let (server, _) = serve(|_, _, s| reply(s, 401, "", r#"{"error":{"message":"x","code":"invalid_api_key"}}"#));
+        let a = save(server, 1, KEY);
+        let c = a.part::<Chat>().unwrap();
+        assert!(!c.has_key(ChatProvider::OpenAi) && c.secrets.read("ai/OpenAi").is_none());
+        assert_eq!(said(&a, 1), "API key OpenAI ditolak. Periksa atau ganti kuncinya.");
+        assert_eq!(a.field(DRAFTS[1]), KEY, "bisa diperbaiki tanpa mengetik ulang");
+        let _ = std::fs::remove_dir_all(a.folder());
+
+        for bad in ["pendek", "ada spasi di tengah", "kunci-é-aneh"] {
+            let (server, seen) = serve(|_, _, s| reply(s, 200, "", "{}"));
+            let a = save(server, 0, bad);
+            assert_eq!(said(&a, 0), "Kunci ini tampaknya tidak lengkap.");
+            assert!(seen.lock().unwrap().is_empty(), "tidak dikirim ke mana pun");
+            let _ = std::fs::remove_dir_all(a.folder());
+        }
+    }
+
+    #[test]
+    fn kunci_tetap_disimpan_bila_penyedianya_tidak_terjangkau() {
+        let (server, _) = serve(|_, _, s| reply(s, 503, "", "sibuk"));
+        let a = save(server, 3, KEY);
+        assert!(a.part::<Chat>().unwrap().has_key(ChatProvider::OpenRouter) && said(&a, 3).is_empty());
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn kunci_yang_batal_disimpan_dilupakan() {
+        let mut a = App::trial("kunci-batal");
+        a.set_field(DRAFTS[0], KEY);
+        a.each_part(|p, a| p.second(a, 0.0));
+        assert!(a.field(DRAFTS[0]).is_empty());
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+}
