@@ -19,9 +19,9 @@ const HEAD: f32 = 12.0;
 const GRIP: f32 = 20.0;
 const ENOUGH: f32 = 70.0;
 
-/// Yang berbeda antara notch dan panel samping: apa yang terakhir digambar, mouse, dan kolom yang diketik.
+/// Yang berbeda antara notch dan jendela lain yang isinya digambar dengan `Ui`: apa yang terakhir digambar, mouse, dan kolom yang diketik.
 #[derive(Default)]
-struct Board {
+pub struct Board {
     hits: Vec<Hit>,
     scrolled: Vec<Scrolled>,
     rights: Vec<Hit>,
@@ -63,9 +63,85 @@ impl Shade {
     }
 }
 
+impl Board {
+    pub fn over(&self) -> bool {
+        self.mouse.is_some()
+    }
+    pub fn focused(&self) -> bool {
+        self.focus.is_some()
+    }
+    pub fn set_focus(&mut self, id: Option<FieldId>) {
+        self.focus = id;
+    }
+    pub fn scroll_to(&mut self, id: ScrollId, at: f32) {
+        self.scrolls.insert(id, at);
+    }
+}
+
+/// Skala isinya, lalu letak titik nolnya dalam piksel jendela.
+pub type View = (f32, f32, f32);
+
 impl App {
-    fn swap(&mut self, s: &mut Shade) {
-        let b = &mut s.board;
+    /// Menggambar `draw` ke `surface` untuk jendela milik sebuah fitur, dan mencatat kliknya di `board`.
+    pub fn draw_board(&mut self, board: &mut Board, view: View, surface: &Surface, th: Theme, draw: impl FnOnce(&App, &mut Ui)) {
+        self.on_board(board, view, |a| {
+            let (g, (z, ox, oy)) = (&a.g, view);
+            if g.begin(surface).is_err() {
+                return;
+            }
+            g.alpha.set(1.0);
+            g.place(z, ox, oy);
+            let mouse = a.mouse.filter(|_| a.drag.is_none()).map(|(x, y)| ((x - ox) / z, (y - oy) / z));
+            let mut ui = Ui::new(g, th, mouse, a.pressed.clone(), &a.scrolls);
+            draw(a, &mut ui);
+            let out = (ui.hits, ui.scrolled, ui.fields, ui.rights);
+            let _ = g.end();
+            (a.hits, a.scrolled, a.fields_at, a.rights) = out;
+        });
+    }
+    /// Mengolah masukan jendela milik sebuah fitur: sorotan, klik, penggeser, gulir, dan ketikan.
+    pub fn board_input(&mut self, board: &mut Board, view: View, layer: &Layer, pane: Pane) {
+        self.on_board(board, view, |a| {
+            let input = match pane {
+                Pane::Move(x, y) => {
+                    layer.track();
+                    return a.board_move(x, y);
+                }
+                Pane::Leave => {
+                    a.mouse = None;
+                    return;
+                }
+                Pane::Down(x, y) | Pane::Double(x, y) => Input::Down(x, y),
+                Pane::Up(x, y) => Input::Up(x, y),
+                Pane::Right(x, y) => Input::Right(x, y),
+                Pane::Wheel(by) => Input::Wheel(by),
+                Pane::Key(k) => Input::Key(k),
+                Pane::Char(c) => Input::Char(c),
+                _ => return,
+            };
+            a.input(input);
+        });
+    }
+    fn board_move(&mut self, x: i32, y: i32) {
+        self.mouse = Some((x as f32, y as f32));
+        let m = self.at(x as f32, y as f32);
+        if let Some(d) = &mut self.drag {
+            d.value = Ui::slide_at(d.area, m.0);
+            self.slid();
+        } else if let (Some(Act::Focus(id)), true) = (self.pressed.clone(), self.focus.is_some()) {
+            self.point(id, m, true);
+        }
+    }
+    /// Menjalankan `f` seolah-olah jendela lain ini adalah notch-nya.
+    pub fn on_board<T>(&mut self, board: &mut Board, view: View, f: impl FnOnce(&mut App) -> T) -> T {
+        self.swap(board);
+        let before = self.view.replace(view);
+        let out = f(self);
+        self.view = before;
+        self.swap(board);
+        out
+    }
+    fn swap(&mut self, b: &mut Board) {
         std::mem::swap(&mut self.hits, &mut b.hits);
         std::mem::swap(&mut self.scrolled, &mut b.scrolled);
         std::mem::swap(&mut self.rights, &mut b.rights);
@@ -75,17 +151,15 @@ impl App {
         std::mem::swap(&mut self.pressed, &mut b.pressed);
         std::mem::swap(&mut self.drag, &mut b.drag);
         std::mem::swap(&mut self.focus, &mut b.focus);
-        std::mem::swap(&mut self.page, &mut s.page);
     }
     /// Menjalankan `f` seolah-olah panel samping ini adalah notch-nya.
     fn hosted<T>(&mut self, s: &mut Shade, f: impl FnOnce(&mut App) -> T) -> T {
-        self.swap(s);
-        let (wide, view) = (self.wide, self.view);
-        self.wide = self.shade_width(self.page);
-        self.view = Some((s.zoom, EDGE * s.monitor.dpi + 1.0, (BELOW + HEAD) * s.monitor.dpi - NAV * s.zoom));
-        let out = f(self);
-        (self.wide, self.view) = (wide, view);
-        self.swap(s);
+        let view = (s.zoom, EDGE * s.monitor.dpi + 1.0, (BELOW + HEAD) * s.monitor.dpi - NAV * s.zoom);
+        let (wide, page) = (self.wide, self.page);
+        (self.wide, self.page) = (self.shade_width(s.page), s.page);
+        let out = self.on_board(&mut s.board, view, f);
+        s.page = self.page;
+        (self.wide, self.page) = (wide, page);
         out
     }
     /// Sedang menggambar atau mengolah klik untuk panel samping.
@@ -299,16 +373,7 @@ impl App {
             Pane::Key(k) if k == VK_ESCAPE.0 && s.board.focus.is_none() && !self.power_menu => leave = Some(true),
             Pane::Move(x, y) => {
                 s.layer.track();
-                self.hosted(&mut s, |a| {
-                    a.mouse = Some((x as f32, y as f32));
-                    let m = a.at(x as f32, y as f32);
-                    if let Some(d) = &mut a.drag {
-                        d.value = Ui::slide_at(d.area, m.0);
-                        a.slid();
-                    } else if let (Some(Act::Focus(id)), true) = (a.pressed.clone(), a.focus.is_some()) {
-                        a.point(id, m, true);
-                    }
-                });
+                self.hosted(&mut s, |a| a.board_move(x, y));
             }
             Pane::Leave => s.board.mouse = None,
             Pane::Close => leave = Some(true),

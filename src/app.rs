@@ -38,6 +38,7 @@ use windows::{
 
 mod idle;
 mod shade;
+pub use shade::{Board, View};
 pub use idle::{Hud, Look};
 use idle::{Eyes, Glancer};
 
