@@ -40,6 +40,7 @@ use windows::{
     },
 };
 
+mod again;
 mod idle;
 mod shade;
 pub use shade::{Board, View};

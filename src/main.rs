@@ -204,6 +204,10 @@ fn main() {
         std::process::exit(code);
     }
     let after = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(PathBuf::from);
+    // Dimulai lagi oleh dirinya sendiri: yang lama ditunggu dulu, supaya datanya selesai ditulis.
+    if let Some(old) = after(win::program::AFTER).and_then(|p| p.to_str()?.parse().ok()) {
+        win::program::wait(old);
+    }
     // Folder data sendiri berarti salinan yang berdiri sendiri, misalnya untuk mencoba tanpa mengganggu yang sedang dipakai.
     let own = after("--data");
     let single = own.is_none();
@@ -220,7 +224,18 @@ fn main() {
             return;
         }
     }
-    if let Err(e) = app::App::new(folder).map(|mut a| a.run()) {
+    let run = || {
+        // Cadangan yang dipilih pengguna sebelum memulai ulang, sebelum datanya dibuka.
+        let applied = core::backups::apply(&folder);
+        let mut a = app::App::new(folder)?;
+        a.part_mut::<parts::backup::Backup>().into_iter().for_each(|b| b.applied = applied);
+        if let Some(section) = after(win::program::OPEN) {
+            a.open_options(section.to_str());
+        }
+        a.run();
+        windows::core::Result::Ok(())
+    };
+    if let Err(e) = run() {
         let _ = std::fs::write(std::env::temp_dir().join("hanzdeck-galat.txt"), e.to_string());
     }
 }

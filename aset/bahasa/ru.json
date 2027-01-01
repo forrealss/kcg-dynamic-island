@@ -1566,5 +1566,10 @@
   "Ya": "Да",
   "Batal": "Отмена",
   "OK": "ОК",
-  "Jangan": "Нет"
+  "Jangan": "Нет",
+  "Cadangan ini dibuat HanzDeck versi C#, dan belum bisa dibaca di versi ini. Tidak ada yang diubah.": "Эта копия создана версией HanzDeck на C#, и эта версия пока не умеет её читать. Ничего не изменено.",
+  "Cadangan belum bisa dipulihkan": "Не удалось восстановить копию",
+  "Ada berkas yang sedang dipakai program lain. Data yang sekarang tetap utuh; coba lagi dari Pengaturan.": "Один из файлов занят другой программой. Текущие данные целы; попробуйте ещё раз в настройках.",
+  "Belum ada rilis HanzDeck Rust yang bisa diunduh.": "Выпусков HanzDeck Rust для загрузки пока нет.",
+  "Programnya tidak bisa diganti di folder ini. Unduh versi barunya dari halaman yang terbuka; versi yang sekarang tetap jalan.": "Не удалось заменить программу в этой папке. Загрузите новую версию с открывшейся страницы; текущая версия продолжает работать."
 }

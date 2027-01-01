@@ -347,6 +347,9 @@ impl App {
             return Some(Activity { icon: note, text: if l.synced { line.to_owned() } else { format!("≈ {line}") }, sings: true, dot });
         }
         let plain = |icon, text| Some(Activity { icon, text, sings: false, dot: None });
+        if let Some(n) = self.part::<crate::parts::update::Update>().and_then(|u| u.percent()) {
+            return plain("\u{E896}", crate::lang::f("Mengunduh {0}%", &[&n]));
+        }
         if let Some(t) = self.timers.running_text(unix).filter(|_| s.show_timer_in_bar) {
             return plain("\u{E916}", t);
         }

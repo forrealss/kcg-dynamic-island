@@ -169,7 +169,7 @@ pub fn build(a: &App, section: usize) -> Vec<Row> {
         "Ibadah" => worship(&mut r, s),
         "Lokasi dan cuaca" => place(&mut r, s),
         "Musik dan lirik" => music(&mut r, s),
-        "Tentang" => about(&mut r),
+        "Tentang" => about(&mut r, a),
         _ => {}
     }
     for p in a.parts.iter().flatten().filter(|p| p.sections().contains(&SECTIONS[section].title)) {
@@ -197,6 +197,7 @@ fn general(r: &mut Rows, a: &App) {
     r.action("Simpan tata letak ini ke berkas", "Ekspor", Cmd::Export);
     r.action("Pakai tata letak dari berkas", "Impor", Cmd::Import);
     r.note("Berkasnya tidak memuat lokasi, jadwal kustom, catatan, atau data pribadi lain.");
+    crate::parts::backup::rows(r, a);
 }
 
 fn look(r: &mut Rows, a: &App) {
@@ -533,9 +534,9 @@ fn music(r: &mut Rows, s: &Settings) {
     r.toggle("Buramkan baris lain", s.lyrics_blur, |s, v| s.lyrics_blur = v);
 }
 
-fn about(r: &mut Rows) {
+fn about(r: &mut Rows, a: &App) {
     r.head("Tentang");
-    r.item(concat!("HanzDeck Rust ", env!("CARGO_PKG_VERSION")), Editor::None);
+    crate::parts::update::rows(r, a);
     r.action("Pengaturan, tugas, dan catatan tersimpan di folder ini", "Buka folder", Cmd::DataFolder);
     r.head("Yang dikirim ke internet");
     r.note("HanzDeck tidak punya server sendiri dan tidak mengumpulkan data pemakaian. Sambungan hanya terjadi untuk fitur berikut.");
@@ -547,6 +548,7 @@ fn about(r: &mut Rows) {
         ("Tanya AI", "Pertanyaan dikirim ke penyedia yang Anda pilih, dengan kunci Anda sendiri."),
         ("Terjemahan", "Teksnya dikirim ke penyedia AI yang Anda pilih, dengan kunci Anda sendiri."),
         ("Konversi mata uang", "Kurs harian diambil dari exchangerate-api.com setelah Anda mengetik konversi. Angkanya tidak ikut dikirim."),
+        ("Pembaruan", "Sekali sehari versi terbaru ditanyakan ke GitHub. Data Anda tidak ikut dikirim."),
     ] {
         r.item(name, Editor::None).note = Some(note);
     }

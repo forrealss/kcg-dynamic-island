@@ -1566,5 +1566,10 @@
   "Ya": "Ya",
   "Batal": "Batal",
   "OK": "OK",
-  "Jangan": "Jangan"
+  "Jangan": "Jangan",
+  "Cadangan ini dibuat HanzDeck versi C#, dan belum bisa dibaca di versi ini. Tidak ada yang diubah.": "Sandaran ini dibuat oleh HanzDeck versi C#, dan belum boleh dibaca dalam versi ini. Tiada apa-apa yang diubah.",
+  "Cadangan belum bisa dipulihkan": "Sandaran belum boleh dipulihkan",
+  "Ada berkas yang sedang dipakai program lain. Data yang sekarang tetap utuh; coba lagi dari Pengaturan.": "Ada fail yang sedang digunakan program lain. Data semasa anda tetap utuh; cuba lagi dari Tetapan.",
+  "Belum ada rilis HanzDeck Rust yang bisa diunduh.": "Belum ada keluaran HanzDeck Rust untuk dimuat turun.",
+  "Programnya tidak bisa diganti di folder ini. Unduh versi barunya dari halaman yang terbuka; versi yang sekarang tetap jalan.": "Program tidak boleh diganti dalam folder ini. Muat turun versi baharu dari halaman yang dibuka; versi semasa tetap berjalan."
 }

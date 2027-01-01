@@ -3,6 +3,7 @@
 //! Setiap fitur adalah satu `Part` di berkasnya sendiri. Keadaannya disimpan di dalam dirinya, perintahnya datang
 //! sebagai `Act::Part(nama, perintah, angka)`, dan hasil kerja thread latar sebagai `News::Part(nama, isi)`.
 //! Untuk menambah fitur: buat berkasnya, lalu daftarkan di `all`.
+pub mod backup;
 pub mod bar;
 pub mod calendar;
 pub mod capture;
@@ -40,6 +41,7 @@ pub mod status;
 pub mod tasks;
 pub mod today;
 pub mod translate;
+pub mod update;
 pub mod wallpaper;
 pub mod watch;
 pub mod water;
@@ -201,6 +203,8 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(chat::Chat::new(&store.0))),
         Some(Box::new(translate::Translate::default())),
         Some(Box::new(coding::Coding::new(&store.0))),
+        Some(Box::new(backup::Backup::new(store.0.clone()))),
+        Some(Box::new(update::Update::new(store.0.clone()))),
     ]
 }
 
