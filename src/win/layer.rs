@@ -123,6 +123,8 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
         WM_CHAR => Pane::Char(w.0 as u16),
         WM_KILLFOCUS => Pane::Blur,
         WM_CLOSE => Pane::Close,
+        super::appbar::MOVED if w.0 == 1 => Pane::Moved,
+        super::appbar::MOVED => return LRESULT(0),
         // Apa pun yang mengubah urutannya, lapisan desktop tetap paling bawah.
         WM_WINDOWPOSCHANGING if unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } == 1 => {
             let p = unsafe { &mut *(l.0 as *mut WINDOWPOS) };

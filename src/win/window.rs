@@ -102,6 +102,8 @@ pub enum Pane {
     Paint,
     Blur,
     Close,
+    /// Tempat yang dipesan di tepi layar perlu dihitung ulang.
+    Moved,
 }
 
 thread_local! {
@@ -268,6 +270,22 @@ impl ForegroundWatch {
 impl Drop for ForegroundWatch {
     fn drop(&mut self) {
         let _ = unsafe { UnhookWinEvent(self.0) };
+    }
+}
+/// Menaruh jendela tepat di bawah jendela lain, kecuali sudah di bawahnya.
+pub fn place_below(hwnd: HWND, above: HWND) {
+    unsafe {
+        let mut at = GetWindow(hwnd, GW_HWNDPREV).unwrap_or_default();
+        for _ in 0..500 {
+            if at.is_invalid() {
+                break;
+            }
+            if at == above {
+                return;
+            }
+            at = GetWindow(at, GW_HWNDPREV).unwrap_or_default();
+        }
+        let _ = SetWindowPos(hwnd, Some(above), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 }
 pub fn foreground() -> HWND {

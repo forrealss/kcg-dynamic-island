@@ -72,6 +72,8 @@ pub enum List {
     Modules,
     Shortcuts,
     Pins,
+    BarLeft,
+    BarRight,
 }
 
 pub struct Item {
@@ -323,7 +325,7 @@ impl App {
                 self.renew_gfx();
             }
             Pane::Paint => o.dirty = true,
-            Pane::Double(..) | Pane::Right(..) | Pane::Middle(..) => {}
+            Pane::Double(..) | Pane::Right(..) | Pane::Middle(..) | Pane::Moved => {}
             Pane::Leave => (o.mouse, o.dirty) = (None, true),
             Pane::Blur => self.commit(),
             Pane::Move(x, y) => {
@@ -674,6 +676,8 @@ impl App {
                 List::Modules => shift(&mut s.control_modules, from, to),
                 List::Shortcuts => shift(&mut s.shortcuts, from, to),
                 List::Pins => shift(&mut s.start_pins, from, to),
+                List::BarLeft => shift(&mut s.bar_left, from, to),
+                List::BarRight => shift(&mut s.bar_right, from, to),
             });
         }
     }
