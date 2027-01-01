@@ -313,6 +313,23 @@ pub fn paste(hwnd: HWND) -> String {
 mod laptop {
     use super::*;
 
+    /// Digambar Windows ke bitmap di memori; tidak ada ikon yang dipasang di taskbar.
+    #[test]
+    fn ikon_taskbar_satu_warna() {
+        for (light, shade) in [(false, 255), (true, 0)] {
+            let (icon, s) = (mark(light), crate::gfx::Surface::new(32, 32).unwrap());
+            unsafe {
+                DrawIconEx(s.dc, 0, 0, icon, 32, 32, 0, None, DI_NORMAL).unwrap();
+                DestroyIcon(icon).unwrap();
+            }
+            let at = |x: usize, y: usize| s.pixels()[(y * 32 + x) * 4..][..4].to_vec();
+            // Tujuh ubin yang membentuk huruf H: kiri dan kanan penuh, tengahnya hanya baris kedua.
+            let tiles: Vec<bool> = (0..9).map(|i| at(6 + i % 3 * 10, 6 + i / 3 * 10)[3] == 255).collect();
+            assert_eq!(tiles, [true, false, true, true, true, true, true, false, true]);
+            assert!(at(6, 6)[0] == shade && at(11, 6)[3] == 0);
+        }
+    }
+
     #[test]
     #[ignore = "menulis ke registri sebentar"]
     fn mulai_bersama_windows() {

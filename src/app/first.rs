@@ -32,6 +32,7 @@ impl App {
             if self.part::<Intro>().is_some_and(Intro::is_open) {
                 return;
             }
+            self.resting = false; // jendelanya gagal dibuat, jadi langsung mulai saja
         }
         self.begin(false);
     }

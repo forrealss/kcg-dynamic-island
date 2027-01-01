@@ -6,13 +6,17 @@ use crate::{
     win::{secrets::Secrets, shell, taskbar, window},
 };
 use std::path::Path;
-use windows::Win32::{
-    Foundation::*,
-    System::{
-        Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
-        Threading::*,
+use windows::{
+    Win32::{
+        Foundation::*,
+        System::{
+            Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
+            ProcessStatus::EnumProcesses,
+            Threading::*,
+        },
+        UI::WindowsAndMessaging::{GetWindowThreadProcessId, PostMessageW, WM_CLOSE},
     },
-    UI::WindowsAndMessaging::{GetWindowThreadProcessId, PostMessageW, WM_CLOSE},
+    core::PWSTR,
 };
 
 /// Mengembalikan semuanya; diikuti `--data` tanpa nama folder, pengaturan, tugas, catatan, dan API key ikut dihapus.
@@ -24,7 +28,12 @@ const QUIT: &str = "--tutup";
 pub fn command(args: &[String], folder: &Path) -> Option<i32> {
     match args.first()?.as_str() {
         // 2 berarti baru saja ditutup, jadi pemasang tahu harus membukanya lagi.
-        QUIT => Some(if stop(folder).is_some() { 2 } else { 0 }),
+        QUIT => Some(if stop(folder).is_some() {
+            leave();
+            2
+        } else {
+            0
+        }),
         CLEAN => Some(run(folder, args.last().is_some_and(|a| a == "--data"))),
         _ => None,
     }
@@ -34,7 +43,11 @@ fn run(folder: &Path, data: bool) -> i32 {
     let usual = folder == default_folder();
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     let mut steps: Vec<Box<dyn FnOnce() -> bool>> = vec![
-        Box::new(|| stop(folder) != Some(false)),
+        Box::new(|| {
+            let answered = stop(folder) != Some(false);
+            leave();
+            answered
+        }),
         Box::new(|| taskbar::undo(folder)),
         // Salinan dengan folder data sendiri tidak pernah didaftarkan, jadi milik yang asli tidak disentuh.
         Box::new(move || !usual || shell::set_starts(false)),
@@ -75,6 +88,29 @@ fn stop(folder: &Path) -> Option<bool> {
         }
         let _ = CloseHandle(process);
         Some(answered)
+    }
+}
+
+/// Proses lain dari berkas program yang sama, misalnya penjaga taskbar yang masih memulihkannya.
+fn others() -> usize {
+    let image = |id: u32| unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id).ok()?;
+        let (mut text, mut n) = ([0u16; 1024], 1024);
+        let ok = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(text.as_mut_ptr()), &mut n).is_ok();
+        let _ = CloseHandle(process);
+        ok.then(|| String::from_utf16_lossy(&text[..n as usize]).to_lowercase())
+    };
+    let (me, mut all, mut size) = (std::process::id(), vec![0u32; 4096], 0);
+    let (Some(mine), Ok(())) = (image(me), unsafe { EnumProcesses(all.as_mut_ptr(), (all.len() * 4) as u32, &mut size) }) else { return 0 };
+    all[..size as usize / 4].iter().filter(|id| **id != me && image(**id).is_some_and(|i| i == mine)).count()
+}
+/// Menunggu sebentar sampai berkas programnya tidak dipakai siapa pun, supaya bisa diganti atau dihapus.
+fn leave() {
+    for _ in 0..50 {
+        if cfg!(test) || others() == 0 {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }
 
@@ -119,6 +155,16 @@ mod tests {
         p
     }
 
+    /// Hanya membaca daftar proses: satu salinan program uji ini dijalankan, lalu terlihat.
+    #[test]
+    fn proses_dari_berkas_yang_sama_ketahuan() {
+        let mut copy = std::process::Command::new(std::env::current_exe().unwrap()).args(["--list"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        // Salinannya tertahan selama keluarannya belum dibaca.
+        assert!(others() > 0);
+        drop(copy.stdout.take());
+        let _ = copy.wait();
+    }
+
     #[test]
     fn hanya_milik_hanzdeck_yang_dihapus() {
         let p = folder("hapus");
@@ -133,6 +179,20 @@ mod tests {
         let empty = folder("kosong");
         delete(&empty, false).unwrap();
         assert!(!empty.exists(), "folder yang tidak berisi apa-apa lagi ikut dihapus");
+    }
+
+    /// Di tes, settings.json milik Claude Code ada di dalam folder sementaranya sendiri.
+    #[test]
+    fn hook_dilepas_tanpa_menghapus_data() {
+        use crate::core::hooks;
+        let p = folder("hook");
+        let file = p.join("claude").join("settings.json");
+        std::fs::create_dir(p.join("claude")).unwrap();
+        std::fs::write(&file, hooks::install(Some(r#"{"model":"opus"}"#), "curl.exe", "t.txt").unwrap()).unwrap();
+        assert_eq!(command(&["--bersihkan".to_owned()], &p), Some(0));
+        let left = std::fs::read_to_string(&file).unwrap();
+        assert!(!hooks::installed(&left) && left.contains("opus") && p.join("tugas.json").exists());
+        std::fs::remove_dir_all(&p).unwrap();
     }
 
     /// Di tes, langkah yang menyentuh Windows tidak melakukan apa-apa; yang diuji urutan dan pembagian tugasnya.

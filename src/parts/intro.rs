@@ -42,6 +42,8 @@ const LINE: f32 = 46.0;
 const GREETINGS: [&str; 8] = ["Halo", "Hello", "Hola", "Olá", "Привет", "Merhaba", "Cześć", "مرحبًا"];
 const GREET: f64 = 2200.0;
 const WRITE: f64 = 900.0;
+/// Selama ini mouse harus diam sebelum nama warnanya muncul.
+const TIP: f64 = 400.0;
 const STEPS: [(&str, &str); 4] = [
     ("Selamat datang di HanzDeck", "Notch di tepi atas layar, berisi jam, musik, tugas, dan alat lain yang sering dipakai. Mulai dengan memilih bahasa."),
     ("Pilih titik awalnya", "Setiap susunan bisa diubah lagi kapan saja di Pengaturan."),
@@ -193,9 +195,13 @@ pub struct Intro {
     /// Pilihan yang disorot selama memakai keyboard, dan semua pilihan yang terakhir digambar.
     focus: Option<usize>,
     places: RefCell<Vec<(&'static str, i64)>>,
+    /// Nama warna yang sedang ditunjuk, dan sejak kapan.
+    tip: RefCell<Option<(String, f64)>>,
     glass: u64,
     stale: bool,
+    /// Kapan gambarnya terakhir diperbarui, dan kapan terakhir digambar seluruhnya.
     drawn: f64,
+    whole: f64,
 }
 
 struct Painted(Picture);
@@ -277,15 +283,30 @@ impl Intro {
         (self.greeting, self.greet) = (self.greeting + 1, now + GREET);
     }
 
+    /// Terbuka dan tidak sedang diperkecil.
+    fn awake(&self) -> bool {
+        self.window.as_ref().is_some_and(|w| w.size().0 > 0)
+    }
     fn view(window: &Plain) -> View {
         (window.size().0 as f32 / SIZE.0, 0.0, 0.0)
     }
     fn paint(&mut self, a: &mut App, now: f64) {
-        (self.stale, self.drawn) = (false, now);
+        (self.stale, self.drawn, self.whole) = (false, now, now);
         let Some(mut window) = self.window.take() else { return };
         if let Some(s) = window.take() {
             self.render(a, &s, Intro::view(&window), now);
-            window.present(s);
+            window.present(s, None);
+        }
+        self.window = Some(window);
+    }
+    fn paint_stage(&mut self, a: &mut App, now: f64) {
+        let Some(mut window) = self.window.take() else { return };
+        if let (true, Some(s)) = (window.holds(), window.take()) {
+            let part = self.render_stage(a, &s, Intro::view(&window), now);
+            window.present(s, Some(part));
+            self.drawn = now;
+        } else {
+            self.stale = true;
         }
         self.window = Some(window);
     }
@@ -294,12 +315,22 @@ impl Intro {
         a.as_demo(|a| a.draw_board(&mut board, view, s, th, |a, ui| self.draw(a, ui, now)));
         self.board = board;
     }
+    /// Selama notch contohnya bergerak, cukup bagian atas panggungnya yang digambar ulang; yang lain tidak berubah.
+    /// Mengembalikan daerahnya dalam piksel.
+    fn render_stage(&mut self, a: &mut App, s: &Surface, view: View, now: f64) -> Rect {
+        let tall = if self.demo.progress.at(now) > 0.0 || self.demo.ctl.open { STAGE.h } else { 92.0 };
+        let (k, (mut board, th)) = (view.0, (std::mem::take(&mut self.board), a.th));
+        let part = rect((STAGE.x * k).floor(), (STAGE.y * k).floor(), (STAGE.w * k).ceil(), (tall * k).ceil());
+        a.as_demo(|a| a.draw_board_part(&mut board, view, s, part, th, |a, ui| self.draw_stage(a, ui, now)));
+        self.board = board;
+        part
+    }
 
     // ---------------------------------------------------------------- menggambar
 
-    fn draw(&self, a: &App, ui: &mut Ui, now: f64) {
+    /// Panggung di bagian atas: pemandangan, notch contoh, dan yang ada di sekelilingnya.
+    fn draw_stage(&self, a: &App, ui: &mut Ui, now: f64) {
         let (g, look, s) = (ui.g, self.look.unwrap_or_else(|| Look::of(a.light)), &a.set);
-        self.places.borrow_mut().clear();
         g.fill(rect(-1.0, -1.0, SIZE.0 + 2.0, SIZE.1 + 2.0), 0.0, look.back);
         g.clip(STAGE);
         match &self.scenery {
@@ -331,7 +362,11 @@ impl Intro {
             ui.text(&text, tip, style);
         }
         g.unclip();
-
+    }
+    fn draw(&self, a: &App, ui: &mut Ui, now: f64) {
+        self.draw_stage(a, ui, now);
+        let (g, look) = (ui.g, self.look.unwrap_or_else(|| Look::of(a.light)));
+        self.places.borrow_mut().clear();
         let (title, body) = STEPS[self.step];
         let head = Txt::new(26.0, look.ink).bold().wrap().top();
         let tall = g.measure(&t(title), head, 268.0).1;
@@ -353,6 +388,15 @@ impl Intro {
             self.button(ui, &look, rect(b.x - GAP - w, y, w, 32.0), &back, ("kembali", 0), true, false);
         }
         self.button(ui, &look, b, &next, ("lanjut", 0), true, true);
+
+        let mut tip = self.tip.borrow_mut();
+        *tip = ui.tip.take().map(|(_, text, _)| {
+            let since = tip.as_ref().filter(|t| t.0 == text).map_or(now, |t| t.1);
+            (text, since)
+        });
+        if let (Some((text, _)), Some(m)) = (tip.as_ref().filter(|t| now - t.1 >= TIP), ui.mouse) {
+            pages::tip(ui, text, m, rect(0.0, 0.0, SIZE.0, SIZE.1));
+        }
     }
 
     fn act(what: &'static str, n: i64) -> Act {
@@ -516,7 +560,7 @@ impl Part for Intro {
             // Dari Pengaturan: pengenalan dibuka di atasnya, sedangkan tur membutuhkan notch yang tidak tertutup.
             "ulangi" => self.open(a, false),
             "tur" => a.soon(|a| {
-                a.options = None;
+                a.options_input(Pane::Close);
                 a.show_tour();
             }),
             _ if self.window.is_none() => {}
@@ -596,6 +640,11 @@ impl Part for Intro {
                 let mut board = std::mem::take(&mut self.board);
                 a.board_pane(&mut board, view, pane);
                 self.board = board;
+                if let Pane::Move(x, y) = pane {
+                    // Ubin dan warna memakai kursor tangan, tombol tidak.
+                    let over = self.board.act_at(view, x, y);
+                    window.hand(matches!(over, Some(Act::Part(NAME, what, _)) if !["kembali", "lanjut", "kota", "ai", "mulai"].contains(&what)));
+                }
                 if free {
                     self.demo.ctl.clicked(now);
                 }
@@ -608,7 +657,8 @@ impl Part for Intro {
         true
     }
     fn step(&mut self, a: &mut App, now: f64) {
-        if self.window.is_none() {
+        if !self.awake() {
+            self.stale = false; // digambar lagi begitu jendelanya kembali
             return;
         }
         if self.step == 0 && now >= self.greet {
@@ -619,22 +669,29 @@ impl Part for Intro {
         if self.glass != a.glass_id() {
             (self.glass, self.stale) = (a.glass_id(), true);
         }
-        if now - self.drawn >= 1000.0 {
+        self.stale |= self.tip.borrow().as_ref().is_some_and(|t| now - t.1 >= TIP && self.whole - t.1 < TIP);
+        if now - self.whole >= 1000.0 {
             // Jam dan statusnya berganti tiap detik.
             self.demo.refresh(a, now);
             self.stale = true;
         }
-        if self.stale || self.demo.moving(now) || self.demo.moving(self.drawn) {
+        let moving = self.demo.moving(now);
+        if moving && !self.stale {
+            self.paint_stage(a, now);
+        }
+        // Gambar terakhirnya utuh, supaya isi notch contohnya juga bisa diklik.
+        if self.stale || !moving && self.demo.moving(self.drawn) {
             self.paint(a, now);
         }
     }
     fn moving(&self, now: f64) -> bool {
-        self.window.is_some() && self.demo.moving(now)
+        self.demo.moving(now) && self.awake()
     }
     fn wake(&self, _a: &App, now: f64) -> Option<f64> {
-        self.window.as_ref()?;
+        self.window.as_ref().filter(|_| self.awake())?;
         let greet = (self.step == 0).then_some(self.greet);
-        [Some(if self.stale { now } else { self.drawn + 1000.0 }), greet, self.demo.ctl.due()].into_iter().flatten().reduce(f64::min)
+        let tip = self.tip.borrow().as_ref().map(|t| t.1 + TIP).filter(|t| *t > self.whole);
+        [Some(if self.stale { now } else { self.whole + 1000.0 }), greet, tip, self.demo.ctl.due()].into_iter().flatten().reduce(f64::min)
     }
     fn settings_changed(&mut self, a: &mut App, _before: &Settings, now: f64) {
         if self.window.is_some() {
@@ -788,6 +845,8 @@ mod tests {
     fn keyboard_dan_kota() {
         trial("kenalan-keyboard", |a| {
             open(a, false);
+            let (k, size) = a.part::<Intro>().unwrap().window.as_ref().map(|w| (w.scale(), w.size())).unwrap();
+            assert!((size.0 as f32 - SIZE.0 * k).abs() <= 1.0 && (size.1 as f32 - SIZE.1 * k).abs() <= 1.0, "{size:?}");
             let key = |a: &mut App, k: VIRTUAL_KEY| {
                 a.with::<Intro>(|i, a| {
                     let id = i.window.as_ref().unwrap().id();
@@ -813,6 +872,52 @@ mod tests {
             // Sakelar mulai bersama Windows tidak berlaku untuk salinan dengan folder data sendiri.
             press(a, "mulai", 0);
             assert!(!own_data(a) && a.part::<Intro>().unwrap().starts == shell::starts());
+        });
+    }
+
+    /// Menggambar ulang sebagian harus menghasilkan gambar yang sama dengan menggambar seluruhnya.
+    #[test]
+    fn panggung_yang_digambar_ulang_sama_dengan_aslinya() {
+        trial("kenalan-sebagian", |a| {
+            open(a, false);
+            press(a, "susunan", 1);
+            for step in [0, 2] {
+                a.with::<Intro>(|i, a| {
+                    i.go(a, step, 1000.0);
+                    i.demo.step(a, 1000.0);
+                    let (one, two) = (Surface::new(1296, 938).unwrap(), Surface::new(1296, 938).unwrap());
+                    i.render(a, &one, (1.5, 0.0, 0.0), 1100.0);
+                    let part = i.render_stage(a, &one, (1.5, 0.0, 0.0), 1300.0);
+                    i.render(a, &two, (1.5, 0.0, 0.0), 1300.0);
+                    assert!(part.h == if step == 0 { 138.0 } else { 438.0 });
+                    let wrong = one.pixels().chunks_exact(4).zip(two.pixels().chunks_exact(4)).filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 1)).count();
+                    assert_eq!(wrong, 0, "langkah {step}");
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn nama_warna_muncul_setelah_ditunjuk_sebentar() {
+        trial("kenalan-warna", |a| {
+            open(a, false);
+            (0..2).for_each(|_| press(a, "lanjut", 0));
+            a.with::<Intro>(|i, a| {
+                let (id, k) = i.window.as_ref().map(|w| (w.id(), Intro::view(w).0)).unwrap();
+                i.paint(a, 0.0);
+                // Warna kedua, di baris kedua.
+                let (x, y) = (CHOICES.x + LABEL + 48.0 + 20.0, CHOICES.y + TILE + GAP + 20.0);
+                i.layer(a, id, Pane::Move((x * k) as i32, (y * k) as i32), 10.0);
+                i.step(a, 20.0);
+                assert_eq!(i.tip.borrow().as_ref().map(|t| t.0.clone()).as_deref(), Some("Biru"));
+                assert!(i.wake(a, 20.0).unwrap() <= 420.0);
+                let before = i.drawn;
+                i.step(a, 430.0);
+                assert!(i.drawn > before, "digambar lagi bersama namanya");
+                i.layer(a, id, Pane::Down((x * k) as i32, (y * k) as i32), 500.0);
+                i.layer(a, id, Pane::Up((x * k) as i32, (y * k) as i32), 510.0);
+            });
+            assert_eq!(a.set.accent, ACCENTS[1].0, "kliknya sampai ke warna yang ditunjuk");
         });
     }
 

@@ -1829,6 +1829,8 @@ impl App {
         self.dirty = true;
         if self.tray.is_some() {
             self.refresh_look(now);
+        }
+        if self.tray.is_some() || self.resting {
             self.refresh_glass();
         }
         self.save();
