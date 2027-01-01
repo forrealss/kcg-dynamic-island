@@ -1,8 +1,11 @@
 //! Hubungan ke Windows.
+pub mod apps;
 pub mod audio;
 pub mod brightness;
 pub mod camera;
+pub mod files;
 pub mod http;
+pub mod icons;
 pub mod layer;
 pub mod media;
 pub mod radio;

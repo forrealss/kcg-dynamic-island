@@ -3,6 +3,7 @@ pub mod colors;
 pub mod lyrics;
 pub mod media;
 pub mod notes;
+pub mod pixels;
 pub mod prayer;
 pub mod quick;
 pub mod script;
