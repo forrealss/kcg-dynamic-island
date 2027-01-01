@@ -377,12 +377,16 @@ impl Part for Shelf {
         let news = match news.downcast::<Dragged>() {
             Ok(d) => {
                 match *d {
-                    Dragged::Over if a.notch_open() => a.hover(true, now),
-                    Dragged::Over => a.peek_page(Page::Shelf, 20_000.0, now),
+                    Dragged::Over => {
+                        a.peek_page(Page::Shelf, 20_000.0, now);
+                        if a.notch_open() {
+                            a.hover(true, now);
+                        }
+                    }
                     Dragged::Left => a.hover(false, now),
                     Dragged::Dropped(all) => {
                         self.add(a, &all);
-                        a.hover(true, now);
+                        a.hover_ended(now);
                     }
                 }
                 return;
@@ -514,6 +518,10 @@ mod tests {
                 path
             };
             let (one, two) = (file("satu.txt"), file("dua.txt"));
+            a.set.pages.retain(|p| *p != Page::Shelf);
+            hear(a, Dragged::Over, 0.0);
+            assert!(!a.notch_open(), "halaman yang disembunyikan tidak dimunculkan");
+            a.set.pages.push(Page::Shelf);
             hear(a, Dragged::Over, 0.0);
             assert!(a.is_open(Page::Shelf), "notch yang tertutup membuka halaman Rak");
             hear(a, Dragged::Dropped(vec![one.clone(), one.clone(), r"C:\tidak\ada.txt".into()]), 0.0);

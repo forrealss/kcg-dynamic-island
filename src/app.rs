@@ -887,15 +887,18 @@ impl App {
     pub fn pointed(&self) -> bool {
         self.mouse.is_some()
     }
-    /// Mouse di atas notch selagi menyeret berkas, saat pesan mouse biasa tidak datang.
+    /// Berkas sedang diseret di atas notch, atau baru keluar. Pesan mouse biasa tidak datang selama itu.
     pub fn hover(&mut self, inside: bool, now: f64) {
-        if !inside {
-            return self.leave(now);
+        if inside {
+            self.ctl.entered(now);
+        } else if self.mouse.is_none() {
+            self.ctl.left(now);
         }
-        if self.mouse.is_none() {
-            self.mouse = Some(self.win.cursor());
-            self.win.track(true);
-        }
+    }
+    /// Seretannya dilepas di atas notch, jadi letak mouse-nya diikuti lagi.
+    pub fn hover_ended(&mut self, now: f64) {
+        self.mouse = Some(self.win.cursor());
+        self.win.track(true);
         self.ctl.entered(now);
     }
     pub fn is_open(&self, page: Page) -> bool {
@@ -1160,8 +1163,9 @@ impl App {
                     let mut taken = false;
                     self.with_part(name, |p, a| taken = p.dragged(a, what, n, now));
                     if taken {
+                        // Tombolnya dilepas entah di mana; bila masih di sini, gerakan berikutnya mengabarkannya.
                         self.pressed = None;
-                        return;
+                        return self.leave(self.now());
                     }
                 }
                 let m = self.at(x, y);
