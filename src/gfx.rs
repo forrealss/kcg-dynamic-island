@@ -553,6 +553,13 @@ impl Gfx {
             self.draw(&l, r.x, r.y, t.color);
         }
     }
+    /// Teks beberapa baris; baris terakhir yang muat diakhiri elipsis bila masih ada lanjutannya.
+    pub fn paragraph(&self, text: &str, r: Rect, t: Txt) {
+        if let (Ok(l), Ok((_, sign))) = (self.layout(text, &Txt { wrap: true, ..t }, r.w, r.h), self.format(&t)) {
+            let _ = unsafe { l.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() }, &sign) };
+            self.draw(&l, r.x, r.y, t.color);
+        }
+    }
     pub fn draw(&self, l: &IDWriteTextLayout, x: f32, y: f32, c: Color) {
         unsafe { self.target.DrawTextLayout(v(x, y), l, self.ink(c), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) }
     }
