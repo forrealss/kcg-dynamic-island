@@ -216,6 +216,20 @@ pub fn samples(a: &mut App) {
     a.with::<shelf::Shelf>(|s, _| s.sample());
 }
 
+/// Isi satu halaman saja, selebar ini dan dengan mouse di titik ini.
+#[cfg(test)]
+fn alone(p: &dyn Part, a: &App, w: f32, mouse: Option<(f32, f32)>, save: &dyn Fn(&crate::gfx::Surface)) {
+    use crate::geom::rect;
+    let (g, h, scrolls) = (a.gfx(), p.height(a) - 50.0, Default::default());
+    let to = crate::gfx::Surface::new((w * 1.5) as i32, (h * 1.5) as i32).unwrap();
+    g.begin(&to).unwrap();
+    g.place(1.5, 0.0, 0.0);
+    g.fill(rect(0.0, 0.0, w, h), 0.0, a.th.panel.fade(1.0));
+    p.paint(a, &mut Ui::new(g, a.th, mouse, None, &scrolls), rect(0.0, 0.0, w, h));
+    g.end().unwrap();
+    save(&to);
+}
+
 /// Foto halaman dalam keadaan yang tidak langsung terlihat.
 #[cfg(test)]
 pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str), save: &dyn Fn(&crate::gfx::Surface, &str)) {
@@ -229,18 +243,15 @@ pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str), save: &dyn Fn(&crate::
     // Selebar panel di bar atas.
     a.with::<search::Search>(|s, a| {
         s.sample(a, "kal");
-        let (g, h) = (a.gfx(), s.height(a) - 50.0);
-        if let Ok(to) = crate::gfx::Surface::new(690, (h * 1.5) as i32)
-            && g.begin(&to).is_ok()
-        {
-            let scrolls = Default::default();
-            g.place(1.5, 0.0, 0.0);
-            g.fill(crate::geom::rect(0.0, 0.0, 460.0, h), 0.0, a.th.panel.fade(1.0));
-            s.paint(a, &mut Ui::new(g, a.th, None, None, &scrolls), crate::geom::rect(0.0, 0.0, 460.0, h));
-            let _ = g.end();
-            save(&to, "cari-sempit");
-        }
+        alone(s, a, 460.0, None, &|s| save(s, "cari-sempit"));
     });
+    for (style, name, mice) in [(ShelfStyle::Bento, "bento", [(100.0, 145.0), (440.0, 60.0)]), (ShelfStyle::Classic, "klasik", [(60.0, 60.0), (500.0, 60.0)])] {
+        a.set.shelf_style = style;
+        for (i, mouse) in mice.into_iter().enumerate() {
+            a.with::<shelf::Shelf>(|s, a| alone(s, a, 700.0, Some(mouse), &|s| save(s, &format!("rak-ditunjuk-{name}-{i}"))));
+        }
+    }
+    a.set.shelf_style = ShelfStyle::Bento;
     a.page = Page::Home;
     shot(a, "beranda-salinan");
     a.set.home_wide = true;
