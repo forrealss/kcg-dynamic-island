@@ -62,6 +62,10 @@ pub enum Editor {
     /// Kolom rahasia: isinya tertutup, tidak bisa disalin, dan tidak pernah masuk setelan. Yang diketik disimpan di
     /// `App::fields`; Enter sama dengan menekan tombol pertamanya. `long` panjang isinya sekarang.
     Secret { id: FieldId, long: usize, enabled: bool, buttons: Vec<(&'static str, Action)> },
+    /// Kolom selebar barisnya dengan tombol di ujungnya. Yang diketik disimpan di `App::fields`; Enter sama dengan tombolnya.
+    Ask { id: FieldId, now: String, enabled: bool, button: (&'static str, Call) },
+    /// Isi daftar yang bisa dimatikan dan dihapus.
+    Listed { on: bool, switch: Call, remove: Call },
     None,
 }
 
@@ -83,10 +87,21 @@ pub enum List {
 pub struct Item {
     pub label: String,
     pub note: Option<&'static str>,
+    /// Keterangan yang isinya berubah-ubah, ditulis di tempat `note`.
+    pub status: String,
+    /// Titik berwarna di depan namanya.
+    pub dot: Option<Color>,
     pub icon: Option<(&'static str, &'static str)>,
     /// Daftar dan nomornya; None di nomor berarti sedang disembunyikan.
     pub grip: Option<(List, Option<usize>)>,
     pub editor: Editor,
+}
+
+impl Item {
+    /// Keterangan di bawah namanya.
+    fn about(&self) -> Option<&str> {
+        self.note.or((!self.status.is_empty()).then_some(self.status.as_str()))
+    }
 }
 
 pub enum Row {
@@ -137,6 +152,8 @@ pub struct Options {
     field: Field,
     /// Yang sedang diketik rahasia, jadi hanya tampak sebagai titik-titik.
     hidden: bool,
+    /// Enter di kolom ini sama dengan menekan tombolnya.
+    sends: bool,
     typing: Option<Typing>,
     typed: f64,
     scroll: f32,
@@ -241,6 +258,7 @@ impl App {
             find: Field::default(),
             field: Field::default(),
             hidden: false,
+            sends: false,
             typing: None,
             typed: 0.0,
             scroll: 0.0,
@@ -426,13 +444,14 @@ impl App {
         if o.typing != Some(to) {
             if let (Typing::Row(row), true) = (to, true) {
                 let text = match rows.get(row) {
-                    Some(Row::Item(Item { editor: Editor::Entry { now, .. } | Editor::Lines { now, .. } | Editor::Text { now, .. } | Editor::Color { now, .. }, .. })) => now.clone(),
+                    Some(Row::Item(Item { editor: Editor::Entry { now, .. } | Editor::Lines { now, .. } | Editor::Text { now, .. } | Editor::Color { now, .. } | Editor::Ask { now, .. }, .. })) => now.clone(),
                     Some(Row::Item(Item { editor: Editor::Secret { id, .. }, .. })) => self.fields.get(id).map_or(String::new(), |f| f.text.clone()),
                     _ => return,
                 };
                 o.field.set(&text);
             }
             o.hidden = matches!(to, Typing::Row(r) if matches!(rows.get(r), Some(Row::Item(Item { editor: Editor::Secret { .. }, .. }))));
+            o.sends = o.hidden || matches!(to, Typing::Row(r) if matches!(rows.get(r), Some(Row::Item(Item { editor: Editor::Ask { .. }, .. }))));
             o.typing = Some(to);
         }
         o.typed = now;
@@ -525,6 +544,7 @@ impl App {
                 o.field.set("");
                 self.set_field(id, &text);
             }
+            Editor::Ask { id, .. } => self.set_field(id, &text),
             Editor::Color { now, set } => {
                 let text = if text.starts_with('#') { text } else { format!("#{text}") }.to_uppercase();
                 if crate::settings::is_hex(&text) && !text.eq_ignore_ascii_case(&now) {
@@ -568,7 +588,7 @@ impl App {
             }
             VK_RETURN if o.typing == Some(Typing::City) => o.city_ask = Some(now),
             VK_RETURN if !lines => {
-                let pressed = o.typing.filter(|_| o.hidden);
+                let pressed = o.typing.filter(|_| o.sends);
                 self.commit();
                 if let Some(Typing::Row(row)) = pressed {
                     self.run_option(Hit::Button(row, 0), now);
@@ -634,6 +654,7 @@ impl App {
                     self.change(|s| set(s));
                 }
                 Some(Editor::Startup(on)) => self.command(Cmd::Startup(!on), now),
+                Some(Editor::Listed { switch, .. }) => self.order(*switch),
                 _ => {}
             },
             Hit::Open(row) => o.menu = if o.menu.is_some_and(|m| m.0 == row) { None } else { Some((row, 0.0, 0.0)) },
@@ -654,6 +675,11 @@ impl App {
                 if let Some(Editor::Color { set, .. }) = item(row).map(|i| &i.editor) {
                     let set = set.clone();
                     self.change(|s| set(s, BACK[n].1.into()));
+                }
+            }
+            Hit::Button(row, _) if matches!(item(row).map(|i| &i.editor), Some(Editor::Ask { .. } | Editor::Listed { .. })) => {
+                if let Some(Editor::Ask { button: (_, call), enabled: true, .. } | Editor::Listed { remove: call, .. }) = item(row).map(|i| &i.editor) {
+                    self.order(*call);
                 }
             }
             Hit::Button(row, n) => {
@@ -1007,6 +1033,15 @@ impl Options {
             at.cut_bottom(10.0);
             return self.draw_entry(g, look, i, text, "", at, now);
         }
+        if let Editor::Ask { now: text, enabled, button, .. } = &item.editor {
+            let b = rect(at.x, at.y + 10.0, at.w, 33.0);
+            let wide = button_width(g, button.0);
+            self.draw_entry(g, look, i, text, "", rect(b.x, b.y, b.w - wide - 8.0, b.h), now);
+            if !enabled {
+                self.hits.pop();
+            }
+            return self.button(g, look, rect(b.right() - wide, b.y + 1.0, wide, 31.0), button.0, Hit::Button(i, 0), *enabled);
+        }
         let side = editor_width(g, &item.editor, at.w);
         let editor = at.cut_right(side);
         at.cut_right(16.0);
@@ -1021,8 +1056,12 @@ impl Options {
             let b = at.cut_left(42.0);
             tile(g, rect(b.x, b.cy() - 16.0, 32.0, 32.0), icon);
         }
+        if let Some(c) = item.dot {
+            g.dot(at.x + 5.0, at.cy(), 5.0, c);
+            at.cut_left(20.0);
+        }
         let label = Txt::new(14.0, look.ink).wrap();
-        match item.note {
+        match item.about() {
             None => g.text(&item.label, at, label),
             Some(note) => {
                 let (a, b) = (g.measure(&item.label, label.bold(), at.w).1, g.measure(note, Txt::new(12.5, look.muted).wrap(), at.w).1);
@@ -1035,6 +1074,12 @@ impl Options {
         match &item.editor {
             Editor::Switch { on, enabled, .. } => self.draw_switch(g, look, rect(editor.right() - 46.0, mid - 13.0, 46.0, 26.0), *on, *enabled, i),
             Editor::Startup(on) => self.draw_switch(g, look, rect(editor.right() - 46.0, mid - 13.0, 46.0, 26.0), *on, true, i),
+            Editor::Listed { on, .. } => {
+                let b = rect(editor.x, mid - 14.0, 30.0, 28.0);
+                self.button(g, look, b, "", Hit::Button(i, 0), true);
+                g.text("\u{E74D}", b, Txt::icon(12.0, look.ink));
+                self.draw_switch(g, look, rect(editor.right() - 46.0, mid - 13.0, 46.0, 26.0), *on, true, i);
+            }
             Editor::Choice { options, now } => {
                 let b = rect(editor.x, mid - 16.5, editor.w, 33.0);
                 g.fade_fill(b, 8.0, look.button.0, look.button.1);
@@ -1115,7 +1160,7 @@ impl Options {
                     x += w + 8.0;
                 }
             }
-            Editor::Lines { .. } | Editor::Text { .. } | Editor::None => {}
+            Editor::Lines { .. } | Editor::Text { .. } | Editor::Ask { .. } | Editor::None => {}
         }
     }
 
@@ -1276,6 +1321,7 @@ fn button_width(g: &Gfx, label: &str) -> f32 {
 fn editor_width(g: &Gfx, e: &Editor, room: f32) -> f32 {
     match e {
         Editor::Switch { .. } | Editor::Startup(_) => 46.0,
+        Editor::Listed { .. } => 88.0,
         Editor::Choice { options, .. } => options.iter().map(|o| g.width(&o.0, Txt::new(13.5, WHITE)) + 52.0).fold(222.0, f32::max).min(320.0).min(room * 0.6),
         Editor::Range { min, max, value, show, .. } => 166.0 + [*min, *max, *value].iter().map(|v| g.width(&show(*v), Txt::new(13.0, WHITE).bold())).fold(62.0, f32::max),
         Editor::Buttons(all) => all.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>() - 8.0,
@@ -1284,7 +1330,7 @@ fn editor_width(g: &Gfx, e: &Editor, room: f32) -> f32 {
         Editor::Entry { .. } => 260.0,
         Editor::Said(text, all) => g.width(text, Txt::new(13.5, WHITE)) + 10.0 + all.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>() - 8.0,
         Editor::Secret { buttons, .. } => SECRET + buttons.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>(),
-        Editor::Lines { .. } | Editor::Text { .. } | Editor::None => 0.0,
+        Editor::Lines { .. } | Editor::Text { .. } | Editor::Ask { .. } | Editor::None => 0.0,
     }
 }
 
@@ -1299,11 +1345,12 @@ fn row_height(g: &Gfx, r: &Row, w: f32, live: Option<&str>) -> f32 {
         Row::Header(_) => 0.0,
         Row::Note(text) => g.measure(text, Txt::new(12.5, WHITE).wrap(), (w - 34.0).min(620.0)).1 + 15.0,
         Row::Item(Item { editor: Editor::Lines { .. }, .. }) => 150.0,
+        Row::Item(Item { editor: Editor::Ask { .. }, .. }) => 50.0,
         Row::Item(Item { editor: Editor::Text { now, .. }, .. }) => TITLE + (g.measure(live.unwrap_or(now), entry_text(WHITE, true), w - 54.0).1 + 18.0).clamp(74.0, 160.0).ceil() + 10.0,
         Row::Item(i) => {
-            let lead = if i.grip.is_some() { 26.0 } else { 0.0 } + if i.icon.is_some() { 42.0 } else { 0.0 };
+            let lead = if i.grip.is_some() { 26.0 } else { 0.0 } + if i.icon.is_some() { 42.0 } else { 0.0 } + if i.dot.is_some() { 20.0 } else { 0.0 };
             let room = w - 34.0 - editor_width(g, &i.editor, w - 34.0) - 16.0 - lead;
-            let label = g.measure(&i.label, Txt::new(14.0, WHITE).wrap(), room).1 + i.note.map_or(0.0, |n| g.measure(n, Txt::new(12.5, WHITE).wrap(), room).1 + 2.0);
+            let label = g.measure(&i.label, Txt::new(14.0, WHITE).wrap(), room).1 + i.about().map_or(0.0, |n| g.measure(n, Txt::new(12.5, WHITE).wrap(), room).1 + 2.0);
             let least = if matches!(i.editor, Editor::Color { .. }) { 92.0 } else { 47.0 };
             (label + 20.0).max(least).ceil()
         }
@@ -1314,17 +1361,24 @@ fn row_height(g: &Gfx, r: &Row, w: f32, live: Option<&str>) -> f32 {
 impl App {
     /// Satu bagian Pengaturan seperti yang terlihat di jendelanya.
     pub fn option_photo(&mut self, section: usize) -> Option<Surface> {
+        self.option_photo_at(section, 0.0)
+    }
+    /// Bagian yang panjang digulir dulu; nilai yang terlalu besar berarti sampai ke bawah.
+    pub fn option_photo_at(&mut self, section: usize, scroll: f32) -> Option<Surface> {
         if self.options.is_none() {
             self.open_options(None);
         }
         let mut o = self.options.take()?;
-        (o.section, o.scroll) = (section, 0.0);
+        (o.section, o.scroll) = (section, scroll);
         let (w, h) = o.frame.size();
         let s = Surface::new(w, h).ok()?;
         self.options = Some(o);
         // Barisnya disusun menurut bagian yang sedang dibuka, jadi keadaannya harus ada selagi digambar.
         let mut o = self.options.take()?;
         o.draw(self, &s, 0.0).ok()?;
+        if scroll > 0.0 {
+            o.draw(self, &s, 0.0).ok()?;
+        }
         self.options = Some(o);
         Some(s)
     }

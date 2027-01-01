@@ -12,7 +12,6 @@ use crate::{
         tasks::day_inline,
     },
     geom::{Rect, rect},
-    gfx::Txt,
     lang::{f, t},
     news::News,
     ui::Ui,

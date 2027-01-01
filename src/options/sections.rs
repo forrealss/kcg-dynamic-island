@@ -79,7 +79,7 @@ impl Rows {
         self.0.push(Row::Note(text.into()));
     }
     pub fn item(&mut self, label: impl Into<String>, editor: Editor) -> &mut Item {
-        self.0.push(Row::Item(Item { label: label.into(), note: None, icon: None, grip: None, editor }));
+        self.0.push(Row::Item(Item { label: label.into(), note: None, status: String::new(), dot: None, icon: None, grip: None, editor }));
         match self.0.last_mut() {
             Some(Row::Item(i)) => i,
             _ => unreachable!(),

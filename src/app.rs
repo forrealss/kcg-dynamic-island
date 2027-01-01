@@ -2225,6 +2225,15 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
             }
         }
     }
+    // Bagian yang panjang difoto juga setelah digulir, dengan kalender contoh.
+    a.with::<parts::calendar::Calendar>(|c, a| c.sample(a));
+    for (i, name) in crate::options::SECTIONS.iter().map(|s| s.title).enumerate().filter(|s| ["Beranda", "Harian", "Kalender"].contains(&s.1)) {
+        for (scroll, end) in [(0.0, "contoh"), (1e6, "bawah")] {
+            if let Some(s) = a.option_photo_at(i, scroll) {
+                let _ = std::fs::write(to.join(format!("atur-{}-{end}.bmp", name.to_lowercase())), bmp(&s));
+            }
+        }
+    }
     a.options = None;
     if let Some(ffmpeg) = std::env::var_os("HANZDECK_FFMPEG") {
         film(a, &ffmpeg, &to.join("demo.gif"));

@@ -14,6 +14,18 @@ pub fn switch(ui: &mut Ui, r: Rect, on: bool, act: Act) {
     ui.hit(r, act);
 }
 
+/// Pilihan bersegmen dengan ukuran sendiri.
+pub fn chip(ui: &mut Ui, r: Rect, label: &str, chosen: bool, act: Act) {
+    if chosen {
+        ui.g.fill(r, 10.0, ui.th.soft);
+    }
+    if ui.over(r) {
+        ui.g.fill(r, 10.0, ui.th.hover);
+    }
+    ui.text(label, r, if chosen { ui.strong(13.0) } else { ui.dim(13.0) }.center());
+    ui.hit(r, act);
+}
+
 /// Tombol dengan lebar menurut teksnya dan jarak tepi `pad`; mengembalikan tepi kanannya.
 pub fn soft(ui: &mut Ui, x: f32, y: f32, label: &str, pad: f32, act: Act) -> f32 {
     let r = rect(x, y, ui.g.width(label, ui.plain(13.0)) + 2.0 * pad, 31.0);
@@ -93,4 +105,12 @@ pub fn photos(a: &mut crate::app::App, shot: &dyn Fn(&mut crate::app::App, &str)
     both(a, Page::Money, "uang-sedikit");
     a.with::<Wallet>(|w, _| w.empty());
     both(a, Page::Money, "uang-kosong");
+
+    use super::calendar::Calendar;
+    a.with::<Calendar>(|c, a| c.sample(a));
+    both(a, Page::Calendar, "kalender");
+    point(a, Page::Calendar, "kalender-petunjuk", (110.0, 140.0));
+    a.set.calendar_week_view = true;
+    both(a, Page::Calendar, "kalender-pekan");
+    a.set.calendar_week_view = false;
 }
