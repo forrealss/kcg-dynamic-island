@@ -1,7 +1,7 @@
 name: Rilis HanzDeck Rust
 
 # Push tag hanzdeck-rust-vX.Y.Z: jalankan tes, bangun .exe, lalu terbitkan di halaman Releases repo ini.
-# Tag vX.Y.Z milik kcgdesk, jadi awalannya sengaja berbeda.
+# Tag vX.Y.Z milik versi C#, jadi awalannya sengaja berbeda.
 on:
   push:
     tags: ["hanzdeck-rust-v[0-9]+.[0-9]+.[0-9]+"]
@@ -53,7 +53,7 @@ jobs:
           FILE="HanzDeck-Rust-$VERSION-windows-x64.exe"
           HASH=$(sha256sum "$FILE" | cut -d' ' -f1)
           cat > ../catatan.md <<CATATAN
-          Notch ringan untuk Windows 10/11 (64-bit), ditulis ulang dengan Rust. Ini aplikasi terpisah dari kcgdesk.
+          Notch ringan untuk Windows 10/11 (64-bit), ditulis ulang dengan Rust. Versi C# punya rilis tersendiri.
 
           Unduh \`$FILE\`, taruh di folder tetap, lalu klik dua kali. Tidak ada yang perlu dipasang. Programnya belum bertanda tangan digital; kalau SmartScreen muncul, klik **More info → Run anyway**.
 
@@ -61,5 +61,5 @@ jobs:
 
           SHA-256: \`$HASH\`
           CATATAN
-          # Rilis "Latest" tetap milik kcgdesk.
+          # Rilis "Latest" tetap milik versi C#.
           gh release create "$TAG" "$FILE" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title "HanzDeck Rust $VERSION" --notes-file ../catatan.md

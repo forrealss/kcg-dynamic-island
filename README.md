@@ -6,15 +6,11 @@ Notch kecil di tengah atas layar **Windows 10/11**: jam, baterai, dan lagu yang 
   <img src="docs/gambar/demo.gif" width="720" alt="Notch tertutup menampilkan jam, lirik, dan baterai, lalu terbuka dan berpindah ke Beranda, Pusat Kontrol, Musik, Tugas, Salat, dan Cuaca">
 </p>
 
-> Branch `hanzdeck-rust` berisi aplikasi yang terpisah dari kcgdesk. Kode kcgdesk ada di branch [`main`](../../tree/main).
+> Branch `hanzdeck-rust` berisi HanzDeck versi Rust. Kode versi C# ada di branch [`master`](../../tree/master).
 
 ## Download
 
-Rilis terbaru: **0.1.0**. Isi halaman ini mengikuti kode 0.2.0 di branch ini, yang belum dirilis; untuk mencobanya, lihat [Membangun sendiri](#membangun-sendiri).
-
-| Untuk | File |
-|---|---|
-| Windows 10/11, 64-bit | [`HanzDeck-Rust-0.1.0-windows-x64.exe`](../../releases/download/hanzdeck-rust-v0.1.0/HanzDeck-Rust-0.1.0-windows-x64.exe) |
+Versi Rust belum dirilis di repo ini. Untuk mencobanya, lihat [Membangun sendiri](#membangun-sendiri).
 
 Versi Linux dan macOS belum ada.
 
@@ -106,8 +102,8 @@ Jadwal salatnya diuji terhadap 20 jadwal resmi Kemenag: selisihnya paling banyak
 Naikkan `version` di `Cargo.toml` dan tautan di bagian [Download](#download), lalu push tag-nya. GitHub Actions menjalankan tes, membangun, dan menerbitkannya.
 
 ```powershell
-git tag hanzdeck-rust-v0.1.1
-git push origin hanzdeck-rust-v0.1.1
+git tag hanzdeck-rust-v0.2.0
+git push origin hanzdeck-rust-v0.2.0
 ```
 
 ## Asal-usul
