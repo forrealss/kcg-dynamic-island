@@ -5,12 +5,14 @@ mod clock;
 mod core;
 mod field;
 mod geom;
+mod lang;
 mod gfx;
 mod motion;
 mod news;
 mod notch;
 mod options;
 mod pages;
+mod parts;
 mod settings;
 mod theme;
 mod ui;
@@ -37,26 +39,53 @@ use windows::{
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Page {
     Home,
+    Today,
     Control,
+    Search,
+    Chat,
+    Translate,
     Music,
     Timer,
     Tasks,
     Notes,
+    Calendar,
+    Water,
+    Shelf,
     Prayer,
     Weather,
+    Reminders,
+    Notifications,
+    Money,
+    Prompter,
+    Color,
+    Ai,
     System,
 }
 
 impl Page {
-    pub const NAV: [(Page, &str, &str); 9] = [
+    /// Semua halaman menurut urutan bawaannya, beserta nama dan ikonnya.
+    pub const NAV: [(Page, &str, &str); 22] = [
         (Page::Home, "Beranda", "\u{E80F}"),
+        (Page::Today, "Hari ini", "\u{E706}"),
         (Page::Control, "Pusat Kontrol", "\u{E9E9}"),
+        (Page::Search, "Cari", "\u{E721}"),
+        (Page::Chat, "Tanya AI", "\u{E8F2}"),
+        (Page::Translate, "Terjemahan", "\u{E8C1}"),
         (Page::Music, "Musik", "\u{E8D6}"),
         (Page::Timer, "Waktu", "\u{E916}"),
         (Page::Tasks, "Tugas", "\u{E9D5}"),
         (Page::Notes, "Catatan", "\u{E70B}"),
-        (Page::Prayer, "Salat", "\u{E823}"),
+        (Page::Calendar, "Kalender", "\u{E787}"),
+        (Page::Water, "Air minum", "\u{EB42}"),
+        (Page::Shelf, "Rak", "\u{E8C8}"),
+        (Page::Prayer, "Ibadah", "\u{E823}"),
         (Page::Weather, "Cuaca", "\u{E753}"),
+        (Page::Reminders, "Pengingat", "\u{EA8F}"),
+        (Page::Notifications, "Notifikasi", "\u{E91C}"),
+        (Page::Money, "Keuangan", "\u{E8C7}"),
+        (Page::Prompter, "Prompter", "\u{E8E4}"),
+        (Page::Color, "Kamera warna", "\u{E790}"),
+        (Page::Ai, "AI coding", "\u{E943}"),
         (Page::System, "Sistem", "\u{E9D9}"),
     ];
 }
@@ -66,6 +95,8 @@ pub enum FieldId {
     Task,
     Note,
     City,
+    /// Kolom milik sebuah fitur, diawali namanya, misalnya "kalender.baru".
+    Part(&'static str),
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ScrollId {
@@ -73,6 +104,8 @@ pub enum ScrollId {
     Notes,
     Words,
     Cities,
+    Nav,
+    Part(&'static str),
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Clockwork {
@@ -93,6 +126,13 @@ pub enum Daya {
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
     Nav(Page),
+    AllPages(bool),
+    /// Perintah untuk sebuah fitur: nama, perintah, dan satu angka.
+    Part(&'static str, &'static str, i64),
+    /// Penggeser milik sebuah fitur; nilainya dikirim sebagai 0 sampai 10000.
+    PartSlide(&'static str, &'static str),
+    /// Tombol di kartu peringatan.
+    Answer(usize),
     Pin,
     Dismiss,
     Focus(FieldId),

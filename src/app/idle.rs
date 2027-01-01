@@ -296,6 +296,9 @@ impl App {
         if let Some(t) = self.timers.running_text(unix).filter(|_| s.show_timer_in_bar) {
             return plain("\u{E916}", t);
         }
+        if let Some((icon, text)) = self.parts.iter().flatten().find_map(|p| p.activity(self)) {
+            return plain(icon, text);
+        }
         if s.prayer_in_bar
             && let Some(a) = self.worship()
             && let (at, now) = (a.times[a.next].at, unix / 1000)

@@ -10,11 +10,12 @@ use crate::{
     geom::{Rect, rect},
     gfx::{Gfx, Surface, Txt},
     news::News,
+    parts::Call,
     settings::{Place, Settings},
     theme::{Color, WHITE, hex, rgb, rgba},
     win::{shell, window::{self as keys, Pane}},
 };
-pub use sections::SECTIONS;
+pub use sections::{Rows, SECTIONS};
 use std::rc::Rc;
 use window::Frame;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -61,6 +62,7 @@ pub enum Editor {
 pub enum Action {
     Set(Set),
     Do(Cmd),
+    Part(Call),
 }
 
 /// Daftar yang isinya bisa diurutkan dengan pegangannya.
@@ -204,6 +206,11 @@ const MENU_ROW: f32 = 33.0;
 const MENU_MOST: f32 = 335.0;
 
 impl App {
+    /// Jendela Pengaturan, sebagai pemilik dialog.
+    pub fn options_hwnd(&self) -> windows::Win32::Foundation::HWND {
+        self.options.as_ref().map(|o| o.frame.hwnd).unwrap_or_default()
+    }
+
     /// Membuka jendela Pengaturan, atau memindahkan yang sudah terbuka ke bagian ini.
     pub fn open_options(&mut self, section: Option<&str>) {
         let at = section.and_then(|s| SECTIONS.iter().position(|x| x.title == s));
@@ -253,7 +260,7 @@ impl App {
     }
 
     /// Mengubah setelan lewat satu baris di jendela ini.
-    fn change(&mut self, f: impl FnOnce(&mut Settings)) {
+    pub fn change(&mut self, f: impl FnOnce(&mut Settings)) {
         let mut next = self.set.clone();
         f(&mut next);
         self.use_settings(next);
@@ -261,7 +268,7 @@ impl App {
             o.dirty = true;
         }
     }
-    fn say(&mut self, text: impl Into<String>, undo: Option<Settings>) {
+    pub fn say(&mut self, text: impl Into<String>, undo: Option<Settings>) {
         let now = self.now();
         if let Some(o) = &mut self.options {
             // Kabar yang bisa diurungkan tetap tampil sampai ada perubahan lain.
@@ -315,6 +322,7 @@ impl App {
                 self.renew_gfx();
             }
             Pane::Paint => o.dirty = true,
+            Pane::Double(..) | Pane::Right(..) | Pane::Middle(..) => {}
             Pane::Leave => (o.mouse, o.dirty) = (None, true),
             Pane::Blur => self.commit(),
             Pane::Move(x, y) => {
@@ -464,7 +472,7 @@ impl App {
     /// Semua baris di semua bagian yang memuat kata-katanya.
     fn search(&self, words: &[String]) -> Vec<(usize, Option<String>)> {
         let mut all: Vec<(usize, Option<String>)> = vec![];
-        for (i, s) in SECTIONS.iter().enumerate() {
+        for (i, s) in SECTIONS.iter().enumerate().filter(|s| sections::filled(self, s.1.title)) {
             let fits = |row: &str| {
                 let text = format!("{row} {}", s.title).to_lowercase();
                 words.iter().all(|w| text.contains(w.as_str()))
@@ -631,6 +639,7 @@ impl App {
                     match act.clone() {
                         Action::Set(set) => self.change(|s| set(s)),
                         Action::Do(c) => self.command(c, now),
+                        Action::Part(c) => self.order(c),
                     }
                 }
             }
@@ -735,7 +744,7 @@ impl Options {
         g.fade_fill(all, 0.0, look.desk.0, look.desk.1);
         let mut main = all;
         let side = main.cut_left(self.rail_width());
-        self.draw_side(g, &look, side, now);
+        self.draw_side(app, &look, side, now);
 
         let status = main.cut_bottom(56.0);
         let inner = main.w.min(888.0);
@@ -776,7 +785,8 @@ impl Options {
         g.end()
     }
 
-    fn draw_side(&mut self, g: &Gfx, look: &Look, r: Rect, now: f64) {
+    fn draw_side(&mut self, app: &App, look: &Look, r: Rect, now: f64) {
+        let g = app.gfx();
         g.fade_fill(r, 0.0, look.side.0, look.side.1);
         g.fill(rect(r.right() - 1.0, 0.0, 1.0, r.h), 0.0, look.hair);
         let icon = rect(20.0, 16.0, 36.0, 36.0);
@@ -843,7 +853,7 @@ impl Options {
             }
             None => {
                 let mut group = "";
-                for (i, s) in SECTIONS.iter().enumerate() {
+                for (i, s) in SECTIONS.iter().enumerate().filter(|s| sections::filled(app, s.1.title)) {
                     if s.group != group {
                         group = s.group;
                         g.text(group, rect(list.x + 11.0, y + 11.0, list.w - 20.0, 18.0), Txt::new(12.0, look.ink.fade(0.75)).bold());

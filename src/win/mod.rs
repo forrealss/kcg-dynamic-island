@@ -2,6 +2,7 @@
 pub mod audio;
 pub mod brightness;
 pub mod http;
+pub mod layer;
 pub mod media;
 pub mod radio;
 pub mod shell;

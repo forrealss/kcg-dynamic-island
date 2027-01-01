@@ -5,11 +5,13 @@ use crate::{
     core::{lyrics, lyrics::Found, media::Track, notes::{Note, Notes}, prayer, quick, tasks::{Task, Tasks}, timers::{Plan, Timers}, weather, weather::Report},
     field::Go,
     geom::{Rect, rect},
+    lang,
     gfx::{Gfx, Picture, Skin, Surface, Txt},
     motion::{Anim, Ease},
     news::{Link, News},
     notch::{Controller, PANEL_WIDTH, scale},
     pages,
+    parts::{self, Call, Part},
     options::Options,
     settings::{AlertDuration, AlertSound, NotchBackdrop, NotchStyle, Place, PrayerSound, Settings, Store, WorshipMode},
     theme::{BLUE, Color, Theme},
@@ -52,11 +54,15 @@ pub struct Alert {
     pub warn: bool,
     /// None berarti nada pilihan pengguna.
     pub sound: Option<AlertSound>,
+    /// Tombol di kartunya beserta perintahnya.
+    pub actions: Vec<(String, Call)>,
+    /// Yang dijalankan saat kartunya diklik.
+    pub click: Option<Call>,
 }
 
 impl Alert {
     pub fn new(icon: &'static str, title: impl Into<String>, text: impl Into<String>) -> Alert {
-        Alert { icon, title: title.into(), text: text.into(), warn: false, sound: None }
+        Alert { icon, title: title.into(), text: text.into(), warn: false, sound: None, actions: vec![], click: None }
     }
 }
 
@@ -100,6 +106,13 @@ pub struct App {
     glass: Option<Picture>,
     glass_of: String,
     pub options: Option<Options>,
+    pub parts: Vec<Option<Box<dyn Part>>>,
+    /// Semua halaman sedang ditampilkan sebagai ubin.
+    pub show_all: bool,
+    /// Kolom ketik yang terakhir digambar.
+    fields_at: Vec<(FieldId, Rect, bool)>,
+    rights: Vec<Hit>,
+    /// Jendela yang dipakai sebelum mengetik di notch.
     pub unsaved: bool,
     surface: Option<Surface>,
 
@@ -194,6 +207,9 @@ impl App {
         a.ctl.pinned = a.set.keep_open;
         a.ctl.open = a.set.keep_open;
         a.win.show(true);
+        let set = a.set.clone();
+        let now = a.now();
+        a.each_part(|p, a| p.settings_changed(a, &set, now));
         Ok(a)
     }
 
@@ -202,6 +218,7 @@ impl App {
         let store = Store(folder);
         let set = store.settings();
         clock::set_style(set.clock);
+        lang::set(lang::resolve(set.language));
         let (to, news) = channel();
         let win = Window::new()?;
         let link = Link::new(to, win.hwnd);
@@ -225,6 +242,10 @@ impl App {
             glass: None,
             glass_of: String::new(),
             options: None,
+            parts: parts::all(&store),
+            show_all: false,
+            fields_at: vec![],
+            rights: vec![],
             unsaved: false,
             surface: None,
             progress: Anim::still(0.0),
@@ -410,6 +431,7 @@ impl App {
             let wait = if moving { 1000.0 / self.fps() - (self.now() - now) } else { self.wake(now) - self.now() };
             self.sleep(timer, wait);
         }
+        self.each_part(|p, a| p.quit(a));
         self.save_note();
         if let Some(s) = &self.screen {
             let _ = s.send(None);
@@ -464,6 +486,11 @@ impl App {
         }
         if let Some(t) = self.options.as_ref().and_then(|o| o.wake(now)) {
             soon(t);
+        }
+        for p in self.parts.iter().flatten() {
+            if let Some(t) = p.wake(self, now) {
+                soon(t);
+            }
         }
         if self.ctl.open {
             if self.focus.is_some() {
@@ -524,6 +551,7 @@ impl App {
             self.hud = None;
             self.dirty = true;
         }
+        self.each_part(|p, a| p.step(a, now));
         self.ring(now);
         if now - self.ticked >= 1000.0 {
             self.ticked = now;
@@ -560,6 +588,7 @@ impl App {
         self.dirty |= self.ctl.open;
         self.refresh_look(now);
         self.power(now);
+        self.each_part(|p, a| p.second(a, now));
         self.refresh_glass();
         let local = clock::local();
         for t in self.tasks.due(local, self.set.task_morning_hour) {
@@ -702,7 +731,7 @@ impl App {
         self.progress.go(now, if open { 1.0 } else { 0.0 }, time, if open { Ease::Springy } else { Ease::Smooth });
         self.dirty = true;
         if open {
-            if !self.set.pages.contains(&self.page) {
+            if !self.shown_pages().contains(&self.page) {
                 self.page = self.set.last_page;
             }
             self.entered(now);
@@ -717,7 +746,7 @@ impl App {
             self.page = if self.set.remember_last_page { self.set.last_page } else { self.set.pages[0] };
         }
     }
-    fn entered(&mut self, _now: f64) {
+    fn entered(&mut self, now: f64) {
         match self.page {
             Page::Control => {
                 match &self.screen {
@@ -734,10 +763,70 @@ impl App {
                 }
                 self.load_note();
             }
-            _ => {}
+            page => self.on_page(page, |p, a| p.opened(a, now)),
         }
     }
+    fn on_page(&mut self, page: Page, f: impl FnOnce(&mut dyn Part, &mut App)) {
+        if let Some(name) = self.page_part(page).map(|p| p.name()) {
+            self.with_part(name, f);
+        }
+    }
+    /// Menggambar ulang notch dan jendela Pengaturan.
+    pub fn refresh(&mut self) {
+        self.dirty = true;
+        if let Some(o) = &mut self.options {
+            o.stale();
+        }
+    }
+    /// Membuka notch pada halaman ini.
+    pub fn open_page(&mut self, page: Page, now: f64) {
+        self.ctl.peek(now, 20_000.0);
+        self.go(page);
+    }
+    /// Membuka sebentar tanpa diminta, misalnya karena ada kabar.
+    pub fn peek_page(&mut self, page: Page, length: f64, now: f64) {
+        if !self.ctl.open && self.alert.is_none() && self.look != Look::Hidden && self.shown_pages().contains(&page) {
+            self.ctl.peek(now, length);
+            self.page = page;
+        }
+    }
+    pub fn is_open(&self, page: Page) -> bool {
+        self.ctl.open && self.page == page && self.alert.is_none()
+    }
+    /// Selama benar, notch tidak menutup sendiri.
+    pub fn hold(&mut self, on: bool, now: f64) {
+        self.ctl.hold(on, now);
+    }
+    /// Melepas `hold`, kecuali masih ada peringatan atau kolom ketik yang menahannya.
+    pub fn release(&mut self, now: f64) {
+        self.ctl.hold(self.alert.is_some() || self.focus.is_some(), now);
+    }
+    pub fn notch_open(&self) -> bool {
+        self.ctl.open
+    }
+    pub fn hwnd(&self) -> HWND {
+        self.win.hwnd
+    }
+    pub fn monitor(&self) -> &Monitor {
+        &self.mon
+    }
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+    pub fn field(&self, id: FieldId) -> &str {
+        self.fields.get(&id).map_or("", |f| &f.text)
+    }
+    pub fn set_field(&mut self, id: FieldId, text: &str) {
+        self.fields.entry(id).or_default().set(text);
+        self.dirty = true;
+    }
+    pub fn media(&self, a: player::Ask) {
+        self.play(a);
+    }
     fn left_page(&mut self) {
+        let now = self.now();
+        self.show_all = false;
+        self.on_page(self.page, |p, a| p.closed(a, now));
         if self.page == Page::Notes {
             self.save_note();
             self.notes.tidy();
@@ -820,7 +909,7 @@ impl App {
             g.unclip();
         }
         let shown = ((p - 0.55) / 0.45).clamp(0.0, 1.0);
-        let mut out = (vec![], vec![]);
+        let (mut out, mut fields, mut rights) = ((vec![], vec![]), vec![], vec![]);
         if shown > 0.0 {
             // Isinya ikut tumbuh dari tepi atas bersama bentuknya.
             let z = k * c * (0.92 + 0.08 * p.clamp(0.0, 1.0));
@@ -847,6 +936,7 @@ impl App {
                 }
             }
             out = (ui.hits, ui.scrolled);
+            (fields, rights) = (ui.fields, ui.rights);
             // Indikator melayang di atas notch yang terbuka.
             if let Some((h, _)) = self.hud.as_ref().filter(|h| now < h.1) {
                 g.place(z, ox, oy);
@@ -860,6 +950,7 @@ impl App {
         }
         g.end()?;
         (self.hits, self.scrolled) = out;
+        (self.fields_at, self.rights) = (fields, rights);
         Ok(())
     }
 
@@ -956,6 +1047,12 @@ impl App {
                     self.point(id, m, true);
                 }
             }
+            Input::Right(x, y) => {
+                let m = self.at(x as f32, y as f32);
+                if let Some(h) = self.rights.iter().rev().find(|h| h.area.has(m)).cloned().filter(|_| self.ctl.open) {
+                    self.act(h.act);
+                }
+            }
             Input::Leave => self.leave(now),
             Input::Down(x, y) => {
                 let m = self.at(x as f32, y as f32);
@@ -970,7 +1067,7 @@ impl App {
                     return;
                 };
                 match h.act {
-                    Act::Volume | Act::Brightness | Act::Seek => {
+                    Act::Volume | Act::Brightness | Act::Seek | Act::PartSlide(..) => {
                         self.drag = Some(Drag { value: Ui::slide_at(h.area, m.0), area: h.area, act: h.act });
                         self.slid();
                     }
@@ -1015,6 +1112,10 @@ impl App {
             Input::Char(c) => self.char(c),
             Input::Blur => self.blur(false),
             Input::Pane(p) => self.options_input(p),
+            Input::Layer(id, pane) => {
+                let mut done = false;
+                self.each_part(|p, a| done = done || p.layer(a, id, pane, now));
+            }
             Input::Caps => {
                 if self.set.hud_caps_lock {
                     self.show_hud(Hud::text("\u{E84B}", if window::caps_on() { "Caps Lock aktif" } else { "Caps Lock mati" }), now);
@@ -1072,9 +1173,10 @@ impl App {
         match self.hit(m).map(|h| h.act) {
             Some(Act::Volume) => self.set_volume(self.volume.unwrap_or(0.0) + by * 0.02),
             Some(Act::Brightness) => self.set_brightness(self.brightness.unwrap_or(0) as f32 / 100.0 + by * 0.02),
-            Some(Act::Focus(FieldId::Note)) => {
-                if let Some(f) = self.fields.get_mut(&FieldId::Note) {
-                    let most = self.g.measure(&f.text, note_text(), pages::NOTE.w - 26.0).1 - pages::NOTE.h + 18.0;
+            Some(Act::Focus(id)) if self.lines(id) => {
+                let room = self.room(id);
+                if let Some(f) = self.fields.get_mut(&id) {
+                    let most = self.g.measure(&f.text, note_text(), room.w).1 - room.h;
                     f.shift = (f.shift - by * 48.0).clamp(0.0, most.max(0.0));
                     self.dirty = true;
                 }
@@ -1089,6 +1191,7 @@ impl App {
         match d.act {
             Act::Volume => self.set_volume(v),
             Act::Brightness => self.set_brightness(v),
+            Act::PartSlide(name, what) => self.order((name, what, (v * 10_000.0).round() as i64)),
             _ => {}
         }
         self.dirty = true;
@@ -1126,22 +1229,24 @@ impl App {
 
     // ---------------------------------------------------------------- mengetik
 
-    fn lines(id: FieldId) -> bool {
-        id == FieldId::Note
+    fn box_of(&self, id: FieldId) -> (Rect, bool) {
+        self.fields_at.iter().find(|f| f.0 == id).map_or((rect(0.0, 0.0, 300.0, 40.0), false), |f| (f.1, f.2))
+    }
+    /// Kolomnya berbaris banyak.
+    fn lines(&self, id: FieldId) -> bool {
+        self.box_of(id).1
+    }
+    /// Daerah teks di dalam kolomnya.
+    fn room(&self, id: FieldId) -> Rect {
+        let (r, lines) = self.box_of(id);
+        r.inset(13.0, if lines { 9.0 } else { 0.0 })
     }
     fn layout(&self, id: FieldId) -> Option<windows::Win32::Graphics::DirectWrite::IDWriteTextLayout> {
         let f = self.fields.get(&id)?;
-        self.g.layout(&f.text, &note_text(), if App::lines(id) { pages::NOTE.w - 26.0 } else { 100_000.0 }, 100_000.0).ok()
-    }
-    fn room(id: FieldId) -> Rect {
-        match id {
-            FieldId::Note => pages::NOTE.inset(13.0, 9.0),
-            FieldId::Task => pages::TASK.inset(13.0, 0.0),
-            FieldId::City => pages::CITY.inset(13.0, 0.0),
-        }
+        self.g.layout(&f.text, &note_text(), if self.lines(id) { self.room(id).w } else { 100_000.0 }, 100_000.0).ok()
     }
 
-    fn focus_on(&mut self, id: FieldId) {
+    pub fn focus_on(&mut self, id: FieldId) {
         self.typed = self.now();
         if self.focus.is_none() {
             self.previous = window::foreground();
@@ -1153,7 +1258,7 @@ impl App {
         self.ctl.hold(true, now);
         self.dirty = true;
     }
-    fn blur(&mut self, back: bool) {
+    pub fn blur(&mut self, back: bool) {
         if self.focus.take().is_none() {
             return;
         }
@@ -1166,7 +1271,7 @@ impl App {
         self.dirty = true;
     }
     fn point(&mut self, id: FieldId, m: (f32, f32), extend: bool) {
-        let (room, lines) = (App::room(id), App::lines(id));
+        let (room, lines) = (self.room(id), self.lines(id));
         let Some(l) = self.layout(id) else { return };
         let Some(f) = self.fields.get_mut(&id) else { return };
         let (x, y) = if lines { (m.0 - room.x, m.1 - room.y + f.shift) } else { (m.0 - room.x + f.shift, 5.0) };
@@ -1177,7 +1282,7 @@ impl App {
     fn key(&mut self, k: VIRTUAL_KEY) {
         let Some(id) = self.focus else { return };
         let (ctrl, shift) = (window::held(VK_CONTROL), window::held(VK_SHIFT));
-        let lines = App::lines(id);
+        let lines = self.lines(id);
         if k == VK_ESCAPE {
             self.blur(true);
             if self.editing.take().is_some() {
@@ -1185,8 +1290,20 @@ impl App {
             }
             return;
         }
+        if let FieldId::Part(name) = id {
+            let (now, mut done) = (self.now(), false);
+            self.with_part(name.split('.').next().unwrap_or(name), |p, a| done = p.key(a, id, k.0, now));
+            if done {
+                self.dirty = true;
+                return;
+            }
+        }
         if k == VK_RETURN && !lines {
             match id {
+                FieldId::Part(name) => {
+                    let now = self.now();
+                    self.with_part(name.split('.').next().unwrap_or(name), |p, a| p.submit(a, id, now));
+                }
                 FieldId::Task => self.save_task(),
                 _ => {
                     self.city_ask = None;
@@ -1238,7 +1355,8 @@ impl App {
         if c < 32 || c == 127 || (0xD800..0xDC00).contains(&c) || window::held(VK_CONTROL) && !window::held(VK_MENU) {
             return;
         }
-        self.fields.entry(id).or_default().insert(&text, if App::lines(id) { MOST_TEXT } else { 300 });
+        let most = if self.lines(id) { MOST_TEXT } else { 300 };
+        self.fields.entry(id).or_default().insert(&text, most);
         self.edited(id, true);
     }
 
@@ -1247,17 +1365,24 @@ impl App {
         let now = self.now();
         self.typed = now;
         self.dirty = true;
-        let (room, layout) = (App::room(id), self.layout(id));
+        let (room, layout) = (self.room(id), self.layout(id));
+        let lines = self.lines(id);
         if let (Some(l), Some(f)) = (layout, self.fields.get_mut(&id)) {
-            f.follow(&l, room.w, room.h, App::lines(id));
+            f.follow(&l, room.w, room.h, lines);
         }
         if changed {
             match id {
                 FieldId::Note => self.note_dirty = Some(now + 600.0),
                 FieldId::City => self.city_ask = Some(now + 450.0),
+                FieldId::Part(name) => self.with_part(name.split('.').next().unwrap_or(name), |p, a| p.edited(a, id, now)),
                 FieldId::Task => {}
             }
         }
+    }
+    /// Menggambar kolom ketik dengan isi dan fokusnya yang sekarang.
+    pub fn paint_field(&self, ui: &mut Ui, r: Rect, id: FieldId, hint: &str, lines: bool) {
+        let empty = Field::default();
+        ui.field(r, id, self.fields.get(&id).unwrap_or(&empty), hint, self.focus == Some(id), self.caret_on(), lines);
     }
     pub fn caret_on(&self) -> bool {
         ((self.now() - self.typed) / 530.0) as i64 % 2 == 0
@@ -1265,7 +1390,10 @@ impl App {
 
     // ---------------------------------------------------------------- perintah
 
-    fn go(&mut self, to: Page) {
+    pub fn go(&mut self, to: Page) {
+        if self.show_all && to == self.page {
+            (self.show_all, self.dirty) = (false, true);
+        }
         if to == self.page {
             return;
         }
@@ -1279,6 +1407,9 @@ impl App {
         self.page = to;
         (self.city, self.cities, self.power_menu) = (false, None, false);
         self.scrolls.clear();
+        // Ikon halaman yang dipilih selalu terlihat di barisnya.
+        let at = self.shown_pages().iter().position(|p| *p == to).unwrap_or(0) as f32;
+        self.scrolls.insert(ScrollId::Nav, (at * 34.0 - 240.0).max(0.0));
         if self.set.last_page != to {
             self.set.last_page = to;
             self.save();
@@ -1303,7 +1434,7 @@ impl App {
         window::hear_caps(self.win.hwnd, self.set.hud_caps_lock);
         let plan = self.plan();
         self.timers.pomodoro.prepare(&plan);
-        if !self.set.pages.contains(&self.page) {
+        if !self.shown_pages().contains(&self.page) {
             self.page = self.set.pages[0];
         }
         self.surface = None;
@@ -1322,6 +1453,8 @@ impl App {
     pub fn use_settings(&mut self, next: Settings) {
         let before = std::mem::replace(&mut self.set, next.normalize());
         self.restyle();
+        let now = self.now();
+        self.each_part(|p, a| p.settings_changed(a, &before, now));
         if before.lyrics_online != self.set.lyrics_online {
             self.find_lyrics();
         }
@@ -1345,9 +1478,27 @@ impl App {
                 self.ctl.close();
             }
             Act::Pin => self.ctl.toggle_pin(),
-            Act::Dismiss => self.next_alert(now),
+            Act::AllPages(on) => {
+                self.blur(true);
+                self.show_all = on;
+            }
+            Act::Part(name, what, n) => self.order((name, what, n)),
+            Act::Answer(i) => {
+                let call = self.alert.as_ref().and_then(|a| a.actions.get(i)).map(|a| a.1);
+                self.next_alert(now);
+                if let Some(c) = call {
+                    self.order(c);
+                }
+            }
+            Act::Dismiss => {
+                let click = self.alert.as_ref().and_then(|a| a.click);
+                self.next_alert(now);
+                if let Some(c) = click {
+                    self.order(c);
+                }
+            }
             Act::WebPlayer => shell::open(&self.set.music_web_url),
-            Act::Focus(_) | Act::Seek | Act::Volume | Act::Brightness => {}
+            Act::Focus(_) | Act::Seek | Act::Volume | Act::Brightness | Act::PartSlide(..) => {}
             Act::Open(what) => {
                 shell::open(what);
                 self.ctl.close();
@@ -1623,6 +1774,10 @@ impl App {
                     self.show_hud(Hud::text("\u{E7F6}", if on { "Headset terhubung" } else if paused { "Headset dilepas, musik dijeda" } else { "Headset dilepas" }), now);
                 }
             }
+            News::Part(name, news) => {
+                self.with_part(name, |p, a| p.heard(a, news, now));
+                self.refresh();
+            }
             News::Glass(key, picture) => {
                 if key == self.glass_of {
                     self.glass = picture;
@@ -1749,7 +1904,7 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
     (a.track, a.cover) = (None, None);
     shot(&mut a, "tutup");
     a.ctl.toggle_pin();
-    for (page, name, _) in Page::NAV {
+    for (page, name, _) in Page::NAV.into_iter().filter(|n| a.has_page(n.0)).collect::<Vec<_>>() {
         a.page = page;
         a.entered(0.0);
         shot(&mut a, &format!("buka-{}", name.to_lowercase().replace(' ', "-")));

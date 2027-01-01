@@ -15,6 +15,8 @@ pub enum News {
     Network(Option<crate::win::radio::Network>),
     /// Headset baru dipasang atau dilepas.
     Headset(bool),
+    /// Hasil kerja latar untuk sebuah fitur.
+    Part(&'static str, Box<dyn std::any::Any + Send>),
     /// Wallpaper yang sudah diburamkan, beserta kunci setelannya.
     Glass(String, Option<Picture>),
     Lyrics(String, Found),

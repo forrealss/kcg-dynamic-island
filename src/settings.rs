@@ -38,6 +38,161 @@ choices! {
     PrayerSound { Tone, Takbir, File, None }
     ControlModule { Wifi, Bluetooth, Hotspot, Airplane, Mute, Quiet, DarkMode, Lock, Capture, Power, Display, Sound, Music, Cast, Project }
     ControlSize { Small, Medium, Large }
+    AppLanguage { Windows, Indonesian, Malay, English, Arabic, Russian, Spanish, Portuguese, Turkish, Polish }
+    PartTheme { Same, Dark, Light }
+    LyricsBack { None, Glass, Solid, Song }
+    LyricsInk { White, Accent, Cover }
+    LyricsHeader { Hover, Always, Never }
+    ShelfStyle { Bento, Classic }
+    WaterStyle { Ring, Classic }
+    DayOfWeek { Sunday, Monday, Tuesday, Wednesday, Thursday, Friday, Saturday }
+    ChatProvider { Claude, OpenAi, Gemini, OpenRouter }
+    WidgetKind { Overview, Clock, Date, Weather, Water, Prayer, Music, Tasks, Note, Battery, Gallery, Calendar, Timer, System, WorldClock, Shortcuts, Moon }
+    WidgetSize { Small, Wide, Tall, Large }
+    WallpaperKind { Gradient, Abstract, Photo, Pattern }
+    WallpaperRotation { Off, Hourly, Daily }
+    DockKind { App, Group, Separator, Start, Search, Control, Notes, Player, Downloads, Desktop, Trash }
+    DockPlace { Left, Center, Right }
+    DockLayout { Modern, Taskbar }
+    DockMaterial { Glass, Flat }
+    /// Jendela maksimal berhenti di atas Dock, berada di belakangnya, atau menutupinya.
+    DockSpace { Reserve, Over, Under }
+    DockHiding { Never, WhenCovered, Always }
+    DockSystem { Off, Wide, Always }
+    StartLogo { Lekuk, Windows, Grid, Image }
+    StartStyle { Classic, Drawer }
+    StartPlace { Auto, Left, Center, Right }
+    StartSize { Small, Medium, Large }
+    BarItem { Logo, AppName, Search, Assistant, Weather, Cpu, Ram, Network, Tray, Language, Bluetooth, Wifi, Volume, Battery, Notifications, Control, Clock, Temperature, Gpu, Fan }
+    StageSide { Left, Right }
+    HotkeyAction { PinNotch, AskAi, Capture, CaptureFull, CaptureArea, Search, ControlCenter, Launcher, Shelf, PowerMenu, LockScreen, Prompter, ReadText, Translate, Today, LyricsLock }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct CalendarSource {
+    pub id: String,
+    pub name: String,
+    /// Diimpor dari berkas, bukan alamat langganan.
+    pub is_file: bool,
+    pub color: i32,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+fn yes() -> bool {
+    true
+}
+
+/// Model pilihan pengguna untuk satu penyedia AI.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ChatPick {
+    pub provider: ChatProvider,
+    pub id: String,
+    pub name: String,
+}
+
+/// Letaknya dihitung dari sudut kiri atas area kerja layarnya, tanpa skala.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Widget {
+    pub id: String,
+    pub kind: WidgetKind,
+    pub size: WidgetSize,
+    pub x: f64,
+    pub y: f64,
+    #[serde(default)]
+    pub monitor: String,
+    #[serde(default)]
+    pub color: String,
+    #[serde(default)]
+    pub note: u64,
+    #[serde(default)]
+    pub folder: String,
+    #[serde(default)]
+    pub cities: Vec<Place>,
+    #[serde(default)]
+    pub items: Vec<Shortcut>,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct DockItem {
+    pub kind: DockKind,
+    pub name: String,
+    pub target: String,
+    pub icon: String,
+    pub arguments: String,
+    pub id: String,
+    pub program: String,
+    pub items: Vec<DockItem>,
+}
+
+impl Default for DockItem {
+    fn default() -> Self {
+        DockItem { kind: DockKind::App, name: String::new(), target: String::new(), icon: String::new(), arguments: String::new(), id: String::new(), program: String::new(), items: vec![] }
+    }
+}
+#[allow(dead_code)]
+impl DockItem {
+    pub fn of(kind: DockKind) -> DockItem {
+        DockItem { kind, ..Default::default() }
+    }
+    pub fn app(name: &str, target: &str) -> DockItem {
+        DockItem { name: name.into(), target: target.into(), ..Default::default() }
+    }
+    pub fn defaults() -> Vec<DockItem> {
+        vec![DockItem::of(DockKind::Start), DockItem::app("File Explorer", r"shell:AppsFolder\Microsoft.Windows.Explorer"), DockItem::of(DockKind::Separator), DockItem::of(DockKind::Downloads), DockItem::of(DockKind::Trash)]
+    }
+    /// Hanya boleh ada satu, misalnya tombol Mulai.
+    pub fn single(kind: DockKind) -> bool {
+        !matches!(kind, DockKind::App | DockKind::Group | DockKind::Separator)
+    }
+    /// Membuang yang kosong, yang dobel, dan pemisah yang tidak memisahkan apa pun.
+    pub fn clean(items: Vec<DockItem>) -> Vec<DockItem> {
+        let mut out: Vec<DockItem> = vec![];
+        for mut i in items {
+            let sep = i.kind == DockKind::Separator;
+            if out.len() >= 40 || i.kind == DockKind::App && i.target.is_empty() || DockItem::single(i.kind) && out.iter().any(|o| o.kind == i.kind) || sep && out.last().is_none_or(|o| o.kind == DockKind::Separator) {
+                continue;
+            }
+            i.items = if i.kind == DockKind::Group { DockItem::clean(i.items).into_iter().filter(|x| x.kind == DockKind::App).collect() } else { vec![] };
+            out.push(i);
+        }
+        if out.last().is_some_and(|o| o.kind == DockKind::Separator) {
+            out.pop();
+        }
+        out
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Hotkey {
+    pub action: HotkeyAction,
+    /// Misalnya "Ctrl+Alt+N"; kosong berarti belum diatur.
+    #[serde(default)]
+    pub keys: String,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+impl Hotkey {
+    pub fn defaults() -> Vec<Hotkey> {
+        use HotkeyAction::*;
+        let key = |a: HotkeyAction| match a {
+            PinNotch => "Ctrl+Alt+N",
+            AskAi => "Ctrl+Alt+Space",
+            Capture => "Ctrl+Shift+A",
+            CaptureFull => "Ctrl+Shift+3",
+            CaptureArea => "Ctrl+Shift+4",
+            Search => "Alt+Space",
+            ReadText => "Ctrl+Shift+2",
+            LyricsLock => "Ctrl+Alt+K",
+            _ => "",
+        };
+        HotkeyAction::ALL.iter().map(|a| Hotkey { action: *a, keys: key(*a).into(), enabled: !key(*a).is_empty() }).collect()
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -190,6 +345,165 @@ pub struct Settings {
     pub alert_duration: AlertDuration,
     /// None berarti mengikuti layar.
     pub fps: Option<i32>,
+    pub language: AppLanguage,
+    pub eyes_shy: bool,
+    pub show_ai_in_bar: bool,
+    pub peek_when_attention: bool,
+    pub peek_when_done: bool,
+    pub floating_lyrics: bool,
+    pub floating_lyrics_locked: bool,
+    pub lyrics_full: bool,
+    pub floating_lyrics_x: Option<f64>,
+    pub floating_lyrics_y: Option<f64>,
+    pub lyrics_back: LyricsBack,
+    pub lyrics_back_opacity: i32,
+    pub lyrics_ink: LyricsInk,
+    pub lyrics_header: LyricsHeader,
+    pub lyrics_lines: i32,
+    pub lyrics_size: i32,
+    pub lyrics_width: i32,
+    pub lyrics_centered: bool,
+    pub lyrics_blur: bool,
+    /// Dua widget di halaman Hari ini.
+    pub today_widgets: Vec<WidgetKind>,
+    pub pomodoro_desktop: bool,
+    pub clipboard_enabled: bool,
+    pub clipboard_limit: i32,
+    pub clipboard_images: bool,
+    pub clipboard_paste_on_click: bool,
+    pub shelf_style: ShelfStyle,
+    pub shelf_start_empty: bool,
+    pub calendars: Vec<CalendarSource>,
+    pub week_start: DayOfWeek,
+    pub indonesian_holidays: bool,
+    pub international_days: bool,
+    pub calendar_week_view: bool,
+    /// 0 berarti tanpa pengingat acara.
+    pub event_alert_minutes: i32,
+    pub water_goal: i32,
+    pub water_glass: i32,
+    pub water_remind: bool,
+    pub water_interval: i32,
+    pub water_from: i32,
+    pub water_to: i32,
+    pub water_repeat: bool,
+    pub water_desktop: bool,
+    pub water_style: WaterStyle,
+    pub place_auto: bool,
+    pub prayer_voice: bool,
+    pub currency: String,
+    pub hud_replace_windows: bool,
+    pub hotkeys: Vec<Hotkey>,
+    pub capture_copy: bool,
+    pub capture_save: bool,
+    /// Kosong berarti folder Screenshots bawaan Windows.
+    pub capture_folder: String,
+    pub capture_shows_notch: bool,
+    pub windows_notifications: bool,
+    pub backup_on: bool,
+    /// Kosong berarti folder cadangan di dalam folder data.
+    pub backup_folder: String,
+    pub notification_preview: bool,
+    pub notification_popups: bool,
+    pub muted_apps: Vec<String>,
+    pub search_files: bool,
+    pub currency_online: bool,
+    /// Kode mata uang tujuan; kosong berarti menurut wilayah Windows.
+    pub currency_home: String,
+    pub chat_provider: ChatProvider,
+    pub chat_models: Vec<ChatPick>,
+    pub chat_instructions: String,
+    /// Kode bahasa tujuan; kosong berarti bahasa tampilan.
+    pub translate_to: String,
+    pub translate_live: bool,
+    pub widgets_on: bool,
+    pub widgets: Vec<Widget>,
+    pub widget_opacity: i32,
+    pub widgets_on_top: bool,
+    pub widgets_locked: bool,
+    pub widgets_snap: bool,
+    pub widget_margin: i32,
+    pub wallpaper_on: bool,
+    pub wallpaper_kind: WallpaperKind,
+    /// -1 berarti paletnya ikut diacak.
+    pub wallpaper_palette: i32,
+    pub wallpaper_seed: i32,
+    pub wallpaper_grain: i32,
+    pub wallpaper_rotation: WallpaperRotation,
+    pub wallpaper_all_screens: bool,
+    pub wallpaper_image: String,
+    pub wallpaper_tile: i32,
+    pub wallpaper_whole: bool,
+    /// 0 berarti mati.
+    pub standby_minutes: i32,
+    pub standby_weather: bool,
+    pub standby_prayer: bool,
+    pub standby_music: bool,
+    /// Kata per menit.
+    pub prompter_speed: i32,
+    pub prompter_font: i32,
+    pub prompter_countdown: bool,
+    pub prompter_title: String,
+    pub prompter_hint: String,
+    pub dock_on: bool,
+    pub dock_hide_taskbar: bool,
+    pub dock_items: Vec<DockItem>,
+    /// Isi awalnya sudah diambil dari taskbar.
+    pub dock_seeded: bool,
+    pub dock_all_screens: bool,
+    pub dock_layout: DockLayout,
+    pub dock_place: DockPlace,
+    pub dock_space: DockSpace,
+    pub dock_hiding: DockHiding,
+    pub dock_running: bool,
+    pub dock_labels: bool,
+    pub dock_system: DockSystem,
+    pub dock_tray: bool,
+    pub dock_profiles: bool,
+    pub dock_minimize: bool,
+    pub dock_theme: PartTheme,
+    pub dock_material: DockMaterial,
+    pub dock_blur: i32,
+    pub dock_opacity: i32,
+    pub dock_fade: i32,
+    pub dock_border: bool,
+    pub dock_corner: i32,
+    pub dock_size: i32,
+    pub dock_magnify: i32,
+    pub dock_spacing: i32,
+    pub dock_margin: i32,
+    pub dock_icon_folder: String,
+    pub start_logo: StartLogo,
+    pub start_image: String,
+    pub start_style: StartStyle,
+    pub start_place: StartPlace,
+    pub start_size: StartSize,
+    pub start_windows_key: bool,
+    pub start_pins: Vec<DockItem>,
+    pub start_seeded: bool,
+    pub bar_on: bool,
+    pub bar_all_screens: bool,
+    pub bar_left: Vec<BarItem>,
+    pub bar_right: Vec<BarItem>,
+    pub bar_height: i32,
+    pub bar_material: DockMaterial,
+    /// Kosong mengikuti tema notch; "aksen" memakai warna aksen.
+    pub bar_color: String,
+    pub bar_opacity: i32,
+    pub bar_auto_hide: bool,
+    pub bar_hide_maximized: bool,
+    pub bar_date: bool,
+    pub bar_seconds: bool,
+    pub bar_battery_percent: bool,
+    pub stage_on: bool,
+    pub stage_side: StageSide,
+    pub stage_count: i32,
+    pub stage_auto_hide: bool,
+    pub stage_single: bool,
+    pub update_check: bool,
+    pub fan_invited: bool,
+    pub space_preview: bool,
+    pub color_voice: bool,
     /// Setelan versi C# yang fiturnya belum ada di sini; disimpan kembali apa adanya.
     #[serde(flatten)]
     pub other: Map<String, Value>,
@@ -305,6 +619,154 @@ impl Default for Settings {
             alert_style: AlertStyle::Card,
             alert_duration: AlertDuration::Normal,
             fps: None,
+            language: AppLanguage::Windows,
+            eyes_shy: true,
+            show_ai_in_bar: true,
+            peek_when_attention: true,
+            peek_when_done: true,
+            floating_lyrics: false,
+            floating_lyrics_locked: false,
+            lyrics_full: false,
+            floating_lyrics_x: None,
+            floating_lyrics_y: None,
+            lyrics_back: LyricsBack::None,
+            lyrics_back_opacity: 70,
+            lyrics_ink: LyricsInk::White,
+            lyrics_header: LyricsHeader::Hover,
+            lyrics_lines: 5,
+            lyrics_size: 28,
+            lyrics_width: 720,
+            lyrics_centered: true,
+            lyrics_blur: true,
+            today_widgets: vec![WidgetKind::Weather, WidgetKind::Prayer],
+            pomodoro_desktop: false,
+            clipboard_enabled: true,
+            clipboard_limit: 30,
+            clipboard_images: true,
+            clipboard_paste_on_click: false,
+            shelf_style: ShelfStyle::Bento,
+            shelf_start_empty: false,
+            calendars: vec![],
+            week_start: DayOfWeek::Monday,
+            indonesian_holidays: true,
+            international_days: true,
+            calendar_week_view: false,
+            event_alert_minutes: 10,
+            water_goal: 2000,
+            water_glass: 250,
+            water_remind: false,
+            water_interval: 60,
+            water_from: 8,
+            water_to: 21,
+            water_repeat: false,
+            water_desktop: false,
+            water_style: WaterStyle::Ring,
+            place_auto: false,
+            prayer_voice: false,
+            currency: "Rp".into(),
+            hud_replace_windows: false,
+            hotkeys: Hotkey::defaults(),
+            capture_copy: true,
+            capture_save: true,
+            capture_folder: String::new(),
+            capture_shows_notch: false,
+            windows_notifications: false,
+            backup_on: true,
+            backup_folder: String::new(),
+            notification_preview: true,
+            notification_popups: true,
+            muted_apps: vec![],
+            search_files: true,
+            currency_online: true,
+            currency_home: String::new(),
+            chat_provider: ChatProvider::Claude,
+            chat_models: vec![],
+            chat_instructions: String::new(),
+            translate_to: String::new(),
+            translate_live: false,
+            widgets_on: false,
+            widgets: vec![],
+            widget_opacity: 90,
+            widgets_on_top: false,
+            widgets_locked: false,
+            widgets_snap: true,
+            widget_margin: 16,
+            wallpaper_on: false,
+            wallpaper_kind: WallpaperKind::Gradient,
+            wallpaper_palette: 0,
+            wallpaper_seed: 1,
+            wallpaper_grain: 20,
+            wallpaper_rotation: WallpaperRotation::Off,
+            wallpaper_all_screens: true,
+            wallpaper_image: String::new(),
+            wallpaper_tile: 240,
+            wallpaper_whole: false,
+            standby_minutes: 0,
+            standby_weather: true,
+            standby_prayer: true,
+            standby_music: true,
+            prompter_speed: 130,
+            prompter_font: 28,
+            prompter_countdown: true,
+            prompter_title: String::new(),
+            prompter_hint: String::new(),
+            dock_on: false,
+            dock_hide_taskbar: false,
+            dock_items: DockItem::defaults(),
+            dock_seeded: false,
+            dock_all_screens: true,
+            dock_layout: DockLayout::Modern,
+            dock_place: DockPlace::Center,
+            dock_space: DockSpace::Reserve,
+            dock_hiding: DockHiding::Never,
+            dock_running: true,
+            dock_labels: false,
+            dock_system: DockSystem::Wide,
+            dock_tray: true,
+            dock_profiles: true,
+            dock_minimize: true,
+            dock_theme: PartTheme::Same,
+            dock_material: DockMaterial::Glass,
+            dock_blur: 60,
+            dock_opacity: 55,
+            dock_fade: 100,
+            dock_border: true,
+            dock_corner: 20,
+            dock_size: 44,
+            dock_magnify: 140,
+            dock_spacing: 6,
+            dock_margin: 8,
+            dock_icon_folder: String::new(),
+            start_logo: StartLogo::Lekuk,
+            start_image: String::new(),
+            start_style: StartStyle::Classic,
+            start_place: StartPlace::Auto,
+            start_size: StartSize::Medium,
+            start_windows_key: false,
+            start_pins: vec![],
+            start_seeded: false,
+            bar_on: false,
+            bar_all_screens: true,
+            bar_left: vec![BarItem::Logo, BarItem::AppName],
+            bar_right: vec![BarItem::Language, BarItem::Bluetooth, BarItem::Wifi, BarItem::Volume, BarItem::Battery, BarItem::Search, BarItem::Control, BarItem::Clock],
+            bar_height: 32,
+            bar_material: DockMaterial::Glass,
+            bar_color: String::new(),
+            bar_opacity: 45,
+            bar_auto_hide: true,
+            bar_hide_maximized: false,
+            bar_date: true,
+            bar_seconds: false,
+            bar_battery_percent: true,
+            stage_on: false,
+            stage_side: StageSide::Left,
+            stage_count: 4,
+            stage_auto_hide: false,
+            stage_single: false,
+            update_check: true,
+            fan_invited: false,
+            space_preview: true,
+            color_voice: false,
             other: Map::new(),
         }
     }
@@ -341,6 +803,67 @@ impl Settings {
         fit(&mut self.prayer_takbir_seconds, 5, 60);
         fit(&mut self.control_opacity, 20, 100);
         fit(&mut self.lyrics_offset_ms, -5000, 5000);
+        for (v, a, b) in [
+            (&mut self.lyrics_back_opacity, 20, 100),
+            (&mut self.lyrics_size, 18, 44),
+            (&mut self.lyrics_width, 420, 1100),
+            (&mut self.clipboard_limit, 5, 200),
+            (&mut self.event_alert_minutes, 0, 60),
+            (&mut self.water_goal, 500, 6000),
+            (&mut self.water_glass, 50, 1000),
+            (&mut self.water_interval, 15, 240),
+            (&mut self.water_from, 0, 22),
+            (&mut self.water_to, 1, 24),
+            (&mut self.widget_opacity, 0, 100),
+            (&mut self.widget_margin, 0, 80),
+            (&mut self.wallpaper_palette, -1, 63),
+            (&mut self.wallpaper_grain, 0, 100),
+            (&mut self.wallpaper_tile, 80, 800),
+            (&mut self.prompter_speed, 40, 300),
+            (&mut self.prompter_font, 18, 48),
+            (&mut self.dock_blur, 0, 100),
+            (&mut self.dock_opacity, 0, 100),
+            (&mut self.dock_fade, 20, 100),
+            (&mut self.dock_corner, 0, 40),
+            (&mut self.dock_size, 28, 80),
+            (&mut self.dock_magnify, 100, 200),
+            (&mut self.dock_spacing, 0, 24),
+            (&mut self.dock_margin, 0, 40),
+            (&mut self.bar_height, 24, 44),
+            (&mut self.bar_opacity, 0, 100),
+            (&mut self.stage_count, 2, 6),
+        ] {
+            *v = (*v).clamp(a, b);
+        }
+        self.water_to = self.water_to.max(self.water_from + 1);
+        if ![1, 3, 5, 7].contains(&self.lyrics_lines) {
+            self.lyrics_lines = 5;
+        }
+        if ![0, 2, 5, 10, 15, 30].contains(&self.standby_minutes) {
+            self.standby_minutes = 0;
+        }
+        self.calendars.retain(|c| !c.id.is_empty() && !c.name.is_empty());
+        self.calendars.truncate(8);
+        self.today_widgets.dedup();
+        if self.today_widgets.len() != 2 {
+            self.today_widgets = plain.today_widgets.clone();
+        }
+        let money = self.currency.trim().to_owned();
+        self.currency = if (1..=5).contains(&money.chars().count()) { money } else { "Rp".into() };
+        for (text, most) in [(&mut self.prompter_title, 60), (&mut self.prompter_hint, 160), (&mut self.chat_instructions, 2000)] {
+            *text = text.trim().chars().take(most).collect();
+        }
+        self.widgets.retain(|w| !w.id.is_empty() && w.x.is_finite() && w.y.is_finite());
+        self.widgets.truncate(24);
+        self.dock_items = DockItem::clean(std::mem::take(&mut self.dock_items));
+        self.start_pins = DockItem::clean(std::mem::take(&mut self.start_pins)).into_iter().filter(|i| i.kind == DockKind::App).collect();
+        let saved = std::mem::take(&mut self.hotkeys);
+        self.hotkeys = Hotkey::defaults().into_iter().map(|d| saved.iter().rfind(|h| h.action == d.action).cloned().unwrap_or(d)).collect();
+        let left = self.bar_left.clone();
+        self.bar_right.retain(|i| !left.contains(i));
+        if self.bar_color != "aksen" && !is_hex(&self.bar_color) {
+            self.bar_color.clear();
+        }
         if !SCALES.contains(&self.scale_percent) {
             self.scale_percent = 0;
         }
@@ -391,6 +914,21 @@ impl Settings {
             weather_place: self.weather_place.clone(),
             custom_times: self.custom_times.clone(),
             worship: self.worship,
+            language: self.language,
+            place_auto: self.place_auto,
+            calendars: self.calendars.clone(),
+            chat_provider: self.chat_provider,
+            chat_models: self.chat_models.clone(),
+            backup_on: self.backup_on,
+            backup_folder: self.backup_folder.clone(),
+            widgets: self.widgets.clone(),
+            wallpaper_on: self.wallpaper_on,
+            wallpaper_kind: self.wallpaper_kind,
+            wallpaper_image: self.wallpaper_image.clone(),
+            dock_items: self.dock_items.clone(),
+            dock_seeded: self.dock_seeded,
+            start_pins: self.start_pins.clone(),
+            start_seeded: self.start_seeded,
             other: self.other.clone(),
             ..Settings::default()
         }
@@ -432,6 +970,11 @@ fn fits(key: &str, v: &Value) -> bool {
         "Pages" | "KnownPages" => serde_json::from_value::<Page>(v.clone()).is_ok(),
         "ControlModules" | "KnownModules" => serde_json::from_value::<ControlModule>(v.clone()).is_ok(),
         "Shortcuts" => serde_json::from_value::<Shortcut>(v.clone()).is_ok(),
+        "DockItems" | "StartPins" => serde_json::from_value::<DockItem>(v.clone()).is_ok(),
+        "BarLeft" | "BarRight" => serde_json::from_value::<BarItem>(v.clone()).is_ok(),
+        "Widgets" => serde_json::from_value::<Widget>(v.clone()).is_ok(),
+        "Hotkeys" => serde_json::from_value::<Hotkey>(v.clone()).is_ok(),
+        "Calendars" => serde_json::from_value::<CalendarSource>(v.clone()).is_ok(),
         _ => false,
     }
 }
@@ -632,16 +1175,17 @@ mod tests {
     fn berkas_versi_csharp_terbaca_dan_sisanya_dipertahankan() {
         let s = Settings::read(
             r##"{"Theme":"Light","Accent":"#0A84FF","ClosedHeight":99,"Trigger":"Click","Fps":120,"Ring":"Aneh",
-                "Pages":["Home","Calendar","Notes","Chat"],"KnownPages":["Home","Calendar","Notes","Chat","Control","Music","Timer","Tasks","Prayer","Weather","System"],
+                "Pages":["Home","Calendar","Notes","Chat"],"KnownPages":["Home","Today","Control","Search","Chat","Translate","Music","Timer","Tasks","Notes","Calendar","Water","Shelf","Prayer","Weather","Reminders","Notifications","Money","Prompter","Color","Ai","System"],
                 "Place":{"Name":"Jakarta","Latitude":-6.2,"Longitude":106.8,"TimeZone":"Asia/Jakarta","Elevation":8,"Region":"Indonesia"},
-                "DockOn":true,"DockSize":52}"##,
+                "DockOn":true,"DockSize":52,"SetelanMasaDepan":7}"##,
         )
         .unwrap();
         assert_eq!((s.theme, s.trigger, s.closed_height, s.fps, s.ring), (NotchTheme::Light, NotchTrigger::Click, 44, Some(120), StatusRing::None));
-        assert_eq!(s.pages, [Page::Home, Page::Notes], "halaman yang belum ada dilewati, yang disembunyikan tetap tersembunyi");
+        assert_eq!(s.pages, [Page::Home, Page::Calendar, Page::Notes, Page::Chat], "yang disembunyikan tetap tersembunyi");
+        assert!(s.dock_on && s.dock_size == 52);
         assert_eq!(s.place.as_ref().unwrap().zone, "Asia/Jakarta");
         let again = serde_json::to_value(&s).unwrap();
-        assert_eq!((again["DockOn"].clone(), again["DockSize"].clone()), (json!(true), json!(52)));
+        assert_eq!((again["DockOn"].clone(), again["SetelanMasaDepan"].clone()), (json!(true), json!(7)));
     }
 
     #[test]

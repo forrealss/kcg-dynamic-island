@@ -1,13 +1,14 @@
 //! Halaman di dalam notch. Masing-masing hanya membaca keadaan aplikasi dan mencatat perintah lewat klik.
 use crate::{
-    Act, Page,
+    Act, Page, ScrollId,
     app::{Alert, App, HEADER},
     geom::{Rect, rect},
     gfx::{Gfx, Txt},
+    lang::t,
     notch::PANEL_WIDTH,
     settings::AlertStyle,
     theme::ORANGE,
-    ui::Ui,
+    ui::{Scrolled, Ui},
 };
 
 pub mod control;
@@ -22,7 +23,15 @@ pub const TASK: Rect = rect(24.0, HEADER + 6.0, 652.0, 42.0);
 pub const NOTE: Rect = rect(238.0, HEADER + 6.0, 438.0, 238.0);
 pub const CITY: Rect = rect(68.0, HEADER + 4.0, 608.0, 40.0);
 
+/// Halaman yang digambar langsung di sini; sisanya milik fitur di `parts`.
+pub fn core_page(p: Page) -> bool {
+    matches!(p, Page::Home | Page::Control | Page::Music | Page::Timer | Page::Tasks | Page::Notes | Page::Prayer | Page::Weather | Page::System)
+}
+
 pub fn height(a: &App) -> f32 {
+    if a.show_all {
+        return 78.0 + 74.0 * a.shown_pages().len().div_ceil(7) as f32;
+    }
     if a.city && matches!(a.page, Page::Prayer | Page::Weather) {
         return 320.0;
     }
@@ -36,10 +45,24 @@ pub fn height(a: &App) -> f32 {
         Page::Prayer => if a.worship().is_some() { 296.0 } else { 208.0 },
         Page::Weather => if a.weather.is_some() { 328.0 } else { 208.0 },
         Page::System => 214.0,
+        other => a.page_part(other).map_or(208.0, |p| p.height(a)),
+    }
+}
+
+/// Semua halaman sebagai ubin, saat ikonnya tidak muat di baris navigasi.
+fn all_pages(a: &App, ui: &mut Ui, r: Rect) {
+    for (i, (page, name, icon)) in a.shown_pages().iter().filter_map(|p| Page::NAV.into_iter().find(|n| n.0 == *p)).enumerate() {
+        let b = rect(28.0 + (i % 7) as f32 * 92.0, r.y + 8.0 + (i / 7) as f32 * 74.0, 92.0, 72.0);
+        ui.row(b, page == a.page, Act::Nav(page));
+        ui.glyph(icon, rect(b.x, b.y + 12.0, b.w, 22.0), 20.0, ui.th.fg);
+        ui.text(&t(name), rect(b.x + 2.0, b.y + 42.0, b.w - 4.0, 18.0), ui.plain(12.5).center());
     }
 }
 
 pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
+    if a.show_all {
+        return all_pages(a, ui, r);
+    }
     if a.city && matches!(a.page, Page::Prayer | Page::Weather) {
         return sky::cities(a, ui, r);
     }
@@ -53,6 +76,11 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
         Page::Prayer => sky::prayer(a, ui, r),
         Page::Weather => sky::weather(a, ui, r),
         Page::System => system::paint(a, ui, r),
+        other => {
+            if let Some(p) = a.page_part(other) {
+                p.paint(a, ui, r);
+            }
+        }
     }
 }
 
@@ -63,17 +91,31 @@ pub fn header(a: &App, ui: &mut Ui) {
     let pin = row.cut_right(34.0);
     let show = !a.set.nav_on_hover || ui.over(rect(0.0, 0.0, PANEL_WIDTH, HEADER));
     if !show {
-        let name = Page::NAV.iter().find(|n| n.0 == a.page).map_or("", |n| n.1);
-        return ui.text(name, rect(32.0, 15.0, 400.0, 30.0), ui.strong(17.0));
+        let name = Page::NAV.iter().find(|n| n.0 == a.page).map_or(String::new(), |n| t(n.1));
+        return ui.text(&name, rect(32.0, 15.0, 400.0, 30.0), ui.strong(17.0));
     }
     ui.icon_button(gear, "\u{E713}", 15.0, ui.th.fg, Act::Settings, true);
     let pinned = a.pinned();
     ui.icon_button(pin, if pinned { "\u{E77A}" } else { "\u{E718}" }, 15.0, if pinned { ui.th.accent_text } else { ui.th.fg }, Act::Pin, true);
 
-    let mut x = row.x;
-    for (page, name, icon) in a.set.pages.iter().filter_map(|p| Page::NAV.into_iter().find(|n| n.0 == *p)) {
-        let chosen = page == a.page;
-        let label = if chosen { ui.g.width(name, ui.plain(13.0)) + 7.0 } else { 0.0 };
+    let tabs: Vec<_> = a.shown_pages().iter().filter_map(|p| Page::NAV.into_iter().find(|n| n.0 == *p)).collect();
+    let chosen_label = tabs.iter().find(|n| n.0 == a.page).map_or(0.0, |n| ui.g.width(&t(n.1), ui.plain(13.0)) + 7.0);
+    let whole = tabs.len() as f32 * 34.0 + chosen_label;
+    if whole > row.w - 8.0 || a.show_all {
+        let more = row.cut_right(34.0);
+        ui.icon_button(more, "\u{E80A}", 15.0, if a.show_all { ui.th.accent_text } else { ui.th.fg }, Act::AllPages(!a.show_all), true);
+        row.cut_right(6.0);
+    }
+    let most = (whole - row.w).max(0.0);
+    let at = ui.scrolls.get(&ScrollId::Nav).copied().unwrap_or(0.0).min(most);
+    ui.scrolled.push(Scrolled { area: row, id: ScrollId::Nav, most });
+    ui.g.clip(row);
+    let first = ui.hits.len();
+    let mut x = row.x - at;
+    for (page, name, icon) in tabs {
+        let (chosen, name) = (page == a.page && !a.show_all, t(name));
+        let name = name.as_str();
+        let label = if chosen { chosen_label } else { 0.0 };
         let tab = rect(x, row.y, 34.0 + label, 30.0);
         let (over, accent) = (ui.over(tab), ui.th.accent);
         if chosen {
@@ -90,17 +132,22 @@ pub fn header(a: &App, ui: &mut Ui) {
         ui.hit(tab, Act::Nav(page));
         x = tab.right();
     }
+    // Yang tergulir keluar barisnya tidak bisa diklik.
+    for h in &mut ui.hits[first..] {
+        h.area = h.area.cross(&row);
+    }
+    ui.g.unclip();
 }
 
 const BODY: Txt = Txt { wrap: true, top: true, ..Txt::new(13.0, ORANGE) };
 
 /// Tinggi peringatan; kartu dengan isi panjang memakai dua baris.
 pub fn alert_height(g: &Gfx, a: &Alert, style: AlertStyle) -> f32 {
-    if style == AlertStyle::Line {
+    if style == AlertStyle::Line && a.actions.is_empty() {
         return 58.0;
     }
     let body = if a.text.is_empty() { 0.0 } else { g.measure(&a.text, BODY, PANEL_WIDTH - 144.0).1.min(36.0) + 2.0 };
-    (14.0 + 20.0 + body + 14.0f32).max(76.0).ceil()
+    (14.0 + 20.0 + body + 14.0f32 + if a.actions.is_empty() { 0.0 } else { 40.0 }).max(76.0).ceil()
 }
 
 pub fn alert(ui: &mut Ui, a: &Alert, style: AlertStyle, r: Rect) {
@@ -109,7 +156,7 @@ pub fn alert(ui: &mut Ui, a: &Alert, style: AlertStyle, r: Rect) {
         ui.g.fill(r, 24.0, ui.th.wash);
     }
     ui.hit(r, Act::Dismiss);
-    let line = style == AlertStyle::Line;
+    let line = style == AlertStyle::Line && a.actions.is_empty();
     let side = if line { 30.0 } else { 44.0 };
     let badge = rect(18.0, if line { r.cy() - side / 2.0 } else { 14.0 }, side, side);
     ui.g.fill(badge, 12.0, ui.th.soft);
@@ -120,7 +167,14 @@ pub fn alert(ui: &mut Ui, a: &Alert, style: AlertStyle, r: Rect) {
         ui.text(&text, rect(x, 0.0, w, r.h), ui.strong(15.0));
     } else {
         let body = if a.text.is_empty() { 0.0 } else { ui.g.measure(&a.text, BODY, w).1.min(36.0) + 2.0 };
-        let top = (r.h - 20.0 - body) / 2.0;
+        let below = if a.actions.is_empty() { 0.0 } else { 40.0 };
+        let top = (r.h - 20.0 - body - below) / 2.0;
+        let mut at = x;
+        for (i, (label, _)) in a.actions.iter().enumerate() {
+            let b = rect(at, r.h - 46.0, ui.g.width(label, ui.strong(13.0)) + 26.0, 32.0);
+            if i == 0 { ui.primary_button(b, label, Act::Answer(i)) } else { ui.soft_button(b, label, Act::Answer(i), true) }
+            at = b.right() + 8.0;
+        }
         ui.text(&a.title, rect(x, top, w, 20.0), ui.strong(15.0));
         ui.text(&a.text, rect(x, top + 22.0, w, body), Txt { color: ui.th.dim, ..BODY });
     }

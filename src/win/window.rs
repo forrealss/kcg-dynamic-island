@@ -40,6 +40,8 @@ pub enum Input {
     Leave,
     Down(i32, i32),
     Up(i32, i32),
+    /// Klik kanan di notch.
+    Right(i32, i32),
     /// Putaran roda, 1 untuk satu langkah ke atas.
     Wheel(f32),
     Key(u16),
@@ -52,6 +54,8 @@ pub enum Input {
     Caps,
     /// Dari jendela Pengaturan.
     Pane(Pane),
+    /// Dari jendela `Layer` dengan nomor ini.
+    Layer(isize, Pane),
     News,
     Tray(u32),
     Show,
@@ -67,6 +71,9 @@ pub enum Pane {
     Leave,
     Down(i32, i32),
     Up(i32, i32),
+    Double(i32, i32),
+    Right(i32, i32),
+    Middle(i32, i32),
     Wheel(f32),
     Key(u16),
     Char(u16),
@@ -85,7 +92,7 @@ pub fn next() -> Option<Input> {
 pub fn push(i: Input) {
     QUEUE.with_borrow_mut(|q| {
         // Gerakan mouse yang beruntun cukup diwakili yang terakhir.
-        let same = matches!((i, q.back()), (Input::Move(..), Some(Input::Move(..))) | (Input::Pane(Pane::Move(..)), Some(Input::Pane(Pane::Move(..)))) | (Input::Pane(Pane::Paint), Some(Input::Pane(Pane::Paint))));
+        let same = matches!((i, q.back()), (Input::Layer(a, Pane::Move(..)), Some(Input::Layer(b, Pane::Move(..)))) if a == *b) || matches!((i, q.back()), (Input::Move(..), Some(Input::Move(..))) | (Input::Pane(Pane::Move(..)), Some(Input::Pane(Pane::Move(..)))) | (Input::Pane(Pane::Paint), Some(Input::Pane(Pane::Paint))));
         if let (true, Some(last)) = (same, q.back_mut()) {
             *last = i;
             return;
@@ -219,6 +226,10 @@ pub fn foreground() -> HWND {
 }
 pub fn activate(hwnd: HWND) {
     let _ = unsafe { SetForegroundWindow(hwnd) };
+}
+/// Tombol sedang ditekan saat ini juga, di jendela mana pun.
+pub fn held_now(key: VIRTUAL_KEY) -> bool {
+    unsafe { GetAsyncKeyState(key.0 as i32) as u16 & 0x8000 != 0 }
 }
 pub fn held(key: VIRTUAL_KEY) -> bool {
     unsafe { GetKeyState(key.0 as i32) < 0 }
@@ -363,6 +374,10 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
             let (x, y) = point();
             let _ = unsafe { ReleaseCapture() };
             push(Input::Up(x, y));
+        }
+        WM_RBUTTONUP => {
+            let (x, y) = point();
+            push(Input::Right(x, y));
         }
         WM_MOUSEWHEEL => push(Input::Wheel((w.0 >> 16) as i16 as f32 / 120.0)),
         WM_KEYDOWN => push(Input::Key(w.0 as u16)),

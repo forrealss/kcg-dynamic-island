@@ -7,6 +7,7 @@ use crate::{
     core::prayer::{NAMES, method_name},
     pages::control::module_name,
     settings::*,
+    parts::Call,
     win::{shell, tone, window},
 };
 use std::rc::Rc;
@@ -21,61 +22,98 @@ const fn section(group: &'static str, title: &'static str, glyph: &'static str, 
     Section { group, title, icon: (glyph, color) }
 }
 
-pub const SECTIONS: [Section; 15] = [
+pub const SECTIONS: [Section; 30] = [
     section("", "Umum", "\u{E713}", "#74839A"),
     section("Notch", "Tampilan", "\u{E790}", "#7652DD"),
     section("Notch", "Bilah tertutup", "\u{E8A1}", "#277DCF"),
     section("Notch", "Halaman", "\u{E8A9}", "#465FD6"),
     section("Notch", "Beranda", "\u{E80F}", "#E37A20"),
     section("Notch", "Interaksi", "\u{E7C9}", "#B24EA6"),
+    section("Desktop", "Dock", "\u{E7F4}", "#168EBC"),
+    section("Desktop", "Bar atas", "\u{E700}", "#387CDF"),
+    section("Desktop", "Menu Mulai", "\u{E80A}", "#446CDD"),
+    section("Desktop", "Stage Manager", "\u{E7F8}", "#8053D9"),
+    section("Desktop", "Widget", "\u{ECA5}", "#258D75"),
+    section("Desktop", "Wallpaper", "\u{E91B}", "#3579CD"),
+    section("Desktop", "Layar siaga", "\u{E708}", "#6152CE"),
     section("Sistem", "Pusat Kontrol", "\u{E9E9}", "#687990"),
     section("Sistem", "Indikator", "\u{E995}", "#1886CC"),
+    section("Sistem", "Pintasan keyboard", "\u{E765}", "#73788C"),
+    section("Sistem", "Tangkapan dan pencarian", "\u{E722}", "#9761BE"),
+    section("Sistem", "Notifikasi", "\u{E91C}", "#DA4858"),
     section("Sistem", "Peringatan", "\u{EA8F}", "#CB682F"),
     section("Sehari-hari", "Waktu", "\u{E916}", "#DF7524"),
     section("Sehari-hari", "Harian", "\u{E9D5}", "#168A68"),
+    section("Sehari-hari", "Kalender", "\u{E787}", "#D8414D"),
     section("Sehari-hari", "Ibadah", "\u{E823}", "#118F7F"),
     section("Sehari-hari", "Lokasi dan cuaca", "\u{E753}", "#108BCA"),
+    section("Lainnya", "Rak dan clipboard", "\u{E8C8}", "#4081CE"),
     section("Lainnya", "Musik dan lirik", "\u{E8D6}", "#E24666"),
+    section("Lainnya", "Alat", "\u{E90F}", "#71788D"),
+    section("Lainnya", "Tanya AI", "\u{E8F2}", "#0D967B"),
+    section("Lainnya", "AI coding", "\u{E943}", "#B7603C"),
     section("Lainnya", "Tentang", "\u{E946}", "#337BD5"),
 ];
 
-/// Penyusun baris.
-struct Rows(Vec<Row>);
+const CORE: [&str; 15] = ["Umum", "Tampilan", "Bilah tertutup", "Halaman", "Beranda", "Interaksi", "Pusat Kontrol", "Indikator", "Peringatan", "Waktu", "Harian", "Ibadah", "Lokasi dan cuaca", "Musik dan lirik", "Tentang"];
 
+/// Bagian ini punya isi, jadi ditampilkan di daftar.
+pub fn filled(a: &App, title: &str) -> bool {
+    CORE.contains(&title) || a.parts.iter().flatten().any(|p| p.sections().contains(&title))
+}
+
+/// Penyusun baris, dipakai juga oleh fitur di `parts`.
+pub struct Rows(pub Vec<Row>);
+
+#[allow(dead_code)]
 impl Rows {
-    fn head(&mut self, t: &'static str) {
+    /// Judul kelompok; baris sesudahnya berada di lembar yang sama.
+    pub fn head(&mut self, t: &'static str) {
         self.0.push(Row::Header(t));
     }
-    fn note(&mut self, t: &'static str) {
+    pub fn note(&mut self, t: &'static str) {
         self.0.push(Row::Note(t));
     }
-    fn item(&mut self, label: impl Into<String>, editor: Editor) -> &mut Item {
+    pub fn item(&mut self, label: impl Into<String>, editor: Editor) -> &mut Item {
         self.0.push(Row::Item(Item { label: label.into(), note: None, icon: None, grip: None, editor }));
         match self.0.last_mut() {
             Some(Row::Item(i)) => i,
             _ => unreachable!(),
         }
     }
-    fn toggle(&mut self, label: &str, on: bool, set: fn(&mut Settings, bool)) {
+    pub fn toggle(&mut self, label: &str, on: bool, set: fn(&mut Settings, bool)) {
         self.item(label, Editor::Switch { on, enabled: true, set: Rc::new(move |s| set(s, !on)) });
     }
-    fn choice<T: Copy + PartialEq + 'static>(&mut self, label: &str, options: &[(&str, T)], now: T, set: fn(&mut Settings, T)) {
+    pub fn choice<T: Clone + PartialEq + 'static>(&mut self, label: &str, options: &[(&str, T)], now: T, set: fn(&mut Settings, T)) {
         let at = options.iter().position(|o| o.1 == now);
-        let options = options.iter().map(|(name, v)| (name.to_string(), Rc::new({ let v = *v; move |s: &mut Settings| set(s, v) }) as Set)).collect();
+        let options = options.iter().map(|(name, v)| (crate::lang::t(name), Rc::new({ let v = v.clone(); move |s: &mut Settings| set(s, v.clone()) }) as Set)).collect();
         self.item(label, Editor::Choice { options, now: at });
     }
-    #[allow(clippy::too_many_arguments)]
-    fn range(&mut self, label: &str, (min, max, step): (i32, i32, i32), value: i32, show: fn(i32) -> String, set: fn(&mut Settings, i32)) -> &mut Item {
+    pub fn range(&mut self, label: &str, (min, max, step): (i32, i32, i32), value: i32, show: fn(i32) -> String, set: fn(&mut Settings, i32)) -> &mut Item {
         self.item(label, Editor::Range { min, max, step, value, show, set: Rc::new(set) as SetNumber, enabled: true })
     }
-    fn action(&mut self, label: impl Into<String>, button: &'static str, c: Cmd) {
+    pub fn action(&mut self, label: impl Into<String>, button: &'static str, c: Cmd) {
         self.item(label, Editor::Buttons(vec![(button, Action::Do(c))]));
     }
-    fn set(&mut self, label: impl Into<String>, buttons: Vec<(&'static str, Set)>) {
+    /// Tombol yang menjalankan perintah sebuah fitur.
+    pub fn call(&mut self, label: impl Into<String>, button: &'static str, c: Call) {
+        self.item(label, Editor::Buttons(vec![(button, Action::Part(c))]));
+    }
+    pub fn set(&mut self, label: impl Into<String>, buttons: Vec<(&'static str, Set)>) {
         self.item(label, Editor::Buttons(buttons.into_iter().map(|(n, s)| (n, Action::Set(s))).collect()));
     }
-    fn color(&mut self, label: &str, now: &str, set: fn(&mut Settings, String)) {
+    pub fn color(&mut self, label: &str, now: &str, set: fn(&mut Settings, String)) {
         self.item(label, Editor::Color { now: now.into(), set: Rc::new(set) as SetText });
+    }
+    /// Kolom isian satu baris; disimpan saat selesai mengetik bila `valid`.
+    pub fn entry(&mut self, label: &str, now: &str, hint: &'static str, set: fn(&mut Settings, String), valid: fn(&str) -> bool) {
+        self.item(label, Editor::Entry { now: now.into(), hint, set: Rc::new(set) as SetText, valid });
+    }
+    /// Mematikan baris terakhir bila `on` salah.
+    pub fn only_if(&mut self, on: bool) {
+        if let Some(Row::Item(i)) = self.0.last_mut() {
+            enabled(i, on);
+        }
     }
 }
 
@@ -111,7 +149,7 @@ pub fn build(a: &App, section: usize) -> Vec<Row> {
         "Umum" => general(&mut r, s),
         "Tampilan" => look(&mut r, a),
         "Bilah tertutup" => bar(&mut r, s),
-        "Halaman" => pages(&mut r, s),
+        "Halaman" => pages(&mut r, a),
         "Beranda" => home(&mut r, s),
         "Interaksi" => interaction(&mut r, s),
         "Pusat Kontrol" => control(&mut r, s),
@@ -122,7 +160,11 @@ pub fn build(a: &App, section: usize) -> Vec<Row> {
         "Ibadah" => worship(&mut r, s),
         "Lokasi dan cuaca" => place(&mut r, s),
         "Musik dan lirik" => music(&mut r, s),
-        _ => about(&mut r),
+        "Tentang" => about(&mut r),
+        _ => {}
+    }
+    for p in a.parts.iter().flatten().filter(|p| p.sections().contains(&SECTIONS[section].title)) {
+        p.rows(a, SECTIONS[section].title, &mut r);
     }
     r.0
 }
@@ -231,11 +273,12 @@ fn bar(r: &mut Rows, s: &Settings) {
     r.note("Notch terbuka beberapa detik di halaman pertama, lalu tertutup lagi. Notch minimal cukup melebar.");
 }
 
-fn pages(r: &mut Rows, s: &Settings) {
+fn pages(r: &mut Rows, a: &App) {
+    let s = &a.set;
     r.head("Halaman");
     r.note("Halaman teratas menjadi halaman pertama saat notch dibuka. Tahan pegangannya lalu geser untuk mengurutkan.");
     let hidden = Page::NAV.iter().map(|n| n.0).filter(|p| !s.pages.contains(p));
-    for p in s.pages.iter().copied().chain(hidden) {
+    for p in s.pages.iter().copied().chain(hidden).filter(|p| a.has_page(*p)) {
         let at = s.pages.iter().position(|x| *x == p);
         let name = Page::NAV.iter().find(|n| n.0 == p).map_or("", |n| n.1);
         let set: Set = Rc::new(move |s| if at.is_some() { s.pages.retain(|x| *x != p) } else { s.pages.push(p) });

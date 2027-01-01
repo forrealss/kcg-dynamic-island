@@ -27,12 +27,16 @@ pub struct Ui<'a> {
     pub scrolls: &'a HashMap<ScrollId, f32>,
     pub hits: Vec<Hit>,
     pub scrolled: Vec<Scrolled>,
+    /// Daerah yang punya menu klik kanan.
+    pub rights: Vec<Hit>,
+    /// Kolom ketik yang digambar: letaknya dan apakah berbaris banyak.
+    pub fields: Vec<(FieldId, Rect, bool)>,
     clip: Option<Rect>,
 }
 
 impl<'a> Ui<'a> {
     pub fn new(g: &'a Gfx, th: Theme, mouse: Option<(f32, f32)>, pressed: Option<Act>, scrolls: &'a HashMap<ScrollId, f32>) -> Ui<'a> {
-        Ui { g, th, mouse, pressed, scrolls, hits: vec![], scrolled: vec![], clip: None }
+        Ui { g, th, mouse, pressed, scrolls, hits: vec![], scrolled: vec![], rights: vec![], fields: vec![], clip: None }
     }
 
     pub fn over(&self, r: Rect) -> bool {
@@ -46,6 +50,13 @@ impl<'a> Ui<'a> {
         }
     }
 
+    /// Klik kanan di kotak ini menjalankan `act`, biasanya membuka menu.
+    pub fn right(&mut self, r: Rect, act: Act) {
+        let area = self.clip.map_or(r, |c| c.cross(&r));
+        if area.w > 0.0 && area.h > 0.0 {
+            self.rights.push(Hit { area, act });
+        }
+    }
     pub fn strong(&self, size: f32) -> Txt {
         Txt::new(size, self.th.fg).bold()
     }
@@ -180,6 +191,7 @@ impl<'a> Ui<'a> {
             self.g.frame(r.inset(0.75, 0.75), 10.0, self.th.accent, 1.5);
         }
         self.hit(r, Act::Focus(id));
+        self.fields.push((id, r, lines));
         let inner = r.inset(13.0, if lines { 9.0 } else { 0.0 });
         let t = if lines { self.plain(14.0).wrap().top() } else { self.plain(14.0) };
         if f.text.is_empty() {
