@@ -290,7 +290,7 @@ fn pages(r: &mut Rows, a: &App) {
 fn home(r: &mut Rows, s: &Settings) {
     r.head("Beranda");
     r.choice("Isi halaman", &[("Ringkas", false), ("Lengkap", true)], s.home_wide, |s, v| s.home_wide = v);
-    r.note("Mode lengkap menambahkan baris pintasan di bawah jam.");
+    r.note("Mode lengkap menambahkan teks yang terakhir disalin dan baris pintasan di bawah jam.");
     r.head("Pintasan");
     for (i, x) in s.shortcuts.iter().enumerate() {
         let item = r.item(x.name.clone(), Editor::Buttons(vec![("Hapus", Action::Set(Rc::new(move |s| drop(s.shortcuts.remove(i)))))]));

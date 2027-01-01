@@ -551,10 +551,10 @@ impl Preview {
                 w.view = View::Waiting;
                 self.serial += 1;
                 w.serial = self.serial;
-                let (path, serial, link) = (w.path.clone(), w.serial, a.link());
+                let (path, detail, serial, link) = (w.path.clone(), w.detail.clone(), w.serial, a.link());
                 std::thread::spawn(move || {
                     let (body, w, h) = load::failed(&path);
-                    link.send(crate::news::News::Part("pratinjau", Box::new(Loaded { serial, body, w, h, detail: String::new() })));
+                    link.send(crate::news::News::Part("pratinjau", Box::new(Loaded { serial, body, w, h, detail })));
                 });
             }
         }

@@ -216,6 +216,34 @@ pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str), save: &dyn Fn(&crate::
         a.with::<search::Search>(|s, a| s.sample(a, text));
         shot(a, &format!("cari-{name}"));
     }
+    // Selebar panel di bar atas.
+    a.with::<search::Search>(|s, a| {
+        s.sample(a, "kal");
+        let (g, h) = (a.gfx(), s.height(a) - 50.0);
+        if let Ok(to) = crate::gfx::Surface::new(690, (h * 1.5) as i32)
+            && g.begin(&to).is_ok()
+        {
+            let scrolls = Default::default();
+            g.place(1.5, 0.0, 0.0);
+            g.fill(crate::geom::rect(0.0, 0.0, 460.0, h), 0.0, a.th.panel.fade(1.0));
+            s.paint(a, &mut Ui::new(g, a.th, None, None, &scrolls), crate::geom::rect(0.0, 0.0, 460.0, h));
+            let _ = g.end();
+            save(&to, "cari-sempit");
+        }
+    });
+    a.page = Page::Home;
+    shot(a, "beranda-salinan");
+    a.set.home_wide = true;
+    shot(a, "beranda-lengkap");
+    a.set.shortcuts.extend((1..=6).map(|i| crate::settings::Shortcut { name: format!("Berkas {i}"), target: format!(r"D:\Kerja\{i}.xlsx"), glyph: None }));
+    (1..=6).for_each(|i| crate::win::icons::sample(&format!(r"D:\Kerja\{i}.xlsx"), 64));
+    let history = a.part_mut::<shelf::Shelf>().map(|s| std::mem::take(&mut s.history));
+    shot(a, "beranda-lengkap-kosong");
+    if let (Some(s), Some(h)) = (a.part_mut::<shelf::Shelf>(), history) {
+        s.history = h;
+    }
+    a.set.home_wide = false;
+    a.set.shortcuts.truncate(3);
     a.page = Page::Notifications;
     a.set.windows_notifications = true;
     shot(a, "notifikasi-menyala");

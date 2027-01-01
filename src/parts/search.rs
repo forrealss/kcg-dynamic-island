@@ -361,7 +361,7 @@ impl Part for Search {
 fn file(path: String, query: &str) -> Found {
     let name = name_of(&path).to_owned();
     let folder = path[..path.len() - name.len()].trim_end_matches('\\');
-    // "C:" saja berarti folder lain; disknya ditulis "C:\\".
+    // "C:" saja berarti folder lain, jadi garis miringnya dikembalikan.
     let folder = if folder.ends_with(':') { format!("{folder}\\") } else { folder.to_owned() };
     Found { score: (score(&name, query) - 40).max(100), title: name, detail: folder, glyph: "\u{E8A5}", icon: Some(path.clone()), run: Run::Open(path) }
 }
