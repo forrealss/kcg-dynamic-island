@@ -61,6 +61,15 @@ fn plural(code: &str, n: i64) -> usize {
     }
 }
 
+/// Teks tampilan untuk di tengah kalimat, dengan huruf pertama kecil.
+pub fn inline(text: &str) -> String {
+    let mut c = text.chars();
+    match (c.next(), c.clone().next()) {
+        (Some(a), Some(b)) if !b.is_uppercase() => a.to_lowercase().chain(c).collect(),
+        _ => text.to_owned(),
+    }
+}
+
 /// Menerjemahkan pola seperti "{0} menit lagi {1}", lalu mengisinya.
 pub fn f(pattern: &str, values: &[&dyn std::fmt::Display]) -> String {
     let values: Vec<String> = values.iter().map(|v| v.to_string()).collect();

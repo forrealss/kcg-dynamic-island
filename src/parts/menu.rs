@@ -22,6 +22,8 @@ pub struct Item {
     pub off: bool,
     pub danger: bool,
     pub sub: Vec<Item>,
+    /// Butuh klik kedua dalam tiga detik, untuk yang menutup pekerjaan pengguna.
+    pub confirm: bool,
     line: bool,
 }
 
@@ -46,6 +48,9 @@ impl Item {
     }
     pub fn enabled(self, on: bool) -> Item {
         Item { off: !on, ..self }
+    }
+    pub fn twice(self) -> Item {
+        Item { confirm: true, ..self }
     }
     pub fn red(self) -> Item {
         Item { danger: true, ..self }
@@ -72,6 +77,8 @@ pub struct Menu {
     k: f32,
     held: bool,
     opened: f64,
+    /// Pilihan yang menunggu klik kedua: panel, baris, dan waktunya.
+    armed: Option<(usize, usize, f64)>,
 }
 
 const EDGE: f32 = 10.0;
@@ -87,7 +94,8 @@ impl Menu {
     /// `side` adalah tepi kiri induknya untuk anak menu yang tidak muat di kanan.
     fn push(&mut self, a: &App, items: Vec<Item>, x: i32, y: i32, up: bool, side: Option<i32>) {
         let g = a.gfx();
-        let wide = items.iter().map(|i| g.width(&i.label, crate::gfx::Txt::new(13.0, a.th.fg))).fold(120.0, f32::max).min(420.0) + 76.0 + EDGE * 2.0;
+        let long = |i: &Item| g.width(&if i.confirm { crate::lang::f("Klik lagi untuk {0}", &[&i.label]) } else { i.label.clone() }, crate::gfx::Txt::new(13.0, a.th.fg));
+        let wide = items.iter().map(long).fold(120.0, f32::max).min(420.0) + 76.0 + EDGE * 2.0;
         let tall = items.iter().map(Item::tall).sum::<f32>() + 12.0 + EDGE * 2.0;
         let (w, h) = ((wide * self.k) as i32, (tall * self.k) as i32);
         let all = window::monitors();
@@ -129,13 +137,17 @@ impl Menu {
                 g.fill(rect(b.x + 8.0, b.cy() - 0.5, b.w - 16.0, 1.0), 0.0, th.track);
                 continue;
             }
-            if p.over == Some(i) && !item.off {
+            let armed = self.armed.is_some_and(|x| (x.0, x.1) == (at, i));
+            if armed {
+                g.fill(b, 8.0, crate::theme::DEEP_RED);
+            } else if p.over == Some(i) && !item.off {
                 g.fill(b, 8.0, th.hover);
             }
-            let c = if item.off { th.faint } else if item.danger { rgb(0xFF5A52) } else { th.fg };
+            let c = if armed { crate::theme::WHITE } else if item.off { th.faint } else if item.danger { rgb(0xFF5A52) } else { th.fg };
             let icon = if item.on { "\u{E73E}" } else { item.icon };
             g.text(icon, rect(b.x + 8.0, b.y, 18.0, b.h), crate::gfx::Txt::icon(14.0, c).center());
-            g.text(&item.label, rect(b.x + 34.0, b.y, b.w - 58.0, b.h), crate::gfx::Txt::new(13.0, c));
+            let label = if armed { crate::lang::f("Klik lagi untuk {0}", &[&crate::lang::inline(&item.label)]) } else { item.label.clone() };
+            g.text(&label, rect(b.x + 34.0, b.y, b.w - 58.0, b.h), crate::gfx::Txt::new(13.0, c));
             if !item.sub.is_empty() {
                 g.text("\u{E76C}", rect(b.right() - 22.0, b.y, 14.0, b.h), crate::gfx::Txt::icon(10.0, th.dim).center());
             }
@@ -146,6 +158,7 @@ impl Menu {
     }
     fn close(&mut self, a: &mut App, now: f64) {
         self.panels.clear();
+        self.armed = None;
         if std::mem::take(&mut self.held) {
             a.release(now);
         }
@@ -163,6 +176,10 @@ impl Part for Menu {
     fn step(&mut self, a: &mut App, now: f64) {
         if self.panels.is_empty() || now - self.opened < 120.0 {
             return;
+        }
+        if self.armed.is_some_and(|x| now - x.2 > 3000.0) {
+            let at = self.armed.take().map_or(0, |x| x.0);
+            self.draw(a, at);
         }
         let (x, y) = window::cursor();
         let inside = self.panels.iter().any(|p| x >= p.x && y >= p.y && x < p.x + p.w && y < p.y + p.h);
@@ -200,9 +217,18 @@ impl Part for Menu {
                 self.draw(a, at);
             }
             Pane::Up(_, y) | Pane::Right(_, y) => {
-                if let Some(i) = self.at(at, y).map(|i| self.panels[at].items[i].clone())
-                    && let (Some(call), false) = (i.call, i.off)
-                {
+                let Some(n) = self.at(at, y) else { return true };
+                let i = self.panels[at].items[n].clone();
+                if let (Some(call), false) = (i.call, i.off) {
+                    // Klik ganda bukan persetujuan: klik keduanya diabaikan.
+                    let waited = now - self.armed.map_or(self.opened, |x| x.2) > 500.0;
+                    if i.confirm && !(waited && self.armed.is_some_and(|x| (x.0, x.1) == (at, n))) {
+                        if self.armed.is_none_or(|x| (x.0, x.1) != (at, n)) && waited {
+                            self.armed = Some((at, n, now));
+                            self.draw(a, at);
+                        }
+                        return true;
+                    }
                     self.close(a, now);
                     a.order(call);
                 }
@@ -211,6 +237,15 @@ impl Part for Menu {
         }
         true
     }
+}
+
+/// Pilihan daya, sama di Menu Mulai, Dock, dan tempat lain.
+pub fn power_items() -> Vec<Item> {
+    [("\u{E72E}", "Kunci"), ("\u{E708}", "Tidur"), ("\u{F3B1}", "Keluar akun"), ("\u{E777}", "Mulai ulang"), ("\u{E7E8}", "Matikan")]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (icon, label))| Item { confirm: i > 1, ..Item::new(icon, crate::lang::t(label), ("app", "daya", i as i64)) })
+        .collect()
 }
 
 impl App {

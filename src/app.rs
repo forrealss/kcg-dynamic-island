@@ -111,6 +111,8 @@ pub struct App {
     pub parts: Vec<Option<Box<dyn Part>>>,
     /// Perubahan setelan yang dibuat sebuah fitur, untuk dikabarkan kepadanya setelah perintahnya selesai.
     pub owed: Vec<(usize, Settings)>,
+    /// Perintah untuk fitur yang sedang sibuk.
+    pub later: Vec<Call>,
     /// Semua halaman sedang ditampilkan sebagai ubin.
     pub show_all: bool,
     /// Kolom ketik yang terakhir digambar.
@@ -253,6 +255,7 @@ impl App {
             options: None,
             parts: parts::all(&store),
             owed: vec![],
+            later: vec![],
             show_all: false,
             fields_at: vec![],
             rights: vec![],
@@ -831,6 +834,35 @@ impl App {
     }
     pub fn hwnd(&self) -> HWND {
         self.win.hwnd
+    }
+    /// Menjalankan pilihan daya yang sudah disetujui.
+    pub fn power_now(&mut self, d: Daya) {
+        self.save_note();
+        self.ctl.close();
+        if cfg!(test) {
+            return;
+        }
+        match d {
+            Daya::Lock => shell::lock(),
+            Daya::Sleep => shell::sleep(),
+            Daya::SignOut => shell::sign_out(),
+            Daya::Restart => shell::restart(),
+            Daya::ShutDown => shell::shut_down(),
+        }
+    }
+    /// Notch tidak terlihat, misalnya karena ada aplikasi satu layar penuh.
+    pub fn hidden(&self) -> bool {
+        self.look == Look::Hidden
+    }
+    /// Mata notch terpejam selama kata sandi diketik.
+    pub fn shut_eyes(&mut self, on: bool) {
+        let now = self.now();
+        self.eyes.shut_for(on, now, self.ms(if on { 170.0 } else { 260.0 }));
+        self.dirty = true;
+    }
+    /// Saluran ke pengatur volume.
+    pub fn audio_to(&self) -> Option<Sender<audio::Ask>> {
+        self.audio.clone()
     }
     pub fn read_radios(&self) {
         radio::run(self.link.clone(), None);
@@ -1652,15 +1684,7 @@ impl App {
                     }
                     return;
                 }
-                self.save_note();
-                self.ctl.close();
-                match d {
-                    Daya::Lock => shell::lock(),
-                    Daya::Sleep => shell::sleep(),
-                    Daya::SignOut => shell::sign_out(),
-                    Daya::Restart => shell::restart(),
-                    Daya::ShutDown => shell::shut_down(),
-                }
+                self.power_now(d);
             }
 
             Act::Kind(k) => self.kind = k,
@@ -1744,7 +1768,7 @@ impl App {
                 (self.city, self.cities, self.weather) = (false, None, None);
                 match self.picking {
                     Picking::Weather => self.set.weather_place = Some(p).filter(|p| self.set.place.as_ref() != Some(p)),
-                    Picking::Worship => self.set.place = Some(p),
+                    Picking::Worship => (self.set.place, self.set.place_auto) = (Some(p), false),
                 }
                 self.save();
                 self.ensure_weather(true);
@@ -2089,7 +2113,7 @@ fn sample_tools(a: &mut App) {
 fn gaya(a: &mut App, to: &Path) {
     use crate::settings::*;
     let base = Settings { place: a.set.place.clone(), ..Default::default() };
-    let changes: [(&str, bool, Page, fn(&mut App)); 12] = [
+    let changes: [(&str, bool, Page, fn(&mut App)); 13] = [
         ("melayang", false, Page::Home, |a| (a.set.style, a.set.ring, a.set.ring_percent) = (NotchStyle::Floating, StatusRing::Battery, true)),
         ("melayang-buka", true, Page::Home, |a| (a.set.style, a.set.home_wide) = (NotchStyle::Floating, true)),
         ("gradasi", true, Page::Timer, |a| (a.set.theme, a.set.surface_fill, a.set.surface_grain, a.set.pomodoro_style, a.kind) = (NotchTheme::Custom, SurfaceFill::Full, 60, PomodoroStyle::Wheel, Clockwork::Pomodoro)),
@@ -2101,6 +2125,10 @@ fn gaya(a: &mut App, to: &Path) {
         }),
         ("mata", false, Page::Home, |a| a.set.idle_eyes = true),
         ("mata-klasik", false, Page::Home, |a| (a.set.idle_eyes, a.set.eye_style) = (true, EyeStyle::Classic)),
+        ("mata-terpejam", false, Page::Home, |a| {
+            a.set.idle_eyes = true;
+            a.shut_eyes(true);
+        }),
         ("minimal", false, Page::Home, |a| (a.set.notch_minimal, a.look) = (true, Look::Minimal)),
         ("tipis", false, Page::Home, |a| a.look = Look::Thin),
         ("hud-volume", false, Page::Home, |a| a.hud = Some((Hud::volume(0.62, false), f64::MAX))),
