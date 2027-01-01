@@ -113,11 +113,17 @@ impl Surface {
         }
     }
 
-    /// Isi pikselnya (BGRA), untuk pemeriksaan tampilan.
+    /// Isi pikselnya (BGRA), baris atas lebih dulu.
     pub fn pixels(&self) -> &[u8] {
         unsafe {
             let _ = GdiFlush();
-            std::slice::from_raw_parts(self.bits, (self.w * self.h * 4) as usize)
+            std::slice::from_raw_parts(self.bits, self.w as usize * self.h as usize * 4)
+        }
+    }
+    pub fn pixels_mut(&mut self) -> &mut [u8] {
+        unsafe {
+            let _ = GdiFlush();
+            std::slice::from_raw_parts_mut(self.bits, self.w as usize * self.h as usize * 4)
         }
     }
 }

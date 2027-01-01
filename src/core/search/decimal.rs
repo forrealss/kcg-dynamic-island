@@ -19,6 +19,7 @@ pub struct Style {
     pub group: String,
 }
 
+#[cfg(test)]
 impl Style {
     pub fn new(point: &str, group: &str) -> Style {
         Style { point: point.into(), group: group.into() }

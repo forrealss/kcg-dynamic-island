@@ -2,6 +2,11 @@
 fn main() {
     println!("cargo:rerun-if-changed=aset/hanzdeck.ico");
     println!("cargo:rerun-if-changed=build.rs");
+    // Baru dimuat saat pratinjau PDF, video, atau suara dibuka: memorinya hemat, dan programnya tetap jalan di Windows N yang tidak punya Media Foundation.
+    for dll in ["d3d11.dll", "mfplat.dll", "windows.data.pdf.dll"] {
+        println!("cargo:rustc-link-arg=/DELAYLOAD:{dll}");
+    }
+    println!("cargo:rustc-link-arg=delayimp.lib");
     let mut res = winresource::WindowsResource::new();
     res.set_icon("aset/hanzdeck.ico").set("ProductName", "HanzDeck").set("FileDescription", "HanzDeck");
     res.set_manifest(

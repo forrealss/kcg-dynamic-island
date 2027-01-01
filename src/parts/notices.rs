@@ -441,6 +441,47 @@ mod tests {
     }
 
     #[test]
+    fn yang_terlewat_ditandai_sampai_dilihat() {
+        super::super::trial("terlewat", |a| {
+            a.set.quiet_mode = true;
+            a.announce(Alert { persistent: true, ..Alert::new("", "Timer selesai", "") }, 0.0);
+            a.announce(Alert::new("", "Minum", ""), 0.0);
+            assert_eq!((a.alerts_today().count(), a.missed(), a.alert.is_none()), (2, 1, true), "mode tenang tetap mencatat");
+            a.with::<Notices>(|n, a| {
+                n.opened(a, 0.0);
+                n.closed(a, 0.0);
+                assert_eq!(a.missed(), 1, "halamannya hanya tampil sendiri sebentar");
+                n.selected(a, 0.0);
+                n.closed(a, 0.0);
+                assert_eq!(a.missed(), 0);
+                n.act(a, "bersihkan", 0, 0.0);
+                assert!(n.lines(a).is_empty());
+            });
+        });
+    }
+
+    #[test]
+    fn notifikasi_baru_menjadi_kartu() {
+        super::super::trial("kartu", |a| {
+            a.set.windows_notifications = true;
+            let now = clock::local();
+            let arrive = |a: &mut App, all: Vec<Notice>| a.with::<Notices>(|n, a| n.arrived(a, all, 0.0));
+            arrive(a, vec![notice(1, "Surat", now)]);
+            assert!(a.alert.is_none(), "yang sudah ada sebelum HanzDeck berjalan tidak dimunculkan");
+            arrive(a, vec![notice(2, "Obrolan", now), notice(1, "Surat", now)]);
+            let card = a.alert.take().unwrap();
+            assert_eq!((card.title.as_str(), card.click, card.logged), ("Judul", Some(("notifikasi", "buka", 2)), false));
+            a.set.notification_preview = false;
+            arrive(a, vec![notice(3, "Obrolan", now)]);
+            let card = a.alert.take().unwrap();
+            assert_eq!((card.title.as_str(), card.text.as_str()), ("Obrolan", "Notifikasi baru"));
+            assert_eq!(a.part::<Notices>().unwrap().today(a).len(), 1);
+            a.change(|s| s.windows_notifications = false);
+            assert!(a.part::<Notices>().unwrap().items.is_empty(), "isinya tidak disimpan setelah dimatikan");
+        });
+    }
+
+    #[test]
     fn hanya_yang_baru_dan_tidak_dibisukan_yang_dimunculkan() {
         let s = Settings { muted_apps: vec!["Permainan".into()], ..Default::default() };
         let fresh = vec![notice(6, "Obrolan", 1000), notice(5, "HanzDeck", 1000), notice(4, "Permainan", 999), notice(3, "Surat", 998), notice(2, "Kalender", 990), notice(1, "Obrolan", 985), notice(0, "Surat", 900)];
