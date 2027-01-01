@@ -3,6 +3,8 @@
 //! Setiap fitur adalah satu `Part` di berkasnya sendiri. Keadaannya disimpan di dalam dirinya, perintahnya datang
 //! sebagai `Act::Part(nama, perintah, angka)`, dan hasil kerja thread latar sebagai `News::Part(nama, isi)`.
 //! Untuk menambah fitur: buat berkasnya, lalu daftarkan di `all`.
+pub mod chat;
+pub mod coding;
 pub mod color;
 pub mod menu;
 pub mod notices;
@@ -10,6 +12,7 @@ pub mod prompter;
 pub mod search;
 pub mod shelf;
 pub mod tasks;
+pub mod translate;
 
 use crate::{
     FieldId, Page,
@@ -17,6 +20,7 @@ use crate::{
     geom::Rect,
     options::Rows,
     settings::Settings,
+    theme::Color,
     ui::Ui,
     win::window::Pane,
 };
@@ -52,6 +56,11 @@ pub trait Part: Any {
     /// Tombol lain selama mengetik, misalnya panah atau Esc; benar bila sudah ditangani.
     fn key(&mut self, a: &mut App, field: FieldId, key: u16, now: f64) -> bool {
         false
+    }
+
+    /// Banyaknya huruf yang muat di kolom ketiknya; None memakai batas umum.
+    fn most(&self, field: FieldId) -> Option<usize> {
+        None
     }
 
     /// Tempat yang mencatat `Act::Part(nama, what, n)` ditekan lalu ditarik; benar bila menjadi seretan, jadi bukan klik lagi.
@@ -92,6 +101,15 @@ pub trait Part: Any {
         None
     }
 
+    /// Titik status di notch tertutup, di sebelah kegiatan lain: warnanya, teks singkatnya, dan apakah perlu segera dilihat.
+    fn light(&self, a: &App) -> Option<(Color, String, bool)> {
+        None
+    }
+    /// Teks terakhir yang disalin pengguna, bila fitur ini mencatat riwayat salinan.
+    fn copied(&self, a: &App) -> Option<String> {
+        None
+    }
+
     /// Bagian Pengaturan yang diisi fitur ini, dan barisnya.
     fn sections(&self) -> &'static [&'static str] {
         &[]
@@ -109,6 +127,9 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(prompter::Prompter::new(store.0.clone()))),
         Some(Box::new(color::ColorCamera::default())),
         Some(Box::new(tasks::TaskAlerts::default())),
+        Some(Box::new(chat::Chat::new(&store.0))),
+        Some(Box::new(translate::Translate::default())),
+        Some(Box::new(coding::Coding::new(&store.0))),
     ]
 }
 
@@ -166,6 +187,7 @@ impl App {
                     self.open_page(p, now);
                 }
             }
+            "hentikan-suara" => self.stop_adzan(),
             "pengaturan" => self.open_options(crate::options::SECTIONS.get(n as usize).filter(|_| n > 0).map(|s| s.title)),
             _ => {}
         }
@@ -175,7 +197,7 @@ impl App {
     }
     /// Halaman ini sudah bisa dipakai.
     pub fn has_page(&self, page: Page) -> bool {
-        crate::pages::core_page(page) || self.page_part(page).is_some()
+        crate::pages::core_page(page) || self.owned.contains(&page)
     }
     /// Halaman yang tampil, sesuai urutan pengguna.
     pub fn shown_pages(&self) -> Vec<Page> {

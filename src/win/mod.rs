@@ -14,6 +14,7 @@ pub mod media;
 pub mod notices;
 pub mod radio;
 pub mod region;
+pub mod secrets;
 pub mod shell;
 pub mod sound;
 pub mod speech;

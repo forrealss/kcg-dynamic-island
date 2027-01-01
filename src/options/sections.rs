@@ -72,7 +72,11 @@ impl Rows {
         self.0.push(Row::Header(t));
     }
     pub fn note(&mut self, t: &'static str) {
-        self.0.push(Row::Note(t));
+        self.0.push(Row::Note(t.into()));
+    }
+    /// Keterangan yang isinya berubah-ubah; sudah diterjemahkan oleh pemanggilnya.
+    pub fn tell(&mut self, text: String) {
+        self.0.push(Row::Note(text.into()));
     }
     pub fn item(&mut self, label: impl Into<String>, editor: Editor) -> &mut Item {
         self.0.push(Row::Item(Item { label: label.into(), note: None, icon: None, grip: None, editor }));
@@ -262,9 +266,11 @@ fn bar(r: &mut Rows, s: &Settings) {
     r.toggle("Melirik ke arah kursor", s.eyes_follow, |s, v| s.eyes_follow = v);
     r.head("Kegiatan di tengah");
     r.note("Kegiatan yang sedang berlangsung tampil di sebelah isi slot tengah.");
+    r.toggle("Status AI coding", s.show_ai_in_bar, |s, v| s.show_ai_in_bar = v);
     r.toggle("Timer yang berjalan", s.show_timer_in_bar, |s, v| s.show_timer_in_bar = v);
     r.toggle("Lagu yang diputar", s.show_music_in_bar, |s, v| s.show_music_in_bar = v);
     r.toggle("Lirik menggantikan judul lagu", s.lyrics_in_bar, |s, v| s.lyrics_in_bar = v);
+    r.note("Selama lagu diputar, status AI cukup berupa titik, kecuali bila butuh jawabanmu.");
     r.head("Notch minimal");
     r.toggle("Hanya tampilkan jam", s.notch_minimal, |s, v| s.notch_minimal = v);
     r.toggle("Logo kecil di notch minimal dan tipis", s.thin_logo, |s, v| s.thin_logo = v);
@@ -422,9 +428,12 @@ fn worship(r: &mut Rows, s: &Settings) {
             r.range("Panjang takbir dari awal berkas", (5, 60, 1), s.prayer_takbir_seconds, seconds, |s, v| s.prayer_takbir_seconds = v);
         }
         r.toggle("Jeda musik selama azan diputar", s.prayer_pause_music, |s, v| s.prayer_pause_music = v);
-        r.range("Volume suara", (0, 100, 5), s.prayer_volume, percent, |s, v| s.prayer_volume = v);
     }
     r.note("HanzDeck tidak menyertakan rekaman azan. Pilih berkas azan milik Anda bila ingin memakainya.");
+    r.toggle("Ucapkan pengingatnya", s.prayer_voice, |s, v| s.prayer_voice = v);
+    if s.prayer_voice || matches!(s.prayer_sound, PrayerSound::File | PrayerSound::Takbir) {
+        r.range("Volume suara", (0, 100, 5), s.prayer_volume, percent, |s, v| s.prayer_volume = v);
+    }
     if s.worship == WorshipMode::Prayer {
         r.head("Koreksi waktu");
         const SET: [fn(&mut Settings, i32); 7] = [
@@ -475,6 +484,8 @@ fn about(r: &mut Rows) {
         ("Cuaca", "Koordinat kota yang Anda pilih dikirim ke Open-Meteo, paling sering tiap 30 menit."),
         ("Pencarian kota", "Nama kota yang diketik dikirim ke Open-Meteo."),
         ("Lirik", "Judul, artis, album, dan durasi lagu dikirim ke lrclib.net. Bisa dimatikan di Musik dan lirik."),
+        ("Tanya AI", "Pertanyaan dikirim ke penyedia yang Anda pilih, dengan kunci Anda sendiri."),
+        ("Terjemahan", "Teksnya dikirim ke penyedia AI yang Anda pilih, dengan kunci Anda sendiri."),
     ] {
         r.item(name, Editor::None).note = Some(note);
     }

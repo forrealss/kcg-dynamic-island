@@ -8,7 +8,7 @@ use crate::{
     motion::Ease,
     pages,
     settings::{EyeStyle, FullscreenMode, IdleSlot, NotchTrigger, StatusRing},
-    theme::{ORANGE, RED, Theme, WHITE, rgba},
+    theme::{Color, ORANGE, RED, Theme, WHITE, rgba},
     win::window,
 };
 
@@ -209,6 +209,19 @@ struct Activity {
     icon: &'static str,
     text: String,
     sings: bool,
+    /// Titik status sesi AI, sendirian atau di sebelah kegiatan lain.
+    dot: Option<Color>,
+}
+
+/// Kegiatan yang hanya berupa titik dan teksnya.
+const ONLY_DOT: &str = " ";
+
+impl Activity {
+    /// Ruang untuk titik, lalu sampul atau ikon, di kiri teksnya.
+    fn lead(&self) -> f32 {
+        let dot = if self.dot.is_some() { 15.0 } else { 0.0 };
+        dot + if self.icon == ONLY_DOT { 0.0 } else if self.icon.is_empty() { 28.0 } else { 20.0 }
+    }
 }
 
 /// Isi notch tertutup pada satu saat.
@@ -289,12 +302,19 @@ impl App {
         let (s, unix) = (&self.set, unix_ms());
         let music = self.track.as_ref().filter(|t| t.playing && s.show_music_in_bar);
         let note = if self.cover.is_some() { "" } else { "\u{E8D6}" };
+        // Sesi AI yang butuh jawaban mengalahkan semuanya; selain itu cukup berupa titik selama ada kegiatan lain.
+        let light = self.parts.iter().flatten().find_map(|p| p.light(self));
+        let dot = light.as_ref().map(|l| l.0);
+        let alone = |l: (Color, String, bool)| Activity { icon: ONLY_DOT, text: l.1, sings: false, dot: Some(l.0) };
+        if let Some(l) = light.clone().filter(|l| l.2) {
+            return Some(alone(l));
+        }
         if let (true, Some(t), Found::Ready(l)) = (s.lyrics_in_bar, music, &self.lyrics) {
             let at = t.now(unix) + s.lyrics_offset_ms as i64;
             let line = l.preview(at, t.length).map_or(t.title.as_str(), |i| if l.lines[i].1.is_empty() { "♪" } else { &l.lines[i].1 });
-            return Some(Activity { icon: note, text: if l.synced { line.to_owned() } else { format!("≈ {line}") }, sings: true });
+            return Some(Activity { icon: note, text: if l.synced { line.to_owned() } else { format!("≈ {line}") }, sings: true, dot });
         }
-        let plain = |icon, text| Some(Activity { icon, text, sings: false });
+        let plain = |icon, text| Some(Activity { icon, text, sings: false, dot: None });
         if let Some(t) = self.timers.running_text(unix).filter(|_| s.show_timer_in_bar) {
             return plain("\u{E916}", t);
         }
@@ -308,7 +328,7 @@ impl App {
         {
             return plain("\u{E823}", format!("{} {}", a.times[a.next].name, clock::left(at - now)));
         }
-        music.and_then(|t| plain(note, t.title.clone()))
+        music.map(|t| Activity { icon: note, text: t.title.clone(), sings: false, dot }).or_else(|| light.map(alone))
     }
 
     fn parts(&self) -> Parts {
@@ -373,8 +393,8 @@ impl App {
         }
         let extra = if p.activity.is_some() && !p.center.is_empty() { g.width(&p.center, t) + 12.0 + if self.bolt(self.set.center_slot) { 16.0 } else { 0.0 } } else { 0.0 };
         let (mut text, lead) = match &p.activity {
-            Some(a) if a.sings => (LYRIC_WIDTH, if a.icon.is_empty() { 28.0 } else { 20.0 }),
-            Some(a) => (g.width(&a.text, t).min(260.0), if a.icon.is_empty() { 28.0 } else { 20.0 }),
+            Some(a) if a.sings => (LYRIC_WIDTH, a.lead()),
+            Some(a) => (g.width(&a.text, t).min(260.0), a.lead()),
             None if p.eyes => (if self.set.eye_style == EyeStyle::Glow { 66.0 } else { 40.0 }, 0.0),
             None if p.center.is_empty() => return ((2.0 * side + 24.0).max(LEAST_WIDTH).ceil(), side, 0.0),
             None => (g.width(&p.center, t) + if self.bolt(self.set.center_slot) { 16.0 } else { 0.0 }, 0.0),
@@ -400,7 +420,7 @@ impl App {
         } else {
             (self.measure_idle(&self.g, &p).0, normal)
         };
-        let act = p.activity.as_ref().map(|a| (a.icon, a.text.as_str()));
+        let act = p.activity.as_ref().map(|a| (a.icon, a.text.as_str(), a.dot));
         let seen = format!("{:?}{greeting}|{hud:?}|{}|{}|{}|{act:?}|{:?}|{}|{}|{}", self.look, p.left, p.center, p.right, p.ring, self.stats.plugged, self.cover.as_ref().map_or(0, |c| c.0.id), p.missed);
         if seen != self.idle_seen {
             (self.idle_seen, self.dirty) = (seen, true);
@@ -492,13 +512,17 @@ impl App {
             return self.eyes.paint(g, th, self.set.eye_style, (mid.cx(), mid.cy()), now);
         }
         let Some(a) = &p.activity else { return write(&p.center, self.set.center_slot, mid.cx() - text / 2.0) };
-        let lead = if a.icon.is_empty() { 28.0 } else { 20.0 };
+        let lead = a.lead();
         let extra = if p.center.is_empty() { 0.0 } else { g.width(&p.center, t) + 12.0 + if self.bolt(self.set.center_slot) { 16.0 } else { 0.0 } };
         let x = mid.cx() - (lead + text + extra) / 2.0;
+        if let Some(c) = a.dot {
+            g.dot(x + 4.0, r.cy() + 0.5, 4.0, c);
+        }
+        let next = x + if a.dot.is_some() { 15.0 } else { 0.0 };
         if let (true, Some((pic, _))) = (a.icon.is_empty(), &self.cover) {
-            g.picture(pic, rect(x, r.cy() - 10.0, 20.0, 20.0), 5.0);
-        } else {
-            g.text(a.icon, rect(x, r.y + 1.0, 14.0, r.h), Txt::icon(13.0, th.fg));
+            g.picture(pic, rect(next, r.cy() - 10.0, 20.0, 20.0), 5.0);
+        } else if a.icon != ONLY_DOT {
+            g.text(a.icon, rect(next, r.y + 1.0, 14.0, r.h), Txt::icon(13.0, th.fg));
         }
         g.text(&a.text, rect(x + lead, r.y, text + 1.0, r.h), if a.sings { t.center() } else { t });
         if extra > 0.0 {
