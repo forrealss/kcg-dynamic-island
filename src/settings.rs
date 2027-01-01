@@ -1,8 +1,8 @@
 //! Pengaturan. Nama dan nilainya sama dengan HanzDeck versi C#, jadi berkasnya bisa saling dipakai.
-use crate::{Page, core::{keycombo, widgets}};
+use crate::{Page, core::{keycombo, safe, widgets}};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Enum yang ditulis dengan namanya, beserta daftar semua nilainya.
 macro_rules! choices {
@@ -1162,38 +1162,16 @@ pub struct Store(pub PathBuf);
 
 impl Store {
     pub fn settings(&self) -> Settings {
-        let path = self.0.join("pengaturan.json");
-        match std::fs::read_to_string(&path) {
-            Ok(text) => Settings::read(&text).unwrap_or_else(|| {
-                let _ = std::fs::rename(&path, path.with_extension("rusak"));
-                Settings::default()
-            }),
-            Err(_) => Settings::default(),
-        }
+        safe::load(&self.0.join("pengaturan.json"), |data| Settings::read(std::str::from_utf8(data).ok()?)).unwrap_or_default()
     }
     /// Berkas yang tidak bisa dibaca disisihkan, bukan ditimpa.
     pub fn load<T: DeserializeOwned + Default>(&self, name: &str) -> T {
-        let path = self.0.join(name);
-        let Ok(text) = std::fs::read_to_string(&path) else { return T::default() };
-        serde_json::from_str(&text).unwrap_or_else(|_| {
-            let _ = std::fs::rename(&path, path.with_extension("rusak"));
-            T::default()
-        })
+        safe::load(&self.0.join(name), |data| serde_json::from_slice(data).ok()).unwrap_or_default()
     }
-    /// Ditulis ke berkas sementara dulu, supaya mati listrik di tengah jalan tidak menghapus data lama.
     pub fn save<T: Serialize>(&self, name: &str, value: &T) -> bool {
         let _ = std::fs::create_dir_all(&self.0);
-        let path = self.0.join(name);
-        let draft = path.with_extension("baru");
-        serde_json::to_string(value).is_ok_and(|text| write(&draft, &text).is_ok() && std::fs::rename(&draft, &path).is_ok())
+        serde_json::to_vec(value).is_ok_and(|data| safe::save(&self.0.join(name), &data))
     }
-}
-
-fn write(path: &Path, text: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut f = std::fs::File::create(path)?;
-    f.write_all(text.as_bytes())?;
-    f.sync_all()
 }
 
 #[cfg(test)]

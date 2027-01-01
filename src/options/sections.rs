@@ -223,6 +223,7 @@ fn general(r: &mut Rows, a: &App) {
     r.action("Simpan tata letak ini ke berkas", "Ekspor", Cmd::Export);
     r.action("Pakai tata letak dari berkas", "Impor", Cmd::Import);
     r.note("Berkasnya tidak memuat kalender, lokasi, catatan, API key, atau data pribadi lain.");
+    crate::parts::backup::rows(r, a);
 }
 
 fn look(r: &mut Rows, a: &App) {
@@ -566,7 +567,7 @@ fn music(r: &mut Rows, s: &Settings) {
 
 fn about(r: &mut Rows, a: &App) {
     r.head("Tentang");
-    r.item(concat!("HanzDeck Rust ", env!("CARGO_PKG_VERSION")), Editor::None);
+    crate::parts::update::rows(r, a);
     r.action("Pengaturan, tugas, dan catatan tersimpan di folder ini", "Buka folder", Cmd::DataFolder);
     if crate::errors::file(&a.store().0).exists() {
         r.action("Catatan galat, hanya tersimpan di komputer ini", "Buka", Cmd::Errors);
@@ -582,6 +583,7 @@ fn about(r: &mut Rows, a: &App) {
         ("Tanya AI", "Pertanyaan dikirim ke penyedia yang Anda pilih, dengan kunci Anda sendiri."),
         ("Terjemahan", "Teksnya dikirim ke penyedia AI yang Anda pilih, dengan kunci Anda sendiri."),
         ("Konversi mata uang", "Kurs harian diambil dari exchangerate-api.com setelah Anda mengetik konversi. Angkanya tidak ikut dikirim."),
+        ("Pembaruan", "Sekali sehari versi terbaru ditanyakan ke GitHub. Data Anda tidak ikut dikirim."),
     ] {
         r.item(name, Editor::None).note = Some(note);
     }

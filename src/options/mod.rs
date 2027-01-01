@@ -54,6 +54,8 @@ pub enum Editor {
     Choice { options: Vec<(String, Set)>, now: Option<usize> },
     Range { min: i32, max: i32, step: i32, value: i32, show: fn(i32) -> String, set: SetNumber, enabled: bool },
     Buttons(Vec<(&'static str, Action)>),
+    /// Satu tombol yang namanya berubah-ubah, dan mati selama pekerjaannya berjalan. Namanya sudah diterjemahkan.
+    Press { label: String, on: bool, call: Call },
     Accent(usize),
     Color { now: String, set: SetText },
     Entry { now: String, hint: &'static str, set: SetText, valid: fn(&str) -> bool },
@@ -764,8 +766,8 @@ impl App {
                     self.change(|s| set(s, BACK[n].1.into()));
                 }
             }
-            Hit::Button(row, _) if matches!(item(row).map(|i| &i.editor), Some(Editor::Ask { .. } | Editor::Listed { .. })) => {
-                if let Some(Editor::Ask { button: (_, call), enabled: true, .. } | Editor::Listed { remove: call, .. }) = item(row).map(|i| &i.editor) {
+            Hit::Button(row, _) if matches!(item(row).map(|i| &i.editor), Some(Editor::Ask { .. } | Editor::Listed { .. } | Editor::Press { .. })) => {
+                if let Some(Editor::Ask { button: (_, call), enabled: true, .. } | Editor::Listed { remove: call, .. } | Editor::Press { call, on: true, .. }) = item(row).map(|i| &i.editor) {
                     self.order(*call);
                 }
             }
@@ -1216,6 +1218,7 @@ impl Options {
                     self.hits.push((b, Hit::Slide(i)));
                 }
             }
+            Editor::Press { label, on, .. } => self.button(g, look, rect(editor.x, mid - 15.5, editor.w, 31.0), label, Hit::Button(i, 0), *on),
             Editor::Buttons(all) => {
                 let mut x = editor.x;
                 for (n, (label, _)) in all.iter().enumerate() {
@@ -1424,6 +1427,7 @@ fn editor_width(g: &Gfx, e: &Editor, room: f32) -> f32 {
         Editor::Listed { .. } => 88.0,
         Editor::Choice { options, .. } => options.iter().map(|o| g.width(&o.0, Txt::new(13.5, WHITE)) + 52.0).fold(222.0, f32::max).min(320.0).min(room * 0.6),
         Editor::Range { min, max, value, show, .. } => 166.0 + [*min, *max, *value].iter().map(|v| g.width(&show(*v), Txt::new(13.0, WHITE).bold())).fold(62.0, f32::max),
+        Editor::Press { label, .. } => button_width(g, label),
         Editor::Buttons(all) => all.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>() - 8.0,
         Editor::Accent(_) => 206.0,
         Editor::Turn { .. } => 46.0,

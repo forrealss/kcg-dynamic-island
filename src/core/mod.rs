@@ -1,5 +1,6 @@
 //! Logika tanpa tampilan dan tanpa Windows, supaya mudah diuji.
 pub mod agenda;
+pub mod backups;
 pub mod chat;
 pub mod coding;
 pub mod colors;
@@ -20,8 +21,10 @@ pub mod pixels;
 pub mod prayer;
 pub mod preview;
 pub mod quick;
+pub mod release;
 pub mod reminders;
 pub mod repeat;
+pub mod safe;
 pub mod script;
 pub mod search;
 pub mod sha256;

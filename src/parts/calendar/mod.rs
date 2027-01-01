@@ -1,7 +1,7 @@
 //! Kalender: libur, acara dari berkas .ics dan langganan iCalendar, serta tugas berjadwal.
 //!
 //! Alamat langganan bisa membuka isi kalender pribadi, jadi disimpan di Credential Manager, bukan di berkas pengaturan.
-mod feed;
+pub mod feed;
 mod page;
 
 use super::Part;
