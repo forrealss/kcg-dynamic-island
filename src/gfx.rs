@@ -288,7 +288,7 @@ impl Gfx {
     }
 
     /// Bidang bersudut banyak, misalnya daerah di bawah garis grafik.
-    pub fn shape(&self, points: &[(f32, f32)], c: Color) {
+    pub fn polygon(&self, points: &[(f32, f32)], c: Color) {
         let [first, rest @ ..] = points else { return };
         let _ = self.path(
             |p| unsafe {

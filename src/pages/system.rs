@@ -3,14 +3,9 @@ use crate::{
     Act, Page,
     app::App,
     clock,
-    core::{
-        hardware::{HardwareState, degrees, grouped, joined, number},
-        weather,
-    },
+    core::weather::degrees,
     geom::{Rect, rect},
     gfx::Txt,
-    lang::t,
-    parts::sensor::{MOST_GPUS, Sensors},
     settings::Shortcut,
     theme::RED,
     ui::Ui,
@@ -67,7 +62,7 @@ pub fn home(a: &App, ui: &mut Ui, r: Rect) {
 
     // Ringkasan hari ini; tiap bagian membuka halamannya.
     let left = a.tasks.left_today(local);
-    let degrees = |t: f64| weather::degrees(t, a.set.fahrenheit);
+    let degrees = |t: f64| degrees(t, a.set.fahrenheit);
     let mut parts = vec![(Page::Tasks, "\u{E9D5}", if left == 0 { "Tidak ada tugas hari ini".into() } else { format!("{left} tugas hari ini") })];
     if let Some(x) = a.worship() {
         let t = &x.times[x.next];
@@ -102,11 +97,16 @@ pub fn sky_icon(sky: crate::core::weather::Sky, day: bool) -> &'static str {
 
 /// Satu baris lebih tinggi bila putaran kipasnya terbaca.
 pub fn height(a: &App) -> f32 {
-    if a.part::<Sensors>().is_some_and(|s| s.hardware().fan_rpm().is_some()) { 236.0 } else { 214.0 }
+    if a.part::<crate::parts::sensor::Sensors>().is_some_and(|s| s.hardware().fan_rpm().is_some()) { 236.0 } else { 214.0 }
 }
 
 /// Beban dan suhu prosesor, kartu grafis, memori, dan baterai.
 pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
+    use crate::{
+        core::hardware::{HardwareState, degrees, grouped, joined, number},
+        lang::t,
+        parts::sensor::{MOST_GPUS, Sensors},
+    };
     let Some(sensors) = a.part::<Sensors>() else { return };
     sensors.want();
     let (s, h, gb) = (&a.stats, sensors.hardware(), t("GB"));

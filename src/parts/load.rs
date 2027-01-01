@@ -35,7 +35,13 @@ use std::{
     sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     time::Duration,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetDoubleClickTime, VK_ESCAPE, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
+use windows::Win32::{
+    Foundation::POINT,
+    UI::{
+        Input::KeyboardAndMouse::{GetAsyncKeyState, GetDoubleClickTime, VK_ESCAPE, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON},
+        WindowsAndMessaging::WindowFromPoint,
+    },
+};
 
 const WIDTH: f32 = 316.0;
 /// Ruang kosong di sekeliling kartunya, dan jarak isi dari tepi kartunya.
@@ -232,11 +238,23 @@ pub fn open_load(a: &mut App, item: BarItem, monitor: &Monitor, area: Place, abo
     });
 }
 
+#[allow(dead_code)]
 impl App {
     /// Panel beban sedang terbuka di layar ini, jadi bar atau Dock di sana tidak boleh bersembunyi.
-    #[allow(dead_code)]
     pub fn load_on(&self, device: &str) -> bool {
         self.part::<Load>().and_then(|l| l.panel.as_ref()).is_some_and(|p| !p.leaving && p.monitor.device == device)
+    }
+    /// Menutup panel beban; benar bila tadinya terbuka. Untuk bar dan Dock saat tombol mouse ditekan di sana,
+    /// karena klik pertama di luar panel hanya menutupnya.
+    pub fn close_load(&mut self) -> bool {
+        let (now, mut open) = (self.now(), false);
+        self.with_part("beban", |p, a| {
+            if let Some(l) = (p as &mut dyn Any).downcast_mut::<Load>() {
+                open = l.panel.as_ref().is_some_and(|p| !p.leaving);
+                l.close(a, true, now);
+            }
+        });
+        open
     }
 }
 
@@ -516,7 +534,7 @@ impl Panel {
                 if graph.series.len() == 1 {
                     let floor = r.bottom() - SIDE;
                     let under: Vec<_> = [(run[0].0, floor)].into_iter().chain(run.iter().copied()).chain([(run[run.len() - 1].0, floor)]).collect();
-                    g.shape(&under, c.fade(0.14));
+                    g.polygon(&under, c.fade(0.14));
                 }
                 g.curve(&run, c, 2.0);
             }
@@ -723,7 +741,9 @@ impl Part for Load {
             if x >= l && y >= t && x < l + w && y < t + h {
                 self.closed = Some((p.item, now));
             }
-            self.close(a, true, now);
+            // Jendela aplikasi lain mengambil fokusnya sendiri; bar, Dock, dan notch tidak, jadi fokusnya dikembalikan dari sini.
+            let under = unsafe { WindowFromPoint(POINT { x, y }) };
+            self.close(a, appwindows::process_of(under.0 as isize) == std::process::id(), now);
         }
     }
     fn moving(&self, now: f64) -> bool {
@@ -992,6 +1012,7 @@ mod tests {
         assert!(!a.load_on("uji"));
         open_load(&mut a, BarItem::Ram, &screen(), ICON, false, 1450.0);
         assert!(with(&mut a, |l, _| l.panel.as_ref().unwrap().item == BarItem::Ram), "angka lain menggantikannya");
+        assert!(a.close_load() && !a.close_load() && !a.load_on("uji"));
         let _ = std::fs::remove_dir_all(a.folder());
     }
 }

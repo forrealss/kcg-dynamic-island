@@ -1221,11 +1221,12 @@ fn button_width(g: &Gfx, label: &str) -> f32 {
 
 fn editor_width(g: &Gfx, e: &Editor, room: f32) -> f32 {
     match e {
-        Editor::Switch { .. } | Editor::Turn { .. } | Editor::Startup(_) => 46.0,
+        Editor::Switch { .. } | Editor::Startup(_) => 46.0,
         Editor::Choice { options, .. } => options.iter().map(|o| g.width(&o.0, Txt::new(13.5, WHITE)) + 52.0).fold(222.0, f32::max).min(320.0).min(room * 0.6),
         Editor::Range { min, max, value, show, .. } => 166.0 + [*min, *max, *value].iter().map(|v| g.width(&show(*v), Txt::new(13.0, WHITE).bold())).fold(62.0, f32::max),
         Editor::Buttons(all) => all.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>() - 8.0,
         Editor::Accent(_) => 206.0,
+        Editor::Turn { .. } => 46.0,
         Editor::Color { .. } => 284.0,
         Editor::Entry { .. } => 260.0,
         Editor::Lines { .. } | Editor::None => 0.0,
