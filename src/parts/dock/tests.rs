@@ -404,7 +404,7 @@ fn foto_dock() {
         a.set = base.clone();
         change(&mut a.set);
         start(&mut a, false);
-        let s = with(&mut a, |w, s, a| w.photo(a, s, mouse));
+        let s = with(&mut a, |w, s, a| w.photo(a, s, mouse, true));
         save(name, s.unwrap());
     }
     a.set = base.clone();

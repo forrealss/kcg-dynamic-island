@@ -12,7 +12,7 @@ use crate::{
     },
     lang::{f, t},
     news::News,
-    options::{Action, Editor, Rows},
+    options::{Action, Editor, Rows, Value},
     settings::Settings,
     win::shell,
 };
@@ -74,6 +74,11 @@ pub struct Backup {
 impl Backup {
     pub fn new(data: PathBuf) -> Backup {
         Backup { data, next: FIRST, last: None, busy: false, problem: String::new(), told: false, seen: false, applied: Applied::Nothing, quiet_until: f64::MIN }
+    }
+    /// Belum pernah mencadangkan, untuk difoto.
+    #[cfg(test)]
+    pub fn unused(&mut self) {
+        (self.last, self.busy) = (None, false);
     }
     fn folder(&self, s: &Settings) -> PathBuf {
         if s.backup_folder.is_empty() { backups::default_folder(&self.data) } else { s.backup_folder.clone().into() }
@@ -298,7 +303,7 @@ pub fn rows(r: &mut Rows, a: &App) {
         Some(at) => state(at, local()),
         None => t("Belum ada cadangan"),
     };
-    r.item("Cadangkan sekarang", Editor::Press { label: t("Cadangkan"), on: !b.busy, call: (NAME, "buat", 0) }).value = Some(state);
+    r.item("Cadangkan sekarang", Editor::Press { label: t("Cadangkan"), on: !b.busy, call: (NAME, "buat", 0) }).value = Some(Value::State(state));
     let button = |label: &'static str, what: &'static str| (label, Action::Part((NAME, what, 0)));
     r.item("Folder cadangan", Editor::Buttons(vec![button("Buka folder", "buka-folder"), button("Ganti folder", "ganti-folder")])).status = s.backup_folder.clone();
     if !s.backup_folder.is_empty() {

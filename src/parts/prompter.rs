@@ -7,7 +7,7 @@ use crate::{
     geom::{Rect, rect},
     gfx::{Gfx, Txt},
     lang::{f, t},
-    options::Rows,
+    options::{Rows, least},
     settings::Settings,
     ui::Ui,
     win::shell,
@@ -21,7 +21,7 @@ use windows::Win32::Graphics::DirectWrite::{DWRITE_LINE_SPACING_METHOD_UNIFORM, 
 
 /// Bagian tinggi layar tempat baris yang dibaca berada. Bagian atas paling dekat dengan kamera.
 const READING: f32 = 0.16;
-const STAGE: Rect = rect(32.0, 52.0, 636.0, 216.0);
+const STAGE: Rect = rect(32.0, 52.0, 636.0, 220.7);
 
 /// Naskah yang sudah ditata, per paragraf, supaya yang digambar hanya yang terlihat.
 struct Laid {
@@ -76,7 +76,7 @@ impl Prompter {
                 {
                     let mut lines = 1;
                     unsafe {
-                        let _ = l.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, line, line * 0.78);
+                        let _ = l.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, line, font as f32 * 1.079);
                         let mut m = Default::default();
                         if l.GetMetrics(&mut m).is_ok() {
                             lines = m.lineCount.max(1);
@@ -162,21 +162,22 @@ impl Prompter {
         let title = if s.prompter_title.is_empty() { t("Prompter") } else { s.prompter_title.clone() };
         let hint = if s.prompter_hint.is_empty() { t("Naskah berjalan tepat di bawah kamera, jadi mata tetap menatap lawan bicara.") } else { s.prompter_hint.clone() };
         let style = ui.dim(13.0).wrap().top().center();
-        let (tall, more) = (ui.g.measure(&hint, style, 560.0).1, if self.problem.is_empty() { 0.0 } else { ui.g.measure(&self.problem, style, 560.0).1 + 12.0 });
-        let mut y = r.cy() - (27.0 + tall + 16.0 + 34.0 + more) / 2.0;
-        ui.text(&title, rect(r.x, y, r.w, 23.0), ui.strong(17.0).center());
-        ui.text(&hint, rect(r.cx() - 280.0, y + 27.0, 560.0, tall), style);
-        y += 27.0 + tall + 16.0;
+        let (head, tall, more) = (ui.g.snap(22.6), ui.g.snap(ui.g.measure(&hint, style, 560.0).1), if self.problem.is_empty() { 29.3 } else { ui.g.measure(&self.problem, style, 560.0).1 + 12.0 });
+        // Tempat untuk kabar bermasalah selalu disediakan, jadi isinya tidak bergeser saat kabarnya muncul.
+        let mut y = r.cy() - 5.0 - (head + 4.0 + tall + 16.0 + 31.3 + more) / 2.0;
+        ui.text(&title, rect(r.x, y, r.w, head), ui.strong(17.0).center());
+        ui.text(&hint, rect(r.cx() - 280.0, y + head + 4.0, 560.0, tall), style);
+        y += head + 4.0 + tall + 16.0;
         let labels = [t("Buka naskah"), t("Tempel dari clipboard"), t("Tulis di editor teks")];
-        let wide = labels.each_ref().map(|l| ui.g.width(l, ui.strong(13.0)) + 32.0);
+        let wide = [ui.g.width(&labels[0], ui.strong(13.0)) + 32.0, ui.g.width(&labels[1], ui.plain(13.0)) + 28.0, ui.g.width(&labels[2], ui.plain(13.0)) + 28.0];
         let mut x = r.cx() - (wide.iter().sum::<f32>() + 16.0) / 2.0;
         for (i, what) in ["buka", "tempel", "sunting"].into_iter().enumerate() {
-            let b = rect(x, y, wide[i], 34.0);
+            let b = rect(x, y, wide[i], 31.3);
             if i == 0 { ui.primary_button(b, &labels[i], act(what)) } else { ui.soft_button(b, &labels[i], act(what), true) }
             x = b.right() + 8.0;
         }
-        if more > 0.0 {
-            ui.text(&self.problem, rect(r.cx() - 280.0, y + 46.0, 560.0, more - 12.0), style);
+        if !self.problem.is_empty() {
+            ui.text(&self.problem, rect(r.cx() - 280.0, y + 43.3, 560.0, more - 12.0), style);
         }
     }
 }
@@ -214,7 +215,7 @@ impl Part for Prompter {
             ui.text(&n.to_string(), rect(0.0, STAGE.y, 700.0, STAGE.h), ui.strong(96.0).center());
         }
         // Saat dibaca, tombolnya meredup supaya tidak mengalihkan mata.
-        let row = rect(24.0, STAGE.bottom() + 6.0, 652.0, 34.0);
+        let row = rect(24.0, STAGE.bottom() + 6.0, 652.0, 31.3);
         let calm = self.since.is_some() && !ui.over(row);
         let wholly = ui.th;
         if calm {
@@ -223,11 +224,11 @@ impl Part for Prompter {
             }
         }
         let play = if self.since.is_some() || self.until.is_some() { t("Jeda") } else if shift > 1.0 && shift < end - 1.0 { t("Lanjutkan") } else { t("Mulai") };
-        let mut b = rect(row.x, row.y, (ui.g.width(&play, ui.strong(13.0)) + 32.0).max(86.0), 34.0);
+        let mut b = rect(row.x, row.y, (ui.g.width(&play, ui.strong(13.0)) + 32.0).max(86.0), row.h);
         ui.primary_button(b, &play, act("mulai"));
         let fg = ui.th.fg;
         let mut icon = |ui: &mut Ui, x: f32, icon: &str, what: &'static str| {
-            b = rect(x, row.y, 34.0, 34.0);
+            b = rect(x, row.y, 34.0, row.h).center(34.0, 30.0);
             let name = match what {
                 "ulang" => "Ulang dari awal",
                 "pelan" => "Lebih pelan",
@@ -244,14 +245,14 @@ impl Part for Prompter {
         let x = icon(ui, x + 14.0, "\u{E738}", "pelan");
         let label = f("{0} kata/mnt", &[&a.set.prompter_speed]);
         let wide = ui.g.width(&label, ui.dim(13.0)).max(84.0);
-        ui.text(&label, rect(x, row.y, wide, 34.0), ui.dim(13.0).center());
+        ui.text(&label, rect(x, row.y, wide, row.h), ui.dim(13.0).center());
         let x = icon(ui, x + wide, "\u{E710}", "cepat");
         let x = icon(ui, x + 14.0, "\u{E8E7}", "kecil");
         icon(ui, x, "\u{E8E8}", "besar");
         icon(ui, row.right() - 34.0, "\u{E74D}", "lepas");
         icon(ui, row.right() - 68.0, "\u{E70F}", "sunting");
         let left = f("sisa {0}", &[&crate::core::timers::clock(((end - shift).max(0.0) / speed * 1000.0) as i64)]);
-        ui.text(&left, rect(row.right() - 198.0, row.y, 120.0, 34.0), ui.dim(13.0).right());
+        ui.text(&left, rect(row.right() - 228.0, row.y, 150.0, row.h), ui.dim(13.0).right());
         ui.th = wholly;
     }
     fn act(&mut self, a: &mut App, what: &str, n: i64, now: f64) {
@@ -382,7 +383,7 @@ impl Part for Prompter {
         let s = &a.set;
         r.head("Prompter");
         r.call("Pilih naskah dan mulai di halaman Prompter", "Buka prompter", ("app", "halaman", Page::Prompter as i64));
-        r.range("Kecepatan", (40, 300, 10), s.prompter_speed, |v| f("{0} kata/mnt", &[&v]), |s, v| s.prompter_speed = v);
+        least(r.range("Kecepatan", (40, 300, 10), s.prompter_speed, |v| f("{0} kata/mnt", &[&v]), |s, v| s.prompter_speed = v), 96.0);
         r.range("Ukuran huruf", (18, 48, 2), s.prompter_font, |v| format!("{v} px"), |s, v| s.prompter_font = v);
         r.toggle("Hitung mundur 3 detik sebelum mulai", s.prompter_countdown, |s, on| s.prompter_countdown = on);
         r.entry("Judul saat naskah kosong", &s.prompter_title, "Prompter", |s, v| s.prompter_title = v, |_| true);
@@ -394,7 +395,7 @@ impl Part for Prompter {
 #[cfg(test)]
 impl Prompter {
     pub fn sample(&mut self) {
-        self.put("Selamat pagi, dan terima kasih sudah bergabung.\n\nHari ini aku ingin bercerita tentang tiga hal: apa yang sudah selesai, apa yang masih berjalan, dan apa yang kita butuhkan dari tim lain.\n\nPertama, aplikasinya sekarang jauh lebih ringan.".into());
+        self.put("Selamat pagi semuanya. Terima kasih sudah bergabung.\n\nHari ini saya akan menunjukkan tiga hal: apa yang sudah selesai pekan ini, apa yang masih kami kerjakan, dan bantuan apa yang kami butuhkan dari tim lain.\n\nKita mulai dari yang sudah selesai. Halaman pembayaran yang baru sudah dipakai semua pelanggan sejak hari Senin, dan waktu tunggunya turun dari empat detik menjadi satu detik.".into());
     }
 }
 

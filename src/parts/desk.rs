@@ -14,10 +14,10 @@ use crate::{
     clock,
     core::widgets::{self as grid, Area},
     geom::{Rect, rect},
-    gfx::{Surface, Txt},
+    gfx::{Face, Surface, Txt},
     lang::{f, t},
     motion::{Anim, Ease},
-    options::{Action, Editor, Paper, Rows},
+    options::{Action, Editor, Paper, Rows, SMALL, TALL, TRASH, word},
     settings::{Settings, Widget, WidgetKind, WidgetSize},
     theme::{Color, Theme, WHITE, hex, rgb, rgba},
     ui::{Drawn, Ui},
@@ -148,7 +148,7 @@ impl Card {
     fn paint(&mut self, a: &mut App, editing: bool, now: f64) {
         let ((w, h), k, view) = (extent(self.w.size), self.k(), self.view(now));
         let Some(s) = self.layer.take((w * k).round() as i32, (h * k).round() as i32) else { return };
-        draw(a, &mut self.board, view, &s, &self.w, editing);
+        draw(a, &mut self.board, view, &s, &self.w, editing, k);
         self.layer.present(s, self.at.0, self.at.1, self.fade.at(now));
         self.dirty = false;
     }
@@ -168,9 +168,14 @@ fn look(a: &App, w: &Widget) -> (Theme, Color) {
     let th = Theme { light: true, fg: ink, dim: rgba(0, 0xB4), faint: rgba(0, 0x8C), soft, hover: soft, track: rgba(0, 0x2C), accent: ink, accent_text: ink, on_accent: WHITE, ..a.th };
     (th, Color { a: alpha, ..hex(&w.color) })
 }
-fn draw(a: &mut App, board: &mut Board, view: View, s: &Surface, w: &Widget, editing: bool) {
+/// Letak isinya dibulatkan ke piksel di layar berskala `grid`, juga selama kartunya masih tumbuh.
+fn draw(a: &mut App, board: &mut Board, view: View, s: &Surface, w: &Widget, editing: bool, grid: f32) {
     let ((th, back), (wide, tall)) = (look(a, w), extent(w.size));
+    if w.kind == WidgetKind::Clock {
+        widget_art::prepare(a, w.size, s.w as f32 / wide, grid);
+    }
     a.draw_board(board, view, s, th, |a, ui| {
+        ui.g.grid.set(grid);
         let r = rect(0.0, 0.0, wide, tall);
         ui.g.fill(r, RADIUS, back);
         if editing {
@@ -180,28 +185,14 @@ fn draw(a: &mut App, board: &mut Board, view: View, s: &Surface, w: &Widget, edi
         }
     });
 }
-/// Catatan yang sedang disunting: hanya tulisannya, tanpa kotak di sekelilingnya.
+/// Catatan yang sedang disunting: kolom ketik biasa, tetapi tanpa latar.
 fn write(a: &App, ui: &mut Ui, r: Rect) {
-    let (g, empty) = (ui.g, Field::default());
+    let (empty, soft) = (Field::default(), ui.th.soft);
     let fld = a.fields.get(&NOTE).unwrap_or(&empty);
     ui.hit(rect(0.0, 0.0, r.x + r.w + 12.0, r.y + r.h + 12.0), crate::Act::Focus(NOTE));
-    ui.fields.push(Drawn { id: NOTE, area: rect(r.x - 13.0, r.y - 9.0, r.w + 26.0, r.h + 18.0), lines: true, size: 14.5, pad: 13.0, tail: 0.0 });
-    let style = ui.plain(14.5).wrap().top();
-    if fld.text.is_empty() {
-        ui.text(&t("Klik untuk menulis"), r, ui.faint(14.5).top());
-    }
-    let Ok(l) = g.layout(&fld.text, &style, r.w, 100_000.0) else { return };
-    let y = r.y - fld.shift;
-    g.clip(r.inset(-2.0, 0.0));
-    for s in fld.selected(&l) {
-        g.fill(s.moved(r.x, y), 2.0, ui.th.fg.fade(0.25));
-    }
-    g.draw(&l, r.x, y, ui.th.fg);
-    if a.caret_on() {
-        let c = fld.caret_box(&l);
-        g.fill(rect(r.x + c.x, y + c.y, 1.5, c.h), 0.5, ui.th.fg);
-    }
-    g.unclip();
+    ui.th.soft = soft.fade(0.0);
+    ui.field_at(Drawn { id: NOTE, area: r, lines: true, size: 14.5, pad: 3.5, rise: 1.5, tail: 0.0, face: Face::Display }, fld, &t("Klik untuk menulis"), true, a.caret_on());
+    ui.th.soft = soft;
 }
 
 /// Ringkasan keadaan yang ditampilkan widget ini; kartunya hanya dilukis ulang saat ini berubah.
@@ -354,6 +345,8 @@ impl Desk {
     }
     fn configure(&self, a: &mut App, w: &Widget) {
         let small = w.size == WidgetSize::Small;
+        // Pemilihnya dibuka di tengah widget ini.
+        let owner = self.cards.iter().find(|c| c.w.id == w.id).map_or_else(Default::default, |c| c.layer.hwnd);
         match w.kind {
             WidgetKind::Gallery => {
                 if let Some(folder) = shell::pick_folder(a.hwnd(), &t("Folder foto")) {
@@ -362,23 +355,25 @@ impl Desk {
             }
             WidgetKind::WorldClock => {
                 let id = w.id.clone();
-                a.pick_place(move |a, place| {
+                let add = move |a: &mut App, place: crate::settings::Place| {
                     // Kota baru menggantikan yang paling lama bila sudah penuh.
                     Self::change(a, &id, |w| {
                         w.cities.retain(|c| c.name != place.name);
                         w.cities.push(place);
                         last(&mut w.cities, if small { 1 } else { 4 });
                     });
-                });
+                };
+                a.owned_by(owner, |a| a.pick_place(add));
             }
             WidgetKind::Shortcuts => {
                 let id = w.id.clone();
-                a.pick_app(move |a, item| {
+                let add = move |a: &mut App, item: crate::settings::Shortcut| {
                     Self::change(a, &id, |w| {
                         w.items.push(item);
                         last(&mut w.items, if small { 4 } else { 8 });
                     });
-                });
+                };
+                a.owned_by(owner, |a| a.pick_app(add));
             }
             _ => {}
         }
@@ -436,27 +431,28 @@ impl Desk {
 
     /// Panel kecil saat widget diklik kanan: ukuran, warna, isi, dan hapus.
     fn menu(&self, a: &mut App, i: usize) {
-        let (c, (x, y)) = (&self.cards[i], window::cursor());
-        let w = c.w.clone();
-        let beside = Beside { part: "widget", monitor: c.monitor.clone(), area: (x, y, 0, 0), above: y > c.monitor.top + c.monitor.h / 2, theme: a.th };
-        a.open_flyout(beside, 252.0, move |a, s| {
+        let w = self.cards[i].w.clone();
+        a.open_flyout(Beside::mouse("widget", a.th), 252.0, move |a, s| {
             s.title(t(name(w.kind)));
             let all = sizes(w.kind);
             if all.len() > 1 {
-                let wide: Vec<f32> = all.iter().map(|x| a.gfx().width(&t(size_name(*x)), Txt::new(13.0, WHITE).bold()) + 20.0).collect();
-                let lines = lay(&wide, 2.0, 236.0);
-                let tall = lines.last().map_or(0.0, |l| l.1 + 1.0) * 31.0 + 4.0;
+                // Tinggi satu pilihan: sebaris huruf 13 dengan jarak 5 di atas dan di bawahnya.
+                const CHIP: f32 = 27.29;
                 let (now, id) = (w.size, w.id.clone());
+                let style = move |size: WidgetSize| if now == size { Txt::new(13.0, WHITE).bold() } else { Txt::new(13.0, WHITE) };
+                let wide: Vec<f32> = all.iter().map(|x| a.gfx().measure(&t(size_name(*x)), style(*x), 1000.0).0 + 20.0).collect();
+                let lines = lay(&wide, 0.0, 226.0);
+                let tall = lines.last().map_or(0.0, |l| l.1 + 1.0) * CHIP + 6.0;
                 s.free(tall, move |_, c, r| {
                     for ((size, w), (x, line)) in all.iter().zip(&wide).zip(&lines) {
-                        let b = rect(r.x + 4.0 + x, r.y + line * 31.0, *w, 27.0);
-                        let (id, size) = (id.clone(), *size);
+                        let b = rect(r.x + 4.0 + x, r.y + line * CHIP, *w, CHIP);
+                        let (id, size, th) = (id.clone(), *size, c.ui.th);
                         if now == size {
-                            c.ui.g.fill(b, 9.0, c.ui.th.soft);
+                            c.ui.g.fill(b, 10.0, th.soft);
                         }
-                        c.spot(b, 9.0, Spot::run(move |a| Self::change(a, &id, |w| w.size = size)));
-                        let style = if now == size { c.ui.strong(13.0) } else { c.ui.dim(13.0) };
-                        c.ui.text(&t(size_name(size)), b, style.center());
+                        let share = c.spot(b, 10.0, Spot::run(move |a| Self::change(a, &id, |w| w.size = size)));
+                        let color = if now == size { th.fg } else { th.dim }.fade(share);
+                        c.ui.text(&t(size_name(size)), b.inset(-2.0, 0.0), Txt { color, ..style(size) }.center());
                     }
                 });
             }
@@ -466,10 +462,10 @@ impl Desk {
                     for (i, color) in grid::COLORS.into_iter().enumerate() {
                         let b = rect(r.x + 4.0 + i as f32 * 28.0, r.y + 2.0, 28.0, 28.0);
                         let id = id.clone();
-                        c.spot(b, 9.0, Spot::run(move |a| Self::change(a, &id, |w| w.color = color.into())));
-                        c.ui.g.dot(b.cx(), b.cy(), 10.0, if color.is_empty() { c.ui.th.soft } else { hex(color) });
+                        let share = c.spot(b, 10.0, Spot::run(move |a| Self::change(a, &id, |w| w.color = color.into())));
+                        c.ui.g.dot(b.cx(), b.cy(), if color == now { 9.0 } else { 10.0 }, if color.is_empty() { c.ui.th.soft } else { hex(color) }.fade(share));
                         if color == now {
-                            c.ui.g.circle(b.cx(), b.cy(), 9.0, c.ui.th.fg, 2.0);
+                            c.ui.g.circle(b.cx(), b.cy(), 9.0, c.ui.th.fg.fade(share), 2.0);
                         }
                     }
                 });
@@ -717,7 +713,7 @@ impl Part for Desk {
             s.widgets = grid::shift(&s.widgets, s.widget_margin as f64, v as f64, |w| screen(&monitors, w).map_or((1280.0, 720.0), room));
             s.widget_margin = v;
         };
-        r.item("Jarak dari tepi layar", Editor::Range { min: 0, max: 80, step: 4, value: s.widget_margin, show: |v| format!("{v} px"), set: Rc::new(margin), enabled: true });
+        r.item("Jarak dari tepi layar", Editor::Range { min: 0, max: 80, step: 4, value: s.widget_margin, show: |v| format!("{v} px"), set: Rc::new(margin), enabled: true, least: 0.0, stride: 4 });
         r.call("Kembalikan semua widget ke kanan atas", "Susun ulang", ("widget", "susun", 0));
 
         r.head("Galeri");
@@ -725,11 +721,11 @@ impl Part for Desk {
         r.item("", Editor::Drawn { part: self.name(), what: "galeri", wide: 0.0, tall: gallery_height });
         r.head("Di desktop sekarang");
         if s.widgets.is_empty() {
-            r.note("Belum ada widget.");
+            r.plain("Belum ada widget.");
         }
         for (i, w) in s.widgets.iter().enumerate() {
             let note = a.notes.find(w.note).filter(|n| w.kind == WidgetKind::Note && !n.title().is_empty()).map_or(String::new(), |n| format!(": {}", n.title()));
-            r.item(format!("{}{note}  ·  {}", t(name(w.kind)), t(size_name(w.size))), Editor::Buttons(vec![("\u{E74D}", Action::Part(("widget", "hapus", i as i64)))]));
+            r.item(format!("{}{note}  ·  {}", t(name(w.kind)), t(size_name(w.size))), Editor::Buttons(vec![(TRASH, Action::Part(("widget", "hapus", i as i64)))])).plain = true;
         }
     }
     fn drawn(&self, a: &App, p: &Paper, _what: &str, r: Rect) -> Vec<(Rect, Call)> {
@@ -740,24 +736,42 @@ impl Part for Desk {
 // ---------------------------------------------------------------- galeri di Pengaturan
 
 const STAGE: f32 = 152.0;
-const ITEM: f32 = STAGE + 7.0 + 23.0 + 27.0 + 18.0;
 
-fn columns(w: f32) -> usize {
-    if w < 535.0 { 1 } else { 2 }
+/// Jumlah kolomnya, dan lebar tiap benda di dalamnya.
+fn columns(w: f32) -> (usize, f32) {
+    let n = if w + 12.0 < 535.0 { 1 } else { 2 };
+    (n, (w + 12.0) / n as f32 - 12.0)
 }
-fn gallery_height(w: f32) -> f32 {
-    WidgetKind::ALL.len().div_ceil(columns(w)) as f32 * ITEM + 12.0
+/// Tombol ukuran sebuah widget, dihitung dari kiri atas barisnya; yang tidak muat pindah baris.
+fn size_buttons(p: &Paper, kind: WidgetKind, w: f32) -> Vec<Rect> {
+    let wide: Vec<f32> = sizes(kind).iter().map(|s| p.wide_as(size_name(*s), SMALL)).collect();
+    lay(&wide, 4.0, w - 4.0).into_iter().zip(wide).map(|((x, line), wide)| rect(x + 4.0, line * TALL, wide, TALL)).collect()
+}
+fn title(p: &Paper, kind: WidgetKind, w: f32) -> f32 {
+    p.size(&t(name(kind)), word(14.0, WHITE).bold().wrap(), w - 4.0).1
+}
+/// Tinggi tiap benda, termasuk sela di bawahnya; semuanya setinggi yang paling tinggi.
+fn item_height(p: &Paper, w: f32) -> f32 {
+    let foot = |k: &WidgetKind| title(p, *k, w) + 5.0 + size_buttons(p, *k, w).last().map_or(0.0, Rect::bottom);
+    STAGE + 7.0 + WidgetKind::ALL.iter().map(foot).fold(0.0, f32::max) + 18.0
+}
+fn gallery_height(p: &Paper, w: f32) -> f32 {
+    let (n, wide) = columns(w);
+    4.0 + WidgetKind::ALL.len().div_ceil(n) as f32 * item_height(p, wide)
 }
 fn draw_gallery(a: &App, p: &Paper, r: Rect) -> Vec<(Rect, Call)> {
-    let (n, mut spots) = (columns(r.w), vec![]);
-    let wide = (r.w + 12.0) / n as f32;
+    let ((n, wide), mut spots) = (columns(r.w), vec![]);
+    let tall = item_height(p, wide);
     for (i, kind) in WidgetKind::ALL.iter().copied().enumerate() {
-        let b = rect(r.x + (i % n) as f32 * wide, r.y + 8.0 + (i / n) as f32 * ITEM, wide - 12.0, ITEM - 18.0);
+        let b = rect(r.x + (i % n) as f32 * (wide + 12.0), r.y + 4.0 + (i / n) as f32 * tall, wide, tall - 18.0);
+        let call = |s: WidgetSize| ("widget", "tambah", i as i64 * 8 + WidgetSize::ALL.iter().position(|x| *x == s).unwrap_or(0) as i64);
+        let (stage, label) = (rect(b.x, b.y, b.w, STAGE), title(p, kind, wide));
+        let places: Vec<(Rect, WidgetSize)> = size_buttons(p, kind, wide).iter().map(|x| x.moved(b.x, stage.bottom() + 7.0 + label + 5.0)).zip(sizes(kind).iter().copied()).collect();
+        spots.extend(places.iter().map(|(at, s)| (*at, call(*s))));
         if !p.seen(b) {
             continue;
         }
         // Latar menyerupai wallpaper, karena widget selalu dilihat di atasnya.
-        let stage = rect(b.x, b.y, b.w, STAGE);
         p.g.sweep(stage, 12.0, &[rgb(0x6B84A3), rgb(0x475A78)], 60.0);
         let size = sizes(kind)[0];
         let (w, h) = extent(size);
@@ -768,22 +782,22 @@ fn draw_gallery(a: &App, p: &Paper, r: Rect) -> Vec<(Rect, Call)> {
             p.g.fill(card, RADIUS, back);
             widget_art::paint(a, &mut Ui::new(p.g, th, None, None, &none), kind, size, Some(&example), card);
         });
-        let title = t(name(kind));
-        p.g.text(&title, rect(b.x + 4.0, stage.bottom() + 7.0, b.w - 8.0, 18.0), Txt::new(14.0, p.look.ink).bold());
-        let mut x = b.x + 4.0;
-        for s in sizes(kind) {
-            let label = t(size_name(*s));
-            let w = p.g.width(&label, Txt::new(12.5, WHITE)) + 18.0;
-            let at = rect(x, stage.bottom() + 30.0, w, 27.0);
-            let call = ("widget", "tambah", i as i64 * 8 + WidgetSize::ALL.iter().position(|x| x == s).unwrap_or(0) as i64);
-            p.button(at, &label, true, false, call);
-            spots.push((at, call));
-            x += w + 4.0;
+        p.write(&t(name(kind)), b.x + 4.0, stage.bottom() + 7.0, wide - 4.0, word(14.0, p.look.ink).bold().wrap());
+        for (at, s) in places {
+            p.small_button(at, size_name(s), call(s));
         }
     }
     spots
 }
 
+/// Satu kartu pada skala 1, untuk foto pembanding. Lembar contoh versi C# tidak membulatkan letak isinya, jadi di sini pun tidak.
+#[cfg(test)]
+pub fn photo_on(a: &mut App, w: &Widget) -> Surface {
+    let (wide, tall) = extent(w.size);
+    let s = Surface::new(wide as i32, tall as i32).unwrap();
+    draw(a, &mut Board::default(), (1.0, 0.0, 0.0), &s, w, false, 0.0);
+    s
+}
 /// Beberapa kartu di atas latar karangan, untuk pemeriksaan tampilan.
 #[cfg(test)]
 pub fn photo(a: &mut App) -> Option<Surface> {
@@ -806,7 +820,7 @@ pub fn photo(a: &mut App) -> Option<Surface> {
         let s = Surface::new(w as i32, h as i32).ok()?;
         let widget = Widget { id: format!("{kind:?}"), kind, size, x: 0.0, y: 0.0, monitor: String::new(), color: color.into(), note, folder: String::new(), cities: vec![], items: vec![] };
         a.set_field(NOTE, "Belanja\nSusu, telur, kopi");
-        draw(a, &mut Board::default(), (1.0, 0.0, 0.0), &s, &widget, editing);
+        draw(a, &mut Board::default(), (1.0, 0.0, 0.0), &s, &widget, editing, 1.0);
         pixels.push((at, s));
         at.0 += w as i32 + 8;
     }

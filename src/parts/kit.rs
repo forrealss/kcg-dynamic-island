@@ -29,12 +29,12 @@ pub fn chip(ui: &mut Ui, r: Rect, label: &str, chosen: bool, act: Act) {
 
 /// Tombol dengan lebar menurut teksnya dan jarak tepi `pad`; mengembalikan tepi kanannya.
 pub fn soft(ui: &mut Ui, x: f32, y: f32, label: &str, pad: f32, act: Act) -> f32 {
-    let r = rect(x, y, ui.g.width(label, ui.plain(13.0)) + 2.0 * pad, 31.0);
+    let r = rect(x, y, ui.g.snap(ui.g.width(label, ui.plain(13.0))) + 2.0 * pad, 31.0);
     ui.soft_button(r, label, act, true);
     r.right()
 }
 pub fn primary(ui: &mut Ui, x: f32, y: f32, label: &str, act: Act) -> f32 {
-    let r = rect(x, y, ui.g.width(label, ui.strong(13.0)) + 32.0, 31.0);
+    let r = rect(x, y, ui.g.snap(ui.g.width(label, ui.strong(13.0))) + 32.0, 31.0);
     ui.primary_button(r, label, act);
     r.right()
 }
@@ -52,7 +52,7 @@ pub fn copy(ui: &mut Ui, r: Rect, size: f32, c: Color, done: bool, act: Act, on:
 
 /// Teks bertumpuk mulai dari `y`; mengembalikan tepi bawahnya. Tinggi barisnya 1,33 kali ukuran hurufnya.
 pub fn line(ui: &Ui, text: &str, x: f32, y: f32, w: f32, t: Txt) -> f32 {
-    let h = t.size * 1.33;
+    let h = ui.g.snap(t.size * 1.33);
     ui.text(text, rect(x, y, w, h), t);
     y + h
 }

@@ -11,7 +11,7 @@ use crate::{
         tasks::{Task, schedule},
     },
     geom::{Rect, rect},
-    gfx::Txt,
+    gfx::{Line, Txt},
     lang::{f, t},
     parts::kit,
     theme::{Color, DEEP_RED, ORANGE, RED, WHITE, rgb},
@@ -51,7 +51,7 @@ impl Calendar {
         let mut x = r.right();
         for (label, chosen, what) in [("Pekan", week, act("pekan", 1)), ("Bulan", !week, act("pekan", 0))] {
             let label = t(label);
-            let w = ui.g.width(&label, ui.strong(13.0)) + 20.0;
+            let w = ui.g.width(&label, if chosen { ui.strong(13.0) } else { ui.plain(13.0) }) + 20.0;
             x -= w;
             kit::chip(ui, rect(x, r.y + 1.3, w, 27.3), &label, chosen, what);
         }
@@ -149,7 +149,7 @@ impl Calendar {
                 continue;
             }
             let name = t(kind.name());
-            let w = ui.g.width(&name, ui.dim(11.5)) + 1.0;
+            let w = ui.g.width(&name, ui.dim(11.5));
             if x + 10.0 + w > r.right() {
                 (x, top) = (r.x + 8.0, top + 15.3);
             }
@@ -262,7 +262,7 @@ impl Calendar {
             let mut all: Vec<Short> = marks.iter().map(|m| (t(m.0), t(m.1.name()), ink(ui, m.1))).collect();
             all.extend(self.on(day).map(|e| (e.title.clone(), if e.all_day { String::new() } else { clock(e.start) }, self.ink_of(a, e))));
             all.extend(a.tasks.between(day, day + 1).into_iter().filter(|t| t.done.is_none() && t.on(day)).map(|t| (t.title.clone(), t.time_on(day), ui.th.dim)));
-            let (mut y, shown) = (card.y + 29.3, if all.len() > MOST { MOST - 1 } else { MOST });
+            let (mut y, shown) = (card.y + 12.0 + ui.g.snap(17.3), if all.len() > MOST { MOST - 1 } else { MOST });
             for (title, time, c) in all.iter().take(shown) {
                 y += 5.0;
                 let x = card.x + 17.0;
@@ -272,8 +272,8 @@ impl Calendar {
                 if !time.is_empty() {
                     y = kit::line(ui, time, x, y, w, ui.dim(11.5));
                 }
-                let name = ui.plain(12.5).wrap().top();
-                let h = ui.g.measure(title, name, w).1.min(33.5);
+                let name = ui.plain(12.5).wrap().top().line(Line::Block(16.0));
+                let h = ui.g.measure(title, name, w).1.min(32.0);
                 ui.g.paragraph(title, rect(x, y, w, h), name);
                 y += h;
                 ui.tip(rect(card.x, top, card.w, y - top), if time.is_empty() { title.clone() } else { format!("{time}  {title}") }, false);

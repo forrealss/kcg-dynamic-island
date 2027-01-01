@@ -38,8 +38,23 @@ const LINGER: f64 = 20_000.0;
 const MOST_FPS: f64 = 33.0;
 /// Lebar jajarannya di halaman Musik.
 const PAGE: f32 = 492.0;
-fn page_look(ink: Color) -> Look {
-    Look { size: 21.0, before: 1, after: 2, centered: false, hazy: true, shaded: false, ink }
+fn page_look(ink: Color, grid: f32) -> Look {
+    Look { size: 21.0, before: 1, after: 2, centered: false, hazy: true, shaded: false, ink, lively: window::lively(), grid }
+}
+/// Letak dan kepekatan pudar di tepi, dipotong supaya semuanya di antara 0 dan 1.
+fn within(stops: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    let at = |p: f32| {
+        let next = stops.iter().position(|s| s.0 >= p);
+        match next {
+            Some(0) => stops[0].1,
+            Some(i) => stops[i - 1].1 + (stops[i].1 - stops[i - 1].1) * (p - stops[i - 1].0) / (stops[i].0 - stops[i - 1].0).max(1e-6),
+            None => stops.last().map_or(1.0, |s| s.1),
+        }
+    };
+    let mut all = vec![(0.0, at(0.0))];
+    all.extend(stops.iter().filter(|s| s.0 > 0.0 && s.0 < 1.0));
+    all.push((1.0, at(1.0)));
+    all
 }
 
 #[derive(Default)]
@@ -91,6 +106,14 @@ fn singing(a: &App, l: &Lyrics) -> (i64, f32) {
     let done = if !a.set.lyrics_glow || sung <= 0 { 1.0 } else { ((at - l.lines[i].0) as f32 / sung as f32).clamp(0.0, 1.0) };
     (i as i64, done)
 }
+/// Bagian baris `index` yang sudah menyala. Lagunya terus berjalan sejak jajarannya disiapkan, jadi saat dilukis ia bisa sudah sampai di
+/// baris berikutnya; baris yang masih tampil itu berarti sudah menyala penuh, bukan padam.
+fn lit(a: &App, index: i64) -> f32 {
+    synced(a).map_or(1.0, |l| match singing(a, l) {
+        (i, done) if i == index => done,
+        (i, _) => if i > index { 1.0 } else { 0.0 },
+    })
+}
 fn song(a: &App) -> u64 {
     a.track.as_ref().map_or(0, |t| t.key().bytes().fold(7u64, |h, b| h.wrapping_mul(1_099_511_628_211) ^ b as u64))
 }
@@ -107,7 +130,7 @@ impl App {
         if let (Some(l), Some(p)) = (synced(self), self.part::<Lyric>()) {
             let (index, _) = singing(self, l);
             let mut s = p.page.borrow_mut();
-            s.dress(page_look(self.th.fg), PAGE);
+            s.dress(page_look(self.th.fg, self.dpi().max(1.0)), PAGE);
             s.update(self.gfx(), l, song(self), index, zoom, cfg!(test) || self.ms(100.0) <= 0.0, now);
         }
     }
@@ -117,8 +140,8 @@ impl Lyric {
     /// Lirik di halaman Musik; baris yang tidak muat memudar di tepinya.
     pub fn paint_page(&self, a: &App, ui: &mut Ui, area: Rect, now: f64) {
         let Some(l) = synced(a) else { return };
-        let (index, done) = singing(a, l);
         let s = self.page.borrow();
+        let (index, done) = (s.index(), lit(a, s.index()));
         ui.g.mask(area, &[(0.0, 0.0), (0.12, 1.0), (0.76, 1.0), (1.0, 0.0)], |g| s.paint(g, area, done, now));
         if a.track.as_ref().is_some_and(|t| t.can_seek) {
             for (i, r) in s.spots(area, now) {
@@ -147,17 +170,21 @@ impl Lyric {
     /// Daerah hurufnya, baris tombolnya, dan tombol buka kuncinya.
     fn places(&self, a: &App, g: &Gfx) -> (Rect, Rect, Rect) {
         let (w, h) = self.size;
-        let span = self.stack.look().span();
+        let (span, snap) = (self.stack.look().span(), |v: f32| (v * self.monitor.dpi).round_ties_even() / self.monitor.dpi);
         let keys = self.keys(a);
-        let wide = 21.0 + g.width(&t("Buka kunci"), Txt::new(13.0, WHITE).bold()) + if keys.is_empty() { 0.0 } else { 9.0 + g.width(&keys, Txt::new(12.0, WHITE)) } + 26.0;
+        let wide_of = |text: &str, t: Txt| snap(g.measure(text, t, 10_000.0).0);
+        // Ikon 13, jarak 8, tulisannya, lalu pintasannya; jarak 13 di kedua tepi.
+        let wide = 47.0 + wide_of(&t("Buka kunci"), Txt::new(13.0, WHITE).bold()) + if keys.is_empty() { 0.0 } else { 9.0 + wide_of(&keys, Txt::new(12.0, WHITE)) };
+        let tall = 16.0 + snap(13.0 * 1.33);
         if self.full {
-            let words = rect(w * 0.08, (h - span) / 2.0, w * 0.84, span);
             let bar = rect(w / 2.0 - 310.0, h - FOOT - 14.0 - 52.0, 620.0, 52.0);
+            // Di tengah ruang yang tersisa di atas baris tombolnya.
+            let words = rect(snap(w * 0.08), 14.0 + snap((bar.y - 8.0 - 14.0 - snap(span)) / 2.0), w * 0.84, span);
             let lift = FOOT + 22.0 + if a.set.lyrics_header == LyricsHeader::Always { 58.0 } else { 0.0 };
-            return (words, bar, rect(w / 2.0 - wide / 2.0, h - lift - 34.0, wide, 34.0));
+            return (words, bar, rect(snap((w - wide) / 2.0), h - lift - tall, wide, tall));
         }
         let top = if self.header_shown(a) { HEADER } else { 0.0 };
-        (rect(18.0, 14.0 + top, w - 36.0, span), rect(18.0, 14.0, w - 36.0, 52.0), rect(w - 24.0 - wide, 22.0, wide, 34.0))
+        (rect(18.0, 14.0 + top, w - 36.0, h - EDGE - top), rect(18.0, 14.0, w - 36.0, 52.0), rect(w - 24.0 - wide, 22.0, wide, tall))
     }
     fn keys(&self, a: &App) -> String {
         a.set.hotkeys.iter().find(|k| k.action == HotkeyAction::LyricsLock).and_then(combo).map(|c| c.shown()).unwrap_or_default()
@@ -195,7 +222,7 @@ impl Lyric {
         let before = (s.lyrics_lines as i64 - 1) / 2;
         // Latar yang tipis tidak cukup gelap untuk hurufnya, jadi bayangannya dipakai lagi.
         let shaded = s.lyrics_back == LyricsBack::None || s.lyrics_back == LyricsBack::Song && strength < 0.6;
-        let mut look = Look { size: s.lyrics_size as f32, before, after: s.lyrics_lines as i64 - 1 - before, centered: s.lyrics_centered, hazy: s.lyrics_blur, shaded, ink };
+        let mut look = Look { size: s.lyrics_size as f32, before, after: s.lyrics_lines as i64 - 1 - before, centered: s.lyrics_centered, hazy: s.lyrics_blur, shaded, ink, lively: window::lively(), grid: self.monitor.dpi };
         if self.full {
             look.size *= (w / 960.0).min(h / 540.0).max(1.0);
             let less = (h * 0.7 / look.span()).min(1.0);
@@ -342,31 +369,36 @@ impl Lyric {
             // Setipis ini tidak terlihat, tetapi tetap bisa diseret dan ditunjuk.
             g.fill(whole, 0.0, BLACK.fade(1.0 / 255.0));
         }
-        match s.lyrics_back {
-            LyricsBack::None => {}
-            LyricsBack::Glass => {
-                if let Some((_, p)) = &self.glass {
-                    let share = g.alpha.get();
-                    g.alpha.set(share * (0.25 + strength * 0.75).min(1.0));
-                    g.picture(p, whole, corner);
-                    g.alpha.set(share);
-                }
-                g.fill(whole, corner, rgb(0x0C0D12).fade((90.0 + 80.0 * strength) / 255.0));
-            }
-            LyricsBack::Solid => g.fill(whole, corner, self.ground.fade(strength)),
-            LyricsBack::Song => g.fade_fill(whole, corner, self.ground.fade(strength), self.ground.mix(BLACK, 0.5).fade(strength)),
+        // Warnanya di dalam bingkai tipisnya, kaca sampulnya sampai ke tepi.
+        let edge = if full { 0.0 } else { 1.0 };
+        let (inside, round) = (whole.inset(edge, edge), (corner - edge / 2.0).max(0.0));
+        if let (LyricsBack::Glass, Some((_, p))) = (s.lyrics_back, &self.glass) {
+            let share = g.alpha.get();
+            g.alpha.set(share * (0.25 + strength * 0.75).min(1.0));
+            g.picture(p, whole, corner);
+            g.alpha.set(share);
         }
         if s.lyrics_back != LyricsBack::None && !full {
             g.frame(whole.inset(0.5, 0.5), corner, if self.light { a.th.track } else { WHITE.fade(0.18) }, 1.0);
         }
+        match s.lyrics_back {
+            LyricsBack::None => {}
+            LyricsBack::Glass => g.fill(inside, round, rgb(0x0C0D12).fade((90.0 + 80.0 * strength).floor() / 255.0)),
+            LyricsBack::Solid => g.fill(inside, round, self.ground.fade(strength)),
+            LyricsBack::Song => g.fade_fill(inside, round, self.ground.fade(strength), self.ground.mix(BLACK, 0.5).fade(strength)),
+        }
         let (words, bar, button) = self.places(a, g);
-        let done = synced(a).map_or(1.0, |l| singing(a, l).1);
+        let done = lit(a, self.stack.index());
         if s.lyrics_lines == 1 {
+            g.clip(words);
             self.stack.paint(g, words, done, now);
+            g.unclip();
         } else {
             // Baris di tepi memudar, bukan terpotong.
-            let soft = (if full { 60.0f32 } else { 26.0 }).min(self.stack.look().size * 0.8) / words.h;
-            g.mask(words.inset(-12.0, 0.0), &[(0.0, 0.0), (soft, 1.0), (1.0 - soft, 1.0), (1.0, 0.0)], |g| self.stack.paint(g, words, done, now));
+            let (top, low) = self.stack.reach(now);
+            let soft = (if full { 60.0f32 } else { 26.0 }).min(self.stack.look().size * 0.8) / self.stack.look().span() * (low - top);
+            let stops = [(top, 0.0), (top + soft, 1.0), (low - soft, 1.0), (low, 0.0)].map(|(y, share)| (y / words.h, share));
+            g.mask(words, &within(&stops), |g| self.stack.paint(g, words, done, now));
         }
         let shown = self.header.map_or(0.0, |h| h.at(now));
         if self.header_shown(a) && shown > 0.0 {
@@ -376,15 +408,18 @@ impl Lyric {
         }
         let offered = self.unlock.map_or(0.0, |u| u.at(now));
         if offered > 0.0 {
-            g.alpha.set(offered);
-            g.fill(button, 10.0, if ui.over(button) { rgb(0x2A2C34) } else { rgb(0x101116).fade(0.94) });
+            g.alpha.set(offered * if ui.pressed.as_ref() == Some(&act("buka")) && ui.over(button) { 0.7 } else { 1.0 });
+            g.fill(button, 10.0, rgb(0x101116).fade(240.0 / 255.0));
+            if ui.over(button) {
+                g.fill(button, 10.0, ui.th.hover);
+            }
             let keys = self.keys(a);
             ui.glyph("\u{E72E}", rect(button.x + 13.0, button.y, 13.0, button.h), 13.0, WHITE);
             let label = t("Buka kunci");
             let style = Txt::new(13.0, WHITE).bold();
-            let wide = g.width(&label, style) + 1.0;
-            ui.text(&label, rect(button.x + 34.0, button.y, wide, button.h), style);
-            ui.text(&keys, rect(button.x + 42.0 + wide, button.y, 200.0, button.h), Txt::new(12.0, WHITE.fade(0.65)));
+            let wide = g.snap(g.measure(&label, style, 10_000.0).0);
+            ui.text(&label, rect(button.x + 34.0, button.y, wide + 2.0, button.h), style);
+            ui.text(&keys, rect(button.x + 43.0 + wide, button.y, 200.0, button.h), Txt::new(12.0, WHITE.fade(0.65)));
             if self.offered {
                 ui.hit(button, act("buka"));
             }
@@ -421,21 +456,23 @@ impl Lyric {
                 if i == 4 {
                     text.cut_right(8.0);
                 }
-                let b = text.cut_right(30.0).center(30.0, 34.0);
-                ui.icon_button(b, icon, if i == 5 { 14.0 } else { 13.0 }, fg, &t(name), act, live);
+                let b = text.cut_right(30.0).center(30.0, 26.0);
+                ui.icon_button(b, icon, if i == 5 { 14.0 } else { 11.0 }, fg, &t(name), act, live);
             }
             text.cut_right(10.0);
         }
         text.cut_left(11.0);
         if let Some(t) = &a.track {
-            ui.text(&t.title, rect(text.x, r.cy() - 18.0, text.w, 19.0), Txt::new(13.5, fg).bold());
-            ui.text(&t.artist, rect(text.x, r.cy() + 1.0, text.w, 17.0), Txt::new(12.0, fg.fade(0.72)));
+            let (title, artist) = (Txt::new(13.5, fg).bold().top(), Txt::new(12.0, fg.fade(0.72)).top());
+            let (high, low) = (g.snap(title.tall()), g.snap(artist.tall()));
+            let y = r.y + g.snap((r.h - high - low) / 2.0);
+            ui.text(&t.title, rect(text.x, y, text.w, high + 1.0), title);
+            ui.text(&t.artist, rect(text.x, y + high, text.w, low + 1.0), artist);
         }
     }
     fn theme(&self, a: &App) -> Theme {
         // Di layar penuh tombolnya di atas pil gelap, apa pun latarnya.
-        let fg = if self.light && !self.full { a.th.fg } else { WHITE };
-        Theme { fg, dim: fg.fade(0.72), faint: fg.fade(0.5), hover: fg.fade(0.14), soft: fg.fade(0.12), ..a.th }
+        Theme { fg: if self.light && !self.full { a.th.fg } else { WHITE }, ..a.th }
     }
 
     fn paint(&mut self, a: &mut App, whole: bool, now: f64) {
@@ -456,7 +493,7 @@ impl Lyric {
             } else {
                 // Di layar penuh hanya daerah hurufnya yang dilukis ulang selama menyala.
                 let (words, ..) = self.places(a, a.gfx());
-                let part = rect(((words.x - 12.0) * k).floor(), (words.y * k).floor(), ((words.w + 24.0) * k).ceil(), (words.h * k).ceil());
+                let part = rect((words.x * k).floor(), (words.y * k).floor(), (words.w * k).ceil() + 1.0, (words.h * k).ceil() + 1.0);
                 a.draw_board_part(&mut board, view, &s, part, th, |a, ui| self.draw(a, ui, now));
                 layer.present_part(s, self.at.0, self.at.1, opacity, part);
             }
@@ -471,10 +508,14 @@ impl Lyric {
         if self.glass.as_ref().is_some_and(|g| g.0 == p.id) {
             return;
         }
-        let mut pixels = p.pixels.clone();
-        // Jari-jarinya sebanding dengan lebar gambarnya: 13 untuk gambar selebar 120.
-        wallpaper::soft(&mut pixels, p.w as usize, p.h as usize, (p.w as f32 * 13.0 / 120.0) as usize);
-        self.glass = Some((p.id, Arc::new(icons::picture(p.w, p.h, pixels))));
+        // Bagian tengah sampulnya yang dua kali lebih lebar daripada tingginya.
+        const SIZE: (u32, u32) = (120, 60);
+        let (w, h) = if p.w < p.h * 2 { (p.w, (p.w / 2).max(1)) } else { ((p.h * 2).min(p.w), p.h) };
+        let (x, y) = (((p.w - w) / 2) as usize, ((p.h - h) / 2) as usize);
+        let part: Vec<u8> = p.pixels.chunks_exact(p.w as usize * 4).skip(y).take(h as usize).flat_map(|row| &row[x * 4..(x + w as usize) * 4]).copied().collect();
+        let mut pixels = crate::core::pixels::shrink(&part, (w, h), SIZE);
+        wallpaper::soft(&mut pixels, SIZE.0 as usize, SIZE.1 as usize, 13);
+        self.glass = Some((p.id, Arc::new(icons::picture(SIZE.0, SIZE.1, pixels))));
         self.stale = true;
     }
 }
@@ -607,20 +648,33 @@ impl Lyric {
 impl Lyric {
     /// Lirik melayang dengan lagu karangan, di layar 720p untuk layar penuh.
     pub fn photo(&mut self, a: &mut App, full: bool) -> Option<crate::gfx::Surface> {
-        self.monitor = Monitor { device: "uji".into(), w: 1280, h: 720, work: (0, 0, 1280, 680), dpi: 1.0, ..Default::default() };
-        (self.full, self.look) = (full, String::new());
-        (self.header, self.unlock, self.locked) = (Some(Anim::still(1.0)), Some(Anim::still(if a.set.floating_lyrics_locked { 1.0 } else { 0.0 })), a.set.floating_lyrics_locked);
         if full {
             a.set.lyrics_full = true;
+        }
+        self.photo_on(a, true, 1e6)
+    }
+    /// Seperti yang tampil dengan atau tanpa mouse di atasnya; `later` milidetik setelah barisnya mulai bergeser.
+    pub fn photo_on(&mut self, a: &mut App, pointed: bool, later: f64) -> Option<crate::gfx::Surface> {
+        self.monitor = Monitor { device: "uji".into(), w: 1280, h: 720, work: (0, 0, 1280, 680), dpi: 1.0, ..Default::default() };
+        (self.full, self.look, self.locked) = (a.set.lyrics_full, String::new(), a.set.floating_lyrics_locked);
+        let header = a.set.lyrics_header == LyricsHeader::Always || (self.full || a.set.lyrics_header == LyricsHeader::Hover) && !self.locked && pointed;
+        let share = |on: bool| Some(Anim::still(if on { 1.0 } else { 0.0 }));
+        (self.header, self.unlock) = (share(header), share(self.locked && pointed));
+        if later >= 1e6 {
+            self.stack = Stack::default();
         }
         self.dress(a);
         self.soften(a);
         let l = synced(a)?.clone();
         let (index, _) = singing(a, &l);
-        self.stack.update(a.gfx(), &l, 1, index, 1.0, true, 0.0);
+        self.stack.update(a.gfx(), &l, 1, index, 1.0, later >= 1e6, 0.0);
+        // Huruf buramnya lama disiapkan di program uji; selama itu lagunya dianggap belum berjalan.
+        if let Some(t) = &mut a.track {
+            t.at = crate::clock::unix_ms();
+        }
         let s = crate::gfx::Surface::new(self.size.0 as i32, self.size.1 as i32).ok()?;
         let (mut board, th) = (Board::default(), self.theme(a));
-        a.draw_board(&mut board, self.view(), &s, th, |a, ui| self.draw(a, ui, 1e6));
+        a.draw_board(&mut board, self.view(), &s, th, |a, ui| self.draw(a, ui, later));
         Some(s)
     }
 }
@@ -643,6 +697,20 @@ mod tests {
             assert!(deep.contrast(WHITE) >= 8.4, "{c:06X}");
             assert!(clear(rgb(c), deep, WHITE, 8.0).contrast(deep) >= 7.9);
         }
+    }
+
+    #[test]
+    fn nyala_mengikuti_baris_yang_tampil() {
+        crate::parts::trial("lirik-nyala", |a| {
+            a.sample();
+            a.set.lyrics_glow = true;
+            a.lyrics = Lyrics::lrc("[00:10.00]Satu baris lagu\n[00:20.00]Baris kedua lagu\n[00:30.00]Baris ketiga").map_or(Found::Missing, Found::Ready);
+            if let Some(t) = &mut a.track {
+                (t.playing, t.position) = (false, 20_000);
+            }
+            assert_eq!(singing(a, synced(a).unwrap()), (1, 0.0), "baris kedua baru mulai");
+            assert_eq!([0, 1, 2].map(|i| lit(a, i)), [1.0, 0.0, 0.0], "baris yang masih tampil tidak padam sebelum bergeser");
+        });
     }
 
     #[test]

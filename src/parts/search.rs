@@ -108,12 +108,12 @@ impl Search {
                         ui.g.picture(&p, icons::inside(&p, badge.center(24.0, 24.0)), 0.0);
                     }
                 }
-                None => ui.glyph(found.glyph, badge, 17.0, ui.th.fg),
+                None => ui.glyph(found.glyph, rect(badge.x, badge.y + 3.0, 17.0, ROW - 6.0), 17.0, ui.th.fg),
             }
             let mut text = rect(badge.right() + 14.0, row.y, row.right() - badge.right() - 24.0, ROW);
             if i == self.at {
-                let w = ui.g.width("Enter", ui.dim(12.0)) + 1.0;
-                ui.text("Enter", text.cut_right(w), ui.dim(12.0));
+                let w = ui.g.width("Enter", ui.dim(12.0));
+                ui.text("Enter", text.cut_right(w), ui.dim(12.0).right());
                 text.cut_right(10.0);
             }
             ui.text(&found.title, rect(text.x, row.y + 4.0, text.w, 20.0), ui.plain(14.0));
@@ -273,7 +273,7 @@ impl Part for Search {
     }
     fn paint(&self, a: &App, ui: &mut Ui, r: Rect) {
         let field = rect(r.x + 24.0, r.y + 4.0, r.w - 48.0, 46.0);
-        a.paint_field_sized(ui, field, FIELD, &t("Cari aplikasi, berkas, atau hitung sesuatu"), 17.0, 17.0);
+        a.paint_field_sized(ui, field, FIELD, &t("Cari aplikasi, berkas, atau hitung sesuatu"), 17.0, 17.5);
         if self.query.is_empty() {
             let hint = t("Contoh: nama aplikasi, nama berkas, cuaca, 12.500 x 4, atau 15% dari 80rb.");
             return ui.text(&hint, rect(field.x + 14.0, field.bottom() + 14.0, field.w - 28.0, r.bottom() - field.bottom() - 14.0), ui.dim(13.0).wrap().top());

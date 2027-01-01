@@ -167,6 +167,12 @@ impl Update {
             self.offer(a, now);
         }
     }
+    /// Berpura-pura menemukan versi baru, untuk foto.
+    #[cfg(test)]
+    pub fn pretend(&mut self, a: &mut App, now: f64) {
+        self.found = Some(Release { version: Version(9, 9, 9), file: String::new(), size: 66_400_000, sha256: String::new() });
+        self.offer(a, now);
+    }
     pub(super) fn offer(&self, a: &mut App, now: f64) {
         let Some(r) = &self.found else { return };
         let text = f("Unduhannya {0} MB. HanzDeck tertutup sebentar, lalu terbuka lagi sendiri.", &[&(r.size as f64 / 1e6).round().max(1.0)]);

@@ -1,7 +1,13 @@
 //! Stage Manager: jajaran jendela di tepi kiri atau kanan tiap layar.
-use super::{Part, dock_icons::dock_icon, pictures::Pictures, running::Running};
+use super::{
+    Part,
+    dock_icons::dock_icon,
+    flyout::{Beside, scroll_bar},
+    pictures::Pictures,
+    running::Running,
+};
 use crate::{
-    Act,
+    Act, ScrollId,
     app::{App, Board, View},
     core::docking::KnownApp,
     geom::{Rect, rect},
@@ -9,10 +15,9 @@ use crate::{
     lang::t,
     motion::{Anim, Ease},
     options::Rows,
-    parts::menu::Item,
     settings::{Settings, StageSide},
     theme::{BLACK, WHITE, rgb},
-    ui::Ui,
+    ui::{BAR, Scrolled, Ui},
     win::{
         appwindows, icons,
         layer::{Layer, Level},
@@ -28,6 +33,7 @@ const WIDE: f32 = CARD.0 + SIDE + 34.0;
 const STEP: f32 = CARD.1 + GAP;
 /// Setipis ini tidak terlihat, tetapi Windows tetap mengirim gerakan mouse di atasnya.
 const TOUCH: f32 = 1.0 / 255.0;
+const SCROLL: ScrollId = ScrollId::Part("jajar");
 
 struct Card {
     hwnd: isize,
@@ -90,7 +96,8 @@ impl Lane {
     fn spot(&self, a: &App, i: usize, now: f64) -> Rect {
         let (_, area) = self.area(a, now);
         let before: f32 = self.cards[..i].iter().map(|c| STEP * c.grow.at(now)).sum();
-        let x = if Lane::right(a) { 26.0 } else { 24.0 };
+        // Batang gulirnya memakan tempat di kanan, dan kartunya tetap di tengah sisanya.
+        let x = if Lane::right(a) { 26.0 } else { 24.0 } - if self.content(now) > area.h + 0.5 { BAR / 2.0 } else { 0.0 };
         rect(x, area.y + before + GAP / 2.0 - self.scroll.at(now), CARD.0, CARD.1)
     }
     fn place(&self, a: &App) -> (i32, i32) {
@@ -203,50 +210,72 @@ impl Lane {
             g.alpha.set(1.0);
         }
         g.unclip();
+        let whole = self.content(now);
+        if whole > area.h + 0.5 {
+            let bar = rect(area.right() - BAR, area.y, BAR, area.h).moved(away, 0.0);
+            let thumb = scroll_bar(g, &ui.th, bar, self.scroll.at(now), whole);
+            if hidden == 0.0 {
+                ui.hit(thumb, Act::Bar(SCROLL));
+                ui.scrolled.push(Scrolled { area: bar, id: SCROLL, most: whole - area.h, bar: thumb.h });
+            }
+        }
     }
+    /// `r` kotak kartunya setelah membesar `k` kali; isinya digambar dalam ukuran aslinya.
     fn card(&self, a: &App, ui: &mut Ui, c: &Card, r: Rect, k: f32) {
-        let g = ui.g;
-        for i in 0..8 {
-            let d = i as f32 * 1.6;
-            g.frame(r.inset(-d, -d).moved(0.0, 4.0), 9.0 * k + d, BLACK.fade(0.085 * (1.0 - i as f32 / 8.0)), 1.7);
-        }
-        g.fill(r, 9.0 * k, ui.th.panel);
-        match a.part::<Pictures>().and_then(|p| p.of(c.hwnd)) {
-            Some(p) => {
-                // Memenuhi kartunya, rata atas.
-                let s = (r.w / p.w as f32).max(r.h / p.h as f32);
-                let whole = rect(r.cx() - p.w as f32 * s / 2.0, r.y, p.w as f32 * s, p.h as f32 * s);
-                g.plate(r, 9.0 * k, Some((&p, whole)), BLACK.fade(0.0), false, false);
+        let (g, th, on) = (ui.g, ui.th, c.hwnd == self.active);
+        let close = rect(r.right() - 30.0 * k, r.y + 6.0 * k, 24.0 * k, 24.0 * k);
+        // Tombol tutupnya hanya ada di kartu yang ditunjuk, yang juga membesar.
+        let (ready, act) = (!c.leaving && self.hide.to() == 0.0, Act::Part("jajar", "tutup", c.hwnd as i64));
+        let (shows, over) = (ready && c.lean.to() > 1.0, ui.over(close));
+        let share = if over && ui.pressed.as_ref() == Some(&act) { 0.7 } else { 1.0 };
+        g.zoomed(k, r.x, r.y, || {
+            let (face, edge) = (rect(0.0, 0.0, CARD.0, CARD.1), if on { 2.0 } else { 1.0 });
+            let (inside, round) = (face.inset(edge, edge), 9.0 - edge / 2.0);
+            // Bingkai yang tembus pandang hampir tidak berbayang.
+            g.shadow(if on { face } else { face.inset(0.8, 0.8) }.moved(0.0, 3.0), 9.0, 16.0, 0.38);
+            g.frame(face.inset(edge / 2.0, edge / 2.0), 9.0, if on { th.accent } else { th.track }, edge);
+            match a.part::<Pictures>().and_then(|p| p.of(c.hwnd)) {
+                Some(p) => {
+                    // Memenuhi kartunya, rata atas.
+                    let s = (inside.w / p.w as f32).max(inside.h / p.h as f32);
+                    let whole = rect(inside.cx() - p.w as f32 * s / 2.0, inside.y, p.w as f32 * s, p.h as f32 * s);
+                    g.plate(inside, round, Some((&g.shrunk(&p, whole), whole)), BLACK.fade(0.0), false, false);
+                }
+                None => {
+                    // Belum pernah terlihat sejak HanzDeck berjalan, misalnya jendela yang sudah diperkecil sejak awal.
+                    g.fill(inside, round, th.panel);
+                    g.paragraph(&c.app.name, rect(inside.x + 12.0, inside.y + 10.0, inside.w - 24.0, inside.h - 36.0), Txt::new(12.0, th.dim).center());
+                }
             }
-            None => {
-                // Belum pernah terlihat sejak HanzDeck berjalan, misalnya jendela yang sudah diperkecil sejak awal.
-                let style = Txt { size: 12.0 * k, ..ui.dim(12.0) }.wrap().center();
-                ui.text(&c.app.name, rect(r.x + 12.0 * k, r.y + 10.0 * k, r.w - 24.0 * k, r.h - 36.0 * k), style);
+            // Sudut bawahnya saja yang membulat.
+            let bar = rect(2.0, CARD.1 - 25.0, CARD.0 - 4.0, 23.0);
+            g.clip(bar);
+            g.fill(rect(bar.x, bar.y - 20.0, bar.w, bar.h + 20.0), 7.0, rgb(0x0C0E15).fade(200.0 / 255.0));
+            g.unclip();
+            g.text(&c.title, rect(bar.x + 32.0, bar.y + 4.0, bar.w - 38.0, 15.0), Txt::new(11.0, WHITE).top());
+            if let Some(p) = dock_icon(a, &c.app.target, &c.app.name, "", 68).or_else(|| if c.app.path.is_empty() { None } else { icons::plain(&a.link(), "jajar", &c.app.path, 68) }) {
+                g.picture(&p, icons::inside(&p, rect(-6.0, CARD.1 - 22.0, 34.0, 34.0)), 0.0);
             }
-        }
-        let bar = rect(r.x + 2.0 * k, r.bottom() - 25.0 * k, r.w - 4.0 * k, 23.0 * k);
-        g.fill(bar, 6.0 * k, rgb(0x0C0E15).fade(0.784));
-        ui.text(&c.title, rect(bar.x + 32.0 * k, bar.y, bar.w - 38.0 * k, bar.h), Txt::new(11.0 * k, WHITE));
-        let on = c.hwnd == self.active;
-        let edge = if on { 2.0 } else { 1.0 };
-        g.frame(r.inset(edge / 2.0, edge / 2.0), 9.0 * k, if on { ui.th.accent } else { ui.th.track }, edge);
-        let icon = rect(r.x - 6.0 * k, r.bottom() + 12.0 * k - 34.0 * k, 34.0 * k, 34.0 * k);
-        if let Some(p) = dock_icon(a, &c.app.target, &c.app.name, "", 68).or_else(|| if c.app.path.is_empty() { None } else { icons::plain(&a.link(), "jajar", &c.app.path, 68) }) {
-            g.picture(&p, icons::inside(&p, icon), 0.0);
-        }
-        if c.leaving || self.hide.to() > 0.0 {
+            if shows {
+                // Gambar jendelanya bisa terang atau gelap, jadi tombolnya membawa latar sendiri.
+                let b = rect(CARD.0 - 30.0, 6.0, 24.0, 24.0);
+                g.fill(b, 10.0, if over { rgb(0xC42B1C) } else { rgb(0x0C0E15).fade(215.0 / 255.0) }.fade(share));
+                if over {
+                    g.fill(b, 10.0, th.hover.fade(share));
+                }
+                let at = (7.5 * self.monitor.dpi).round_ties_even() / self.monitor.dpi;
+                g.text("\u{E8BB}", rect(b.x + at, b.y + at, 9.0, 9.0), Txt::icon(9.0, WHITE.fade(share)));
+            }
+        });
+        if !ready {
             return;
         }
         ui.hit(r, Act::Part("jajar", "buka", c.hwnd as i64));
         ui.tip(r, &c.title, false);
         ui.right(r, Act::Part("jajar", "menu", c.hwnd as i64));
-        if self.over == Some(c.hwnd) {
-            // Gambar jendelanya bisa terang atau gelap, jadi tombolnya membawa latar sendiri.
-            let b = rect(r.right() - 30.0 * k, r.y + 6.0 * k, 24.0 * k, 24.0 * k);
-            g.fill(b, 8.0 * k, if ui.over(b) { rgb(0xC42B1C) } else { rgb(0x0C0E15).fade(0.843) });
-            ui.glyph("\u{E8BB}", b, 9.0 * k, WHITE);
-            ui.hit(b, Act::Part("jajar", "tutup", c.hwnd as i64));
-            ui.tip(b, t("Tutup jendela ini"), false);
+        if shows {
+            ui.hit(close, act);
+            ui.tip(close, t("Tutup jendela ini"), false);
         }
     }
     fn view(&self) -> View {
@@ -356,10 +385,14 @@ impl Part for Stage {
             "tutup" => drop(a.close_windows(&[hwnd])),
             "menu" => {
                 let Some(c) = self.lanes.iter().flat_map(|l| &l.cards).find(|c| c.hwnd == hwnd) else { return };
-                let call = |what: &'static str| ("jajar", what, n);
-                let at = crate::options::SECTIONS.iter().position(|s| s.title == "Stage Manager").unwrap_or(0) as i64;
-                let items = vec![Item::title(&c.app.name), Item::new("\u{E737}", &c.title, call("buka")), Item::line(), Item::new("\u{E8BB}", t("Tutup jendela"), call("tutup")), Item::new("\u{E713}", t("Pengaturan Stage Manager"), ("app", "pengaturan", at))];
-                a.open_menu(items, window::cursor(), false);
+                let (app, title) = (c.app.name.clone(), c.title.clone());
+                a.open_flyout(Beside::mouse("jajar", a.th), 260.0, move |_, s| {
+                    s.title(&app);
+                    s.item("\u{E737}", &title, move |a| a.order(("jajar", "buka", n)));
+                    s.line();
+                    s.item("\u{E8BB}", t("Tutup jendela"), move |a| a.order(("jajar", "tutup", n)));
+                    s.item("\u{E713}", t("Pengaturan Stage Manager"), |a| a.open_options(Some("Stage Manager")));
+                });
             }
             _ => {}
         }
@@ -387,7 +420,14 @@ impl Part for Stage {
                     }
                 }
                 let (mut board, view) = (std::mem::take(&mut l.board), l.view());
+                let before = l.scroll.at(now);
+                board.scroll_to(SCROLL, before);
                 a.board_input(&mut board, view, &l.layer, pane);
+                // Batang gulirnya sedang diseret.
+                let at = board.scrolled_to(SCROLL);
+                if at != before {
+                    l.scroll = Anim::still(at);
+                }
                 l.board = board;
             }
         }
@@ -510,6 +550,30 @@ impl Part for Stage {
 
 #[cfg(test)]
 impl Stage {
+    /// Jajaran jendela karangan yang sedang "berjalan", untuk foto pembanding. `over` kartu yang ditunjuk, `big` yang membesar,
+    /// dan `mouse` letak mouse-nya; `end` digulir sampai bawah, dan `away` setelah menyingkir.
+    pub fn photo_on(a: &mut App, m: &Monitor, big: &[isize], mouse: Option<isize>, end: bool, away: bool) -> Option<crate::gfx::Surface> {
+        let mut l = lane(m.clone())?;
+        let (all, active) = windows(a, &m.device);
+        l.sync(a, &all, active, 0.0);
+        l.shown = true;
+        for c in l.cards.iter_mut().filter(|c| big.contains(&c.hwnd)) {
+            c.lean = Anim::still(1.03);
+        }
+        if end {
+            l.scroll = Anim::still((l.content(1e6) - l.area(a, 1e6).1.h).max(0.0));
+        }
+        l.hide = Anim::still(if away { 1.0 } else { 0.0 });
+        let s = crate::gfx::Surface::new((WIDE * m.dpi) as i32, m.work.3 - m.work.1).ok()?;
+        let (mut board, th) = (Board::default(), a.th);
+        if let Some(i) = mouse.and_then(|w| l.cards.iter().position(|c| c.hwnd == w)) {
+            l.over = mouse;
+            let r = l.spot(a, i, 1e6);
+            board.aim(r.right() - 16.0, r.y + 18.0);
+        }
+        a.draw_board(&mut board, l.view(), &s, th, |a, ui| l.draw(a, ui, 1e6));
+        Some(s)
+    }
     /// Jajaran karangan di layar 1080p berskala 150%.
     pub fn photo(a: &mut App, right: bool) -> Option<crate::gfx::Surface> {
         a.set.stage_side = if right { StageSide::Right } else { StageSide::Left };

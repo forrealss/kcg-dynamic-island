@@ -4,7 +4,7 @@ use super::{
     chat::{
         Chat,
         ask::Flow,
-        page::{chip, primary, typebox},
+        page::primary,
         rich::{self, Laid},
     },
 };
@@ -63,7 +63,7 @@ pub struct Translate {
     /// Kapan centang di tombol salin hilang.
     copied: f64,
     names: HashMap<String, String>,
-    laid: RefCell<Option<(String, Laid)>>,
+    laid: RefCell<Option<(String, f32, Laid)>>,
 }
 
 fn act(what: &'static str) -> Act {
@@ -141,8 +141,8 @@ impl Translate {
         let (x, w) = (26.0, 648.0);
         let why = t("Masukkan API key di Tanya AI sekali saja. Gemini menyediakan kunci gratis.");
         let style = ui.dim(13.0).wrap().top();
-        let tall = ui.g.measure(&why, style, w).1;
-        let y = r.y + (r.h - 16.0 - (20.0 + 5.0 + tall + 14.0 + 31.0)) / 2.0;
+        let tall = ui.g.snap(ui.g.measure(&why, style, w).1);
+        let y = r.y + (r.h - 16.0 - (20.0 + 5.0 + tall + 14.0 + 31.0)) / 2.0 + 0.5;
         ui.text(&t("Terjemahan memakai AI pilihan Anda"), rect(x, y, w, 20.0), ui.strong(15.0));
         ui.text(&why, rect(x, y + 25.0, w, tall), style);
         primary(ui, x, y + 39.0 + tall, &t("Masukkan API key"), act("pengaturan"));
@@ -157,7 +157,7 @@ impl Translate {
                 if x > left && x + ui.g.width(&name, ui.strong(13.0)) + 20.0 > most {
                     (x, y) = (left, y + 31.0);
                 }
-                x = chip(ui, x, y, &name, code == now, Act::Part("terjemah", "bahasa", i as i64)) + 4.0;
+                x = ui.small_chip(x, y, &name, code == now, Act::Part("terjemah", "bahasa", i as i64), true) + 4.0;
             }
             y + 35.0 - r.y
         });
@@ -167,13 +167,13 @@ impl Translate {
         if text.is_empty() {
             return;
         }
-        let w = sheet.w - 21.0;
-        if self.laid.borrow().as_ref().is_none_or(|l| l.0 != *text) {
-            *self.laid.borrow_mut() = rich::lay(ui.g, &rich::plain(text), Txt::new(14.0, WHITE), 21.0, w, None, from_right(text)).map(|l| (text.clone(), l));
+        let w = sheet.w - 21.0 - ui.g.bar(RESULT);
+        if self.laid.borrow().as_ref().is_none_or(|l| (&l.0, l.1) != (text, w)) {
+            *self.laid.borrow_mut() = rich::lay(ui.g, &rich::plain(text), Txt::new(14.0, WHITE), crate::gfx::Line::Least(21.0), w, None, from_right(text)).map(|l| (text.clone(), w, l));
         }
         ui.scroll(sheet, RESULT, |ui, r| {
             let laid = self.laid.borrow();
-            let Some((_, l)) = laid.as_ref() else { return 0.0 };
+            let Some((.., l)) = laid.as_ref() else { return 0.0 };
             l.paint(ui, r.x + 13.0, r.y + 11.0, ui.th.fg, |_| act(""));
             l.h + 21.0
         });
@@ -214,7 +214,7 @@ impl Part for Translate {
         kit::copy(ui, rect(RIGHT + HALF - 26.0, foot.y, 26.0, 26.0), 11.0, fg, a.now() < self.copied, act("salin"), full);
 
         let middle = rect(24.0, top.bottom(), HALF, foot.y - 6.0 - top.bottom());
-        typebox(a, ui, middle, middle.inset(13.0, 11.5), BOX, &t("Ketik atau tempel teks"));
+        a.paint_lines(ui, middle, BOX, &t("Ketik atau tempel teks"), 11.5, 0.0);
         let sheet = rect(RIGHT, middle.y, HALF, middle.h);
         ui.g.fill(sheet, 14.0, ui.th.wash);
         if self.choosing { self.paint_choices(a, ui, sheet) } else { self.paint_result(ui, sheet) }

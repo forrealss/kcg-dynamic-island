@@ -20,13 +20,31 @@ pub const DAY: i64 = 86_400;
 
 /// Milidetik sejak 1970 (UTC).
 pub fn unix_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64) + shift()
+}
+
+// Geseran jam di thread ini, hanya untuk tes: foto yang dibandingkan memakai jam yang sama.
+#[cfg(test)]
+thread_local!(static SHIFT: std::cell::Cell<i64> = const { std::cell::Cell::new(0) });
+#[cfg(test)]
+fn shift() -> i64 {
+    SHIFT.get()
+}
+#[cfg(not(test))]
+fn shift() -> i64 {
+    0
+}
+/// Mulai sekarang jam dindingnya `local`, lalu berjalan seperti biasa.
+#[cfg(test)]
+pub fn pretend(local: i64) {
+    SHIFT.set(0);
+    SHIFT.set((local - offset()) * 1000 - unix_ms());
 }
 
 /// Jam dinding komputer ini.
 pub fn local() -> i64 {
     let t = unsafe { GetLocalTime() };
-    days(t.wYear as i64, t.wMonth as i64, t.wDay as i64) * DAY + t.wHour as i64 * 3600 + t.wMinute as i64 * 60 + t.wSecond as i64
+    days(t.wYear as i64, t.wMonth as i64, t.wDay as i64) * DAY + t.wHour as i64 * 3600 + t.wMinute as i64 * 60 + t.wSecond as i64 + shift() / 1000
 }
 
 /// Selisih jam setempat dari UTC, dalam detik.

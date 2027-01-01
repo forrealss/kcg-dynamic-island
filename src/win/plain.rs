@@ -8,7 +8,8 @@ use windows::{
         Graphics::{Dwm::*, Gdi::*},
         System::LibraryLoader::GetModuleHandleW,
         UI::{
-            Controls::WM_MOUSELEAVE,
+            Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
+            Controls::{MARGINS, WM_MOUSELEAVE},
             HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow},
             Input::KeyboardAndMouse::*,
             WindowsAndMessaging::*,
@@ -17,38 +18,71 @@ use windows::{
     core::*,
 };
 
+/// Yang membedakan satu jendela dari yang lain.
+pub struct Kind<'a> {
+    pub title: &'a str,
+    /// Ukuran isinya tanpa skala.
+    pub size: (f32, f32),
+    /// Ukuran terkecil seluruh jendelanya; None bila ukurannya tetap.
+    pub least: Option<(u16, u16)>,
+    /// Dialog milik jendela ini, atau berdiri sendiri bila kosong. Dialog tidak tampil di taskbar, dan pemiliknya menunggu sampai ditutup.
+    pub dialog: Option<HWND>,
+    /// Warna latarnya bila Windows tidak menyediakan Mica.
+    pub back: Color,
+    pub dark: bool,
+}
+
 pub struct Plain {
     pub hwnd: HWND,
+    /// Latarnya Mica dari Windows, jadi isinya digambar di atas dasar tembus pandang.
+    pub glass: bool,
     surface: Option<Surface>,
+    /// Pemilik yang sedang menunggu, dan pemilik tersembunyi yang membuat jendelanya tidak tampil di taskbar.
+    waits: HWND,
+    hidden: HWND,
 }
 
 impl Plain {
-    /// `size` ukuran isinya tanpa skala. Jendelanya di tengah layar tempat mouse berada, dan belum ditampilkan.
-    pub fn new(title: &str, size: (f32, f32), back: Color, dark: bool) -> Result<Plain> {
-        const STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0);
+    /// Jendelanya di tengah pemiliknya atau di tengah layar tempat mouse berada, dan belum ditampilkan.
+    pub fn new(kind: &Kind) -> Result<Plain> {
+        let style = if kind.least.is_some() { WS_OVERLAPPEDWINDOW } else { WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX };
         unsafe {
             let instance: HINSTANCE = GetModuleHandleW(None)?.into();
             let name = w!("HanzDeckRust.Jendela");
             let icon = LoadIconW(Some(instance), PCWSTR(1 as _)).unwrap_or_default();
-            let class = WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(procedure), hInstance: instance, hCursor: LoadCursorW(None, IDC_ARROW)?, hIcon: icon, lpszClassName: name, ..Default::default() };
+            let class = WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, style: CS_DBLCLKS, lpfnWndProc: Some(procedure), hInstance: instance, hCursor: LoadCursorW(None, IDC_ARROW)?, hIcon: icon, lpszClassName: name, ..Default::default() };
             RegisterClassExW(&class);
-            let work = monitor_at(cursor()).work;
-            let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), name, &HSTRING::from(title), STYLE, work.0, work.1, 100, 100, None, None, Some(instance), None)?;
-            let plain = Plain { hwnd, surface: None };
+            let waits = kind.dialog.filter(|h| !h.is_invalid()).unwrap_or_default();
+            let hidden = if kind.dialog.is_some() && waits.is_invalid() { CreateWindowExW(WINDOW_EX_STYLE(0), w!("Static"), w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None)? } else { HWND::default() };
+            let work = monitor_at(if waits.is_invalid() { cursor() } else { middle(waits) }).work;
+            let owner = [waits, hidden].into_iter().find(|h| !h.is_invalid());
+            let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), name, &HSTRING::from(kind.title), style, work.0, work.1, 100, 100, owner, None, Some(instance), None)?;
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, kind.least.map_or(0, |(w, h)| (w as isize) << 16 | h as isize));
+            let mut plain = Plain { hwnd, glass: false, surface: None, waits, hidden };
             let k = plain.scale();
-            let mut r = RECT { left: 0, top: 0, right: (size.0 * k).round() as i32, bottom: (size.1 * k).round() as i32 };
-            let _ = AdjustWindowRectExForDpi(&mut r, STYLE, false, WINDOW_EX_STYLE(0), GetDpiForWindow(hwnd));
+            let mut r = RECT { left: 0, top: 0, right: (kind.size.0 * k).round() as i32, bottom: (kind.size.1 * k).round() as i32 };
+            let _ = AdjustWindowRectExForDpi(&mut r, style, false, WINDOW_EX_STYLE(0), GetDpiForWindow(hwnd));
             let (w, h) = (r.right - r.left, r.bottom - r.top);
-            let _ = SetWindowPos(hwnd, None, work.0 + (work.2 - work.0 - w) / 2, (work.1 + (work.3 - work.1 - h) / 2).max(work.1), w, h, SWP_NOZORDER | SWP_NOACTIVATE);
-            plain.dress(back, dark);
+            let (x, y) = if waits.is_invalid() { ((work.0 + work.2) / 2, (work.1 + work.3) / 2) } else { middle(waits) };
+            let (x, y) = ((x - w / 2).min(work.2 - w).max(work.0), (y - h / 2).min(work.3 - h).max(work.1));
+            let _ = SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+            plain.dress(kind.back, kind.dark);
+            if !cfg!(test) && !waits.is_invalid() {
+                let _ = EnableWindow(waits, false);
+            }
             Ok(plain)
         }
     }
-    /// Baris judulnya menyatu dengan warna isinya.
-    pub fn dress(&self, back: Color, dark: bool) {
-        let (dark, caption) = (BOOL::from(dark), COLORREF([back.b, back.g, back.r].iter().fold(0, |c, v| c << 8 | (v * 255.0).round() as u32)));
+    /// Mica di seluruh jendelanya. Tanpa Mica, baris judulnya menyatu dengan warna isinya.
+    pub fn dress(&mut self, back: Color, dark: bool) {
+        let (dark, mica) = (BOOL::from(dark), if contrast() { DWMSBT_NONE } else { DWMSBT_MAINWINDOW });
+        let color = |c: Color| COLORREF([c.b, c.g, c.r].iter().fold(0, |all, v| all << 8 | (v * 255.0).round() as u32));
         unsafe {
             let _ = DwmSetWindowAttribute(self.hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const dark).cast(), 4);
+            self.glass = DwmSetWindowAttribute(self.hwnd, DWMWA_SYSTEMBACKDROP_TYPE, (&raw const mica).cast(), 4).is_ok() && mica == DWMSBT_MAINWINDOW;
+            let spread = if self.glass { -1 } else { 0 };
+            let _ = DwmExtendFrameIntoClientArea(self.hwnd, &MARGINS { cxLeftWidth: spread, cxRightWidth: spread, cyTopHeight: spread, cyBottomHeight: spread });
+            let caption = if self.glass { COLORREF(DWMWA_COLOR_DEFAULT) } else { color(back) };
             let _ = DwmSetWindowAttribute(self.hwnd, DWMWA_CAPTION_COLOR, (&raw const caption).cast(), 4);
         }
     }
@@ -99,9 +133,30 @@ impl Plain {
     }
 }
 
+/// Tema kontras tinggi Windows sedang dipakai.
+fn contrast() -> bool {
+    let mut h = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+    unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, h.cbSize, Some((&raw mut h).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) }.is_ok() && h.dwFlags.contains(HCF_HIGHCONTRASTON)
+}
+/// Titik tengah sebuah jendela di layar.
+fn middle(hwnd: HWND) -> (i32, i32) {
+    let mut r = RECT::default();
+    let _ = unsafe { GetWindowRect(hwnd, &mut r) };
+    ((r.left + r.right) / 2, (r.top + r.bottom) / 2)
+}
+
 impl Drop for Plain {
     fn drop(&mut self) {
-        let _ = unsafe { DestroyWindow(self.hwnd) };
+        unsafe {
+            // Pemiliknya hidup lagi sebelum dialognya hilang, supaya fokusnya kembali ke sana.
+            if !self.waits.is_invalid() {
+                let _ = EnableWindow(self.waits, true);
+            }
+            let _ = DestroyWindow(self.hwnd);
+            if !self.hidden.is_invalid() {
+                let _ = DestroyWindow(self.hidden);
+            }
+        }
     }
 }
 
@@ -114,6 +169,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
             unsafe { SetCapture(hwnd) };
             Pane::Down(x, y)
         }
+        WM_LBUTTONDBLCLK => Pane::Double(x, y),
         WM_LBUTTONUP => {
             let _ = unsafe { ReleaseCapture() };
             Pane::Up(x, y)
@@ -138,6 +194,15 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
             Pane::Paint
         }
         WM_ERASEBKGND => return LRESULT(1),
+        WM_GETMINMAXINFO => {
+            let (least, k) = unsafe { (GetWindowLongPtrW(hwnd, GWLP_USERDATA), GetDpiForWindow(hwnd).max(96) as f32 / 96.0) };
+            if least == 0 {
+                return unsafe { DefWindowProcW(hwnd, msg, w, l) };
+            }
+            let size = |v: isize| (v as u16 as f32 * k).round() as i32;
+            unsafe { (*(l.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: size(least >> 16), y: size(least) } };
+            return LRESULT(0);
+        }
         WM_SETCURSOR if keep_cursor(hwnd, l) => return LRESULT(1),
         WM_CLOSE => Pane::Close,
         _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },

@@ -94,14 +94,14 @@ impl Part for Wallet {
         let y = r.y + 4.0;
         kit::icon(ui, rect(r.x, y, 34.0, 30.0), "\u{E76B}", 15.0, &t("Bulan sebelumnya"), act("geser", 1), true);
         let name = capital(&day_text(at, "MMMM yyyy"));
-        let wide = (ui.g.width(&name, ui.strong(15.0)) + 1.0).max(124.0);
+        let wide = ui.g.width(&name, ui.strong(15.0)).max(124.0);
         ui.text(&name, rect(r.x + 34.0, y, wide, 30.0), ui.strong(15.0).center());
         kit::icon(ui, rect(r.x + 34.0 + wide, y, 34.0, 30.0), "\u{E76C}", 15.0, &t("Bulan berikutnya"), act("geser", -1), self.back > 0);
         kit::icon(ui, rect(r.x + 68.0 + wide, y, 34.0, 30.0), "\u{E898}", 15.0, &t("Simpan semua sebagai CSV"), act("simpan", 0), true);
         let mut x = r.right();
         for (label, value) in [("Selisih", month.income - month.spent), ("Keluar", month.spent), ("Masuk", month.income)] {
             let (label, value) = (t(label), format(value, symbol, false));
-            let w = ui.g.width(&label, ui.dim(12.5)).max(ui.g.width(&value, ui.strong(16.0))) + 1.0;
+            let w = ui.g.width(&label, ui.dim(12.5)).max(ui.g.width(&value, ui.strong(16.0)));
             let y = kit::line(ui, &label, x - w, r.y, w, ui.dim(12.5));
             kit::line(ui, &value, x - w, y, w, ui.strong(16.0));
             x -= w + 26.0;
@@ -135,7 +135,7 @@ impl Part for Wallet {
                 }
                 let amount = format(e.amount, symbol, true);
                 let style = if e.amount > 0 { ui.strong(14.0) } else { ui.plain(14.0) };
-                let w = ui.g.width(&amount, style) + 1.0;
+                let w = ui.g.width(&amount, style);
                 ui.text(&amount, at.cut_right(w), style.right());
                 at.cut_right(12.0);
                 let y = kit::line(ui, if e.note.is_empty() { &e.category } else { &e.note }, at.x, row.y + 4.0, at.w, ui.plain(14.0));
@@ -215,7 +215,7 @@ impl Wallet {
     pub fn sample(&mut self, more: bool) {
         let _bahasa = crate::lang::only("id");
         let (mut book, now) = (Money::default(), self.month() + 3600);
-        let all = ["+5jt gaji", "sewa kos 1,2jt", "belanja bulanan 486.500", "makan siang 32rb", "bensin 60rb", "kopi 25rb", "listrik 210rb", "nonton 50rb", "obat 78rb"];
+        let all = ["+7,5jt gaji", "sewa kos 1,8jt", "belanja bulanan 640rb", "bensin 85rb", "makan siang 32.000", "kopi 25rb", "obat 48rb", "bioskop 100rb", "kado 150rb"];
         for (i, s) in all.iter().take(if more { 9 } else { 4 }).enumerate() {
             if let Some(m) = quick::money(s, 2) {
                 book.add(m, now + i as i64 * 60);

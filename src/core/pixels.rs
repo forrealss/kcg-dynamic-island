@@ -66,9 +66,55 @@ pub fn shrink(px: &[u8], (w, h): (u32, u32), (tw, th): (u32, u32)) -> Vec<u8> {
     out
 }
 
+/// Bayangan hitam kotak bersudut bulat ini, dengan ruang `blur` di sekelilingnya tempat bayangannya memudar.
+pub fn soft_box((w, h): (f32, f32), radius: f32, blur: f32) -> (u32, u32, Vec<u8>) {
+    let (wide, tall) = ((w + 2.0 * blur).ceil() as usize, (h + 2.0 * blur).ceil() as usize);
+    // Bagian tiap piksel yang tertutup kotaknya, menurut jaraknya dari tepi.
+    let cover = |x: usize, y: usize| {
+        let far = |at: usize, size: f32| (at as f32 + 0.5 - blur - size / 2.0).abs() - size / 2.0 + radius;
+        let (dx, dy) = (far(x, w), far(y, h));
+        (0.5 - (dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius)).clamp(0.0, 1.0)
+    };
+    let mut px: Vec<f32> = (0..tall * wide).map(|i| cover(i % wide, i / wide)).collect();
+    gauss(&mut px, wide, tall, blur);
+    (wide as u32, tall as u32, px.iter().flat_map(|a| [0, 0, 0, (a * 255.0).round() as u8]).collect())
+}
+
+/// Buram Gauss untuk satu saluran, sekuat `BlurEffect` versi C# dengan jari-jari ini. Di luar gambarnya dianggap kosong.
+pub fn gauss(px: &mut [f32], w: usize, h: usize, radius: f32) {
+    let (sigma, half) = (radius / 3.0, radius.ceil() as usize);
+    if half == 0 {
+        return;
+    }
+    let mut bell: Vec<f32> = (0..=2 * half).map(|i| (-((i as f32 - half as f32) / sigma).powi(2) / 2.0).exp()).collect();
+    let whole: f32 = bell.iter().sum();
+    bell.iter_mut().for_each(|b| *b /= whole);
+    let mut line = vec![0.0; w.max(h) + 2 * half];
+    let mut pass = |count: usize, length: usize, at: &dyn Fn(usize, usize) -> usize| {
+        line.fill(0.0);
+        for i in 0..count {
+            (0..length).for_each(|j| line[half + j] = px[at(i, j)]);
+            (0..length).for_each(|j| px[at(i, j)] = bell.iter().zip(&line[j..]).map(|(b, l)| b * l).sum());
+        }
+    };
+    pass(h, w, &|y, x| y * w + x);
+    pass(w, h, &|x, y| y * w + x);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bayangan_memudar_ke_segala_arah() {
+        let (w, h, px) = soft_box((40.0, 30.0), 8.0, 12.0);
+        let at = |x: usize, y: usize| px[(y * w as usize + x) * 4 + 3];
+        assert_eq!((w, h), (64, 54));
+        assert!(at(32, 27) > 250 && at(0, 0) == 0, "penuh di tengah, hilang di tepi");
+        assert!((120..135).contains(&((at(11, 27) as u32 + at(12, 27) as u32) / 2)), "separuh tepat di tepinya");
+        assert_eq!((at(5, 27), at(20, 3)), (at(58, 27), at(43, 50)), "setangkup");
+        assert!(at(13, 13) < at(13, 27), "sudutnya lebih tipis");
+    }
 
     #[test]
     fn transparansi_diluruskan() {

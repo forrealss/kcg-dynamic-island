@@ -195,7 +195,7 @@ impl Drink {
     pub fn sample(&mut self) {
         let now = local();
         let noon = day_of(now) * DAY + 12 * 3600;
-        self.log = Water { log: [1500, 2250, 0, 1750, 2000, 900].into_iter().enumerate().map(|(i, ml)| (noon - (6 - i as i64) * DAY, ml)).chain([(now - 60, 750), (now, 500)]).collect() };
+        self.log = Water { log: [1500, 2250, 1250, 2000, 750, 1750].into_iter().enumerate().map(|(i, ml)| (noon - (6 - i as i64) * DAY, ml)).chain([(now - 60, 1000), (now, 250)]).collect() };
         self.reload(now);
     }
 }

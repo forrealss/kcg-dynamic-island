@@ -131,11 +131,11 @@ fn read(path: &str, room: Room) -> io::Result<(Content, Served)> {
             let g = Gfx::new().map_err(io::Error::other)?;
             if extension(path) == "md" && text.len() < 60_000 {
                 let w = fit(760.0, room.w);
-                (Body::Markdown(Document::new(&g, &text, w)), w, room.h, detail)
+                (Body::Markdown(Document::new(&g, &text, (w, room.h))), w, room.h, detail)
             } else {
                 let prose = is_prose(path);
                 let w = fit(if prose { 700.0 } else { 860.0 }, room.w);
-                (Body::Text(Laid::new(&g, text, prose, w)), w, room.h, detail)
+                (Body::Text(Laid::new(&g, text, prose, (w, room.h), room.k)), w, room.h, detail)
             }
         }
         Kind::Document => {
@@ -143,7 +143,7 @@ fn read(path: &str, room: Room) -> io::Result<(Content, Served)> {
             let detail = format!("{}  ·  {}", counted("{0} kata", script::words(&text) as u64), bytes(long));
             let g = Gfx::new().map_err(io::Error::other)?;
             let w = fit(700.0, room.w);
-            (Body::Text(Laid::new(&g, text, true, w)), w, room.h, detail)
+            (Body::Text(Laid::new(&g, text, true, (w, room.h), room.k)), w, room.h, detail)
         }
         Kind::Pdf => {
             let pdf = Pdf::open(path).map_err(io::Error::other)?;

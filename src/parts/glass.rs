@@ -44,7 +44,7 @@ impl Glass {
 impl App {
     /// Gambar kaca untuk layar ini. Yang belum ada dihitung di latar; `Glass::version` berubah setelah jadi.
     pub fn glass(&mut self, m: &Monitor, blur: i32) -> Option<Arc<Picture>> {
-        let (key, link, at) = (key(m, blur), self.link(), (m.left, m.top));
+        let (key, link, at, size) = (key(m, blur), self.link(), (m.left, m.top), (m.w, m.h));
         let g = self.part_mut::<Glass>()?;
         if let Some(made) = g.find(&key) {
             return made.1.clone();
@@ -58,7 +58,7 @@ impl App {
                 let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
                 let all = wallpaper::on_monitors().unwrap_or_default();
                 let path = all.iter().find(|s| (s.left, s.top) == at).or(all.first()).map(|s| s.path.clone()).unwrap_or_default();
-                let picture = wallpaper::blurred(&path, blur).unwrap_or_else(|| {
+                let picture = wallpaper::blurred(&path, size, blur).unwrap_or_else(|| {
                     let c = wallpaper::background();
                     let v = |x: f32| (x * 255.0).round() as u8;
                     Picture { w: 2, h: 2, pixels: [v(c.b), v(c.g), v(c.r), 255].repeat(4), id: crate::clock::unix_ms() as u64 ^ 0x6B6B_0000_0000 }

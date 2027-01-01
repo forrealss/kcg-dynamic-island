@@ -2,7 +2,7 @@
 use crate::{
     Act, Field, FieldId, ScrollId,
     geom::{Rect, rect},
-    gfx::{Gfx, Txt},
+    gfx::{Face, Gfx, Txt},
     theme::*,
 };
 use std::collections::HashMap;
@@ -16,7 +16,11 @@ pub struct Scrolled {
     pub area: Rect,
     pub id: ScrollId,
     pub most: f32,
+    /// Panjang pegangan batang gulirnya.
+    pub bar: f32,
 }
+/// Lebar batang gulir, yang memakan tempat di kanan isinya.
+pub const BAR: f32 = 6.0;
 
 /// Kolom ketik yang digambar: letaknya, apakah berbaris banyak, ukuran huruf, dan jarak tepinya.
 #[derive(Clone, Copy)]
@@ -26,8 +30,20 @@ pub struct Drawn {
     pub lines: bool,
     pub size: f32,
     pub pad: f32,
+    /// Jarak tepi atas dan bawah untuk kolom berbaris banyak.
+    pub rise: f32,
     /// Ruang tambahan di kanan, untuk tombol di dalam kolomnya.
     pub tail: f32,
+    pub face: Face,
+}
+
+impl Drawn {
+    /// Daerah tulisannya.
+    pub fn room(&self) -> Rect {
+        let mut r = self.area.inset(self.pad, if self.lines { self.rise } else { 0.0 });
+        r.cut_right(self.tail);
+        r
+    }
 }
 
 pub struct Ui<'a> {
@@ -52,6 +68,11 @@ impl<'a> Ui<'a> {
         Ui { g, th, mouse, pressed, scrolls, hits: vec![], scrolled: vec![], rights: vec![], fields: vec![], tip: None, clip: None }
     }
 
+    /// Untuk jendela yang letak isinya dibulatkan ke piksel di layar berskala ini; lihat `Gfx::grid`.
+    pub fn rounded(self, dpi: f32) -> Ui<'a> {
+        self.g.grid.set(dpi);
+        self
+    }
     pub fn over(&self, r: Rect) -> bool {
         self.mouse.is_some_and(|m| r.has(m) && self.clip.is_none_or(|c| c.has(m)))
     }
@@ -92,7 +113,7 @@ impl<'a> Ui<'a> {
         self.g.text(s, r, t);
     }
     pub fn glyph(&self, icon: &str, r: Rect, size: f32, c: Color) {
-        self.g.text(icon, r, Txt::icon(size, c));
+        self.g.text(icon, self.g.middle(r, size, size), Txt::icon(size, c));
     }
 
     /// Latar tombol beserta sorotannya; mengembalikan pudarnya isi tombol.
@@ -103,7 +124,7 @@ impl<'a> Ui<'a> {
             self.g.fill(r, radius, c.fade(share));
         }
         if on && self.over(r) {
-            self.g.fill(r, radius, self.th.hover);
+            self.g.fill(r, radius, self.th.hover.fade(share));
         }
         if on {
             self.hit(r, act);
@@ -111,6 +132,10 @@ impl<'a> Ui<'a> {
         share
     }
 
+    /// Daerah yang hanya berlatar saat ditunjuk mouse; isinya digambar pemanggil dengan pudar yang dikembalikan.
+    pub fn press(&mut self, r: Rect, act: Act) -> f32 {
+        self.face(r, 10.0, None, act, true)
+    }
     /// Tombol ikon. `name` tampil sebagai petunjuknya selama tombolnya bisa dipakai.
     pub fn icon_button(&mut self, r: Rect, icon: &str, size: f32, c: Color, name: &str, act: Act, on: bool) {
         let share = self.face(r, 10.0, None, act, on);
@@ -119,9 +144,13 @@ impl<'a> Ui<'a> {
             self.tip(r, name, false);
         }
     }
-    /// Lebar tombol yang cukup untuk tulisan ini, karena panjangnya berbeda di tiap bahasa.
-    pub fn fit(&self, label: &str, least: f32) -> f32 {
-        (self.g.width(label, self.strong(13.0)) + 28.0).ceil().max(least)
+    /// Tombol ikon dengan latarnya sendiri.
+    pub fn soft_icon(&mut self, r: Rect, icon: &str, size: f32, name: &str, act: Act, on: bool) {
+        let share = self.face(r, 10.0, Some(self.th.soft), act, on);
+        self.glyph(icon, r, size, self.th.fg.fade(share));
+        if on {
+            self.tip(r, name, false);
+        }
     }
     pub fn soft_button(&mut self, r: Rect, label: &str, act: Act, on: bool) {
         let share = self.face(r, 10.0, Some(self.th.soft), act, on);
@@ -133,14 +162,22 @@ impl<'a> Ui<'a> {
     }
     /// Pilihan bersegmen; mengembalikan tepi kanannya.
     pub fn chip(&mut self, x: f32, y: f32, label: &str, chosen: bool, act: Act, on: bool) -> f32 {
+        self.chip_in(x, y, label, chosen, act, on, (12.0, 6.0))
+    }
+    /// Pilihan bersegmen yang lebih rapat.
+    pub fn small_chip(&mut self, x: f32, y: f32, label: &str, chosen: bool, act: Act, on: bool) -> f32 {
+        self.chip_in(x, y, label, chosen, act, on, (10.0, 5.0))
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn chip_in(&mut self, x: f32, y: f32, label: &str, chosen: bool, act: Act, on: bool, pad: (f32, f32)) -> f32 {
         let t = if chosen { self.strong(13.0) } else { self.dim(13.0) };
-        let r = rect(x, y, self.g.width(label, t) + 24.0, 30.0);
+        let r = rect(x, y, self.g.width(label, t) + 2.0 * pad.0, 17.3 + 2.0 * pad.1);
         let share = self.face(r, 10.0, chosen.then_some(self.th.soft), act, on);
         self.text(label, r, self.faded(t, share).center());
         r.right()
     }
-    /// Kotak dengan ikon di atas namanya, untuk Pusat Kontrol.
-    pub fn tile(&mut self, r: Rect, icon: &str, label: &str, lit: Option<Color>, act: Act, on: bool) {
+    /// Kotak dengan ikon di atas namanya, untuk Pusat Kontrol. `face` berisi ukuran ikon, ukuran huruf, jarak di antaranya, dan lebar tempat namanya.
+    pub fn tile(&mut self, r: Rect, icon: &str, label: &str, lit: Option<Color>, act: Act, on: bool, [size, text, gap, wide]: [f32; 4]) {
         let share = self.face(r, 10.0, Some(lit.unwrap_or(self.th.soft)), act, on);
         let c = match lit {
             Some(DEEP_RED) => WHITE,
@@ -148,15 +185,33 @@ impl<'a> Ui<'a> {
             None => self.th.fg,
         }
         .fade(share);
-        // Ubin besar memakai ikon dan huruf yang lebih besar, ubin kecil jaraknya lebih rapat.
-        let (size, text, gap) = if r.h > 72.0 { (21.0, 13.0, 7.0) } else if r.h < 60.0 { (18.0, 12.0, 4.0) } else { (18.0, 12.0, 7.0) };
-        let top = r.cy() - (size + gap + text * 1.35) / 2.0;
+        let name = self.caption(label, text, wide);
+        let top = r.cy() - (size + gap + name.1) / 2.0;
         self.glyph(icon, rect(r.x, top, r.w, size), size, c);
-        self.text(label, rect(r.x + 4.0, top + size + gap, r.w - 8.0, text * 1.35), Txt::new(text, c).center());
+        self.text(label, rect(r.cx() - name.2 / 2.0, top + size + gap, name.2, name.1), Txt { color: c, ..name.0 });
     }
-    /// Baris daftar yang bisa diklik; isinya digambar pemanggil.
-    pub fn row(&mut self, r: Rect, chosen: bool, act: Act) {
-        self.face(r, 10.0, chosen.then_some(self.th.soft), act, true);
+    /// Nama di bawah ikon: gayanya, tingginya, dan lebar tempatnya. Yang sedikit terlalu panjang dikecilkan, yang jauh lebih panjang dibagi dua baris.
+    pub fn caption(&self, text: &str, size: f32, width: f32) -> (Txt, f32, f32) {
+        const LEAST: f32 = 0.84;
+        let wide = |t: &str| self.g.measure(t, Txt::new(size, self.th.fg), 1e4).0;
+        let (one, whole) = (Txt::new(size, self.th.fg).center(), wide(text));
+        if whole <= width {
+            return (one, size * 1.33, width);
+        }
+        let split = whole * LEAST > width && text.contains(' ');
+        let widest = if split { text.split(' ').map(wide).fold(0.0, f32::max) } else { whole };
+        let small = if widest > width { ((size * width / widest * 4.0).floor() / 4.0).max(size * LEAST) } else { size };
+        let one = Txt { size: small, ..one };
+        if !split {
+            return (one, small * 1.33, width);
+        }
+        let line = (size * 1.15).ceil();
+        let style = Txt { wrap: true, top: true, line: crate::gfx::Line::Block(line), ..one };
+        (style, self.g.measure(text, style, width).1.min(line * 2.0), width)
+    }
+    /// Baris daftar yang bisa diklik; isinya digambar pemanggil, sepudar nilai yang dikembalikan selama barisnya ditekan.
+    pub fn row(&mut self, r: Rect, chosen: bool, act: Act) -> f32 {
+        self.face(r, 10.0, chosen.then_some(self.th.soft), act, true)
     }
     pub fn card(&self, r: Rect) {
         self.g.fill(r, 10.0, self.th.soft);
@@ -164,12 +219,12 @@ impl<'a> Ui<'a> {
 
     /// Penggeser; nilainya 0 sampai 1. Seluruh kotaknya bisa ditekan dan digeser.
     pub fn slider(&mut self, r: Rect, value: f32, act: Act, on: bool) {
-        let (line, value) = (r.center(r.w - 12.0, 4.0), value.clamp(0.0, 1.0));
+        // Relnya selebar kotaknya; titik tengah pegangannya bergerak di dalam jarak 6 dari kedua ujung.
+        let (line, done) = (r.center(r.w, 4.0), (r.w - 12.0) * value.clamp(0.0, 1.0));
         self.g.fill(line, 2.0, self.th.track.fade(if on { 1.0 } else { 0.6 }));
-        let at = line.x + line.w * value;
-        self.g.fill(rect(line.x, line.y, at - line.x, 4.0), 2.0, self.th.accent.fade(if on { 1.0 } else { 0.6 }));
+        self.g.fill(rect(line.x, line.y, done, 4.0), 2.0, self.th.accent.fade(if on { 1.0 } else { 0.6 }));
         if on {
-            self.g.dot(at, r.cy(), 6.0, self.th.fg);
+            self.g.dot(r.x + 6.0 + done, r.cy(), 6.0, self.th.fg);
             self.hit(r, act);
         }
     }
@@ -193,45 +248,64 @@ impl<'a> Ui<'a> {
         Txt { color: t.color.fade(share), ..t }
     }
 
-    /// Daerah bergulir. `draw` menerima kotak isi yang sudah digeser dan mengembalikan tinggi isinya.
+    /// Daerah bergulir. `draw` menerima kotak isi yang sudah digeser dan mengembalikan tinggi isinya. Batang gulirnya tampil selama isinya
+    /// lebih tinggi dari tempatnya; karena lebar isinya jadi berkurang, gambar pertama setelah itu berubah diulang sekali.
     pub fn scroll(&mut self, r: Rect, id: ScrollId, draw: impl FnOnce(&mut Ui<'a>, Rect) -> f32) {
         let old = self.clip;
         let clip = old.map_or(r, |c| c.cross(&r));
         let at = self.scrolls.get(&id).copied().unwrap_or(0.0);
+        let long = self.g.long.borrow().contains(&id);
         self.g.clip(clip);
         self.clip = Some(clip);
-        let tall = draw(self, rect(r.x, r.y - at, r.w, r.h));
+        let tall = draw(self, rect(r.x, r.y - at, if long { r.w - BAR } else { r.w }, r.h));
         self.clip = old;
         self.g.unclip();
-        let most = (tall - r.h).max(0.0);
-        if most > 0.0 && self.over(r) {
-            let bar = (r.h * r.h / tall).max(24.0);
-            self.g.fill(rect(r.right() - 4.0, r.y + (r.h - bar) * (at / most).clamp(0.0, 1.0), 3.0, bar), 1.5, self.th.track);
+        let most = if tall > r.h + 0.5 { tall - r.h } else { 0.0 };
+        if (most > 0.0) != long {
+            self.g.resized.set(true);
+            let mut all = self.g.long.borrow_mut();
+            if long { all.retain(|i| *i != id) } else { all.push(id) }
         }
-        self.scrolled.push(Scrolled { area: clip, id, most });
+        let bar = if most > 0.0 { (r.h * r.h / tall).max(12.0) } else { 0.0 };
+        if most > 0.0 {
+            let thumb = rect(r.right() - BAR, r.y + (r.h - bar) * (at / most).clamp(0.0, 1.0), BAR, bar);
+            self.g.fill(thumb, 3.0, self.th.faint.fade(0.7));
+            self.hit(thumb, Act::Bar(id));
+        }
+        self.scrolled.push(Scrolled { area: clip, id, most, bar });
     }
 
     /// Kolom ketik. `focus` benar bila sedang diketik.
     pub fn field(&mut self, r: Rect, id: FieldId, f: &Field, hint: &str, focus: bool, caret: bool, lines: bool) {
-        self.field_at(Drawn { id, area: r, lines, size: 14.0, pad: 13.0, tail: 0.0 }, f, hint, focus, caret);
+        self.field_at(Drawn { id, area: r, lines, size: 14.0, pad: 15.5, rise: 12.5, tail: 0.0, face: Face::Display }, f, hint, focus, caret);
     }
     pub fn field_at(&mut self, d: Drawn, f: &Field, hint: &str, focus: bool, caret: bool) {
-        let Drawn { id, area: r, lines, size, pad, tail } = d;
-        self.g.fill(r, 10.0, self.th.soft);
+        let Drawn { id, area: r, lines, size, .. } = d;
+        // Latarnya berada di dalam bingkai setebal 1,5 yang baru berwarna selama diketik.
+        let edge = self.g.snap(1.5);
+        self.g.fill(r.inset(edge, edge), 10.0 - edge / 2.0, self.th.soft);
         if focus {
-            self.g.frame(r.inset(0.75, 0.75), 10.0, self.th.accent, 1.5);
+            self.g.frame(r.inset(edge / 2.0, edge / 2.0), 10.0, self.th.accent, edge);
         }
         self.hit(r, Act::Focus(id));
-        self.fields.push(d);
-        let mut inner = r.inset(pad, if lines { 9.0 } else { 0.0 });
-        inner.cut_right(tail);
         let t = if lines { self.plain(size).wrap().top() } else { self.plain(size) };
+        let mut d = Drawn { pad: d.pad + edge - 1.5, rise: d.rise + edge - 1.5, ..d };
+        let mut inner = d.room();
+        let tall = if lines { self.g.measure(&f.text, t, inner.w).1 } else { 0.0 };
+        if tall > inner.h + 0.5 {
+            d.tail += BAR;
+            inner = d.room();
+            let (tall, bar) = (self.g.measure(&f.text, t, inner.w).1, rect(inner.right() + 2.0, inner.y, BAR, inner.h));
+            let thumb = (bar.h * bar.h / tall).max(12.0);
+            self.g.fill(rect(bar.x, bar.y + (bar.h - thumb) * (f.shift / (tall - inner.h)).clamp(0.0, 1.0), BAR, thumb), 3.0, self.th.faint.fade(0.7));
+        }
+        self.fields.push(d);
         if f.text.is_empty() {
             self.text(hint, inner, Txt { wrap: false, color: self.th.faint, ..t });
         }
         let shift = f.shift;
         let Ok(l) = self.g.layout(&f.text, &Txt { wrap: true, top: true, ..t }, if lines { inner.w } else { 100_000.0 }, 100_000.0) else { return };
-        let y = if lines { inner.y - shift } else { inner.cy() - size * 0.68 };
+        let y = if lines { inner.y - shift } else if self.g.grid.get() > 0.0 { self.g.snap(inner.cy() - size * 0.665) } else { inner.cy() - size * 0.665 + 0.5 };
         let x = if lines { inner.x } else { inner.x - shift };
         self.g.clip(inner.inset(-2.0, 0.0));
         if focus {
@@ -247,15 +321,20 @@ impl<'a> Ui<'a> {
         self.g.unclip();
     }
 
-    /// Judul dan penjelasan untuk halaman yang masih kosong; mengembalikan tepi bawahnya.
+    /// Judul dan penjelasan untuk halaman yang masih kosong, di tengah `r` bersama yang setinggi `below` di bawahnya; mengembalikan tepi bawahnya.
     pub fn empty(&self, r: Rect, title: &str, note: &str, below: f32) -> f32 {
         let t = self.dim(13.0).wrap().top().center();
         let wide = r.w.min(480.0);
-        let tall = self.g.measure(note, t, wide).1;
-        let y = r.cy() - (27.0 + tall + below) / 2.0;
-        self.text(title, rect(r.x, y, r.w, 23.0), self.strong(17.0).center());
-        self.text(note, rect(r.cx() - wide / 2.0, y + 27.0, wide, tall), t);
-        y + 27.0 + tall
+        let (head, tall) = (self.g.snap(22.6), self.g.snap(self.g.measure(note, t, wide).1));
+        let y = r.cy() - (head + 4.0 + tall + below) / 2.0;
+        self.text(title, rect(r.x, y, r.w, head), self.strong(17.0).center());
+        self.text(note, rect(r.cx() - wide / 2.0, y + head + 4.0, wide, tall), t);
+        y + head + 4.0 + tall
+    }
+    /// Tombol utama di tengah `x`, selebar tulisannya.
+    pub fn primary_mid(&mut self, x: f32, y: f32, label: &str, act: Act) {
+        let wide = self.g.width(label, self.strong(13.0)) + 32.0;
+        self.primary_button(rect(x - wide / 2.0, y, wide, 31.3), label, act);
     }
 }
 

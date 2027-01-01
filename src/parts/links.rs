@@ -190,20 +190,17 @@ impl Links {
 
     /// Satu baris: ikon, nama, keterangan, dan tanda di kanan.
     fn line(ui: &mut Ui, r: Rect, icon: &str, title: &str, detail: &str, side: &str, on: bool, act: Act) {
-        if on {
-            ui.g.fill(r, 8.0, ui.th.soft);
-        }
-        ui.row(r, false, act);
-        ui.glyph(icon, rect(r.x + 10.0, r.y, 24.0, r.h), 17.0, if on { ui.th.accent_text } else { ui.th.fg });
-        let text = rect(r.x + 46.0, r.y, r.w - if side.is_empty() { 56.0 } else { 82.0 }, r.h);
+        ui.row(r, on, act);
+        ui.glyph(icon, rect(r.x + 10.0, r.y, 17.0, r.h), 17.0, if on { ui.th.accent_text } else { ui.th.fg });
+        let text = rect(r.x + 46.0, r.y, r.w - if side.is_empty() { 52.0 } else { 77.0 }, r.h);
         if detail.is_empty() {
             ui.text(title, text, ui.plain(14.0));
         } else {
-            ui.text(title, rect(text.x, r.cy() - 19.0, text.w, 20.0), ui.plain(14.0));
-            ui.text(detail, rect(text.x, r.cy() + 1.0, text.w, 16.0), ui.dim(12.0));
+            ui.text(title, rect(text.x, r.cy() - 17.3, text.w, 18.6), ui.plain(14.0));
+            ui.text(detail, rect(text.x, r.cy() + 1.3, text.w, 16.0), ui.dim(12.0));
         }
         if !side.is_empty() {
-            ui.glyph(side, rect(r.right() - 30.0, r.y, 16.0, r.h), 13.0, ui.th.fg);
+            ui.glyph(side, rect(r.right() - 23.0, r.y, 13.0, r.h), 13.0, ui.th.fg);
         }
     }
     /// Keterangan di bawah daftar, dengan tombol bila ada yang bisa dilakukan.
@@ -216,9 +213,9 @@ impl Links {
         ui.text(text, rect(r.x + 4.0, y + 6.0, r.w - 16.0, tall), style);
         let mut y = y + 16.0 + tall;
         if let Some((label, act)) = button {
-            let b = rect(r.x + 4.0, y, ui.g.width(&label, ui.strong(13.0)) + 28.0, 32.0);
+            let b = rect(r.x + 4.0, y, ui.g.width(&label, ui.plain(13.0)) + 28.0, 31.3);
             ui.soft_button(b, &label, act, true);
-            y = b.bottom() + 6.0;
+            y = b.bottom();
         }
         y
     }
@@ -245,16 +242,16 @@ impl Links {
                 match &self.open {
                     Some((name, true)) if *name == n.name => {
                         let go = t("Sambungkan");
-                        let wide = ui.g.width(&go, ui.strong(13.0)) + 28.0;
-                        a.paint_field(ui, rect(r.x + 46.0, y + 2.0, r.w - 62.0 - wide, 34.0), PASSWORD, &f("Kata sandi untuk {0}", &[&n.name]), false);
-                        let b = rect(r.right() - wide - 8.0, y + 2.0, wide, 34.0);
+                        let wide = ui.g.width(&go, ui.strong(13.0)) + 32.0;
+                        a.paint_field(ui, rect(r.x + 46.0, y + 2.0, r.w - 54.0 - wide, 34.0), PASSWORD, &f("Kata sandi untuk {0}", &[&n.name]), false);
+                        let b = rect(r.right() - wide, y + 2.0, wide, 34.0);
                         if wifi::is_password(a.field(PASSWORD)) { ui.primary_button(b, &go, act("sambung", i)) } else { ui.soft_button(b, &go, act("sambung", i), false) }
                         y += 44.0;
                     }
                     Some((name, false)) if *name == n.name => {
                         let label = t("Putuskan");
-                        ui.soft_button(rect(r.x + 46.0, y + 2.0, ui.g.width(&label, ui.strong(13.0)) + 28.0, 32.0), &label, act("putus", i), true);
-                        y += 42.0;
+                        ui.soft_button(rect(r.x + 46.0, y + 2.0, ui.g.width(&label, ui.plain(13.0)) + 28.0, 31.3), &label, act("putus", i), true);
+                        y += 41.3;
                     }
                     _ => {}
                 }
@@ -296,9 +293,9 @@ impl Links {
                     y += tall + 10.0;
                     if *asks {
                         let (yes, no) = (t("Sama"), t("Tidak sama"));
-                        let b = rect(r.x + 46.0, y - 2.0, ui.g.width(&yes, ui.strong(13.0)) + 28.0, 32.0);
+                        let b = rect(r.x + 46.0, y - 2.0, ui.g.width(&yes, ui.strong(13.0)) + 32.0, 31.3);
                         ui.primary_button(b, &yes, act("jawab", 1));
-                        ui.soft_button(rect(b.right() + 8.0, b.y, ui.g.width(&no, ui.strong(13.0)) + 28.0, 32.0), &no, act("jawab", 0), true);
+                        ui.soft_button(rect(b.right() + 8.0, b.y, ui.g.width(&no, ui.plain(13.0)) + 28.0, 31.3), &no, act("jawab", 0), true);
                         y += 40.0;
                     }
                 }
@@ -323,9 +320,9 @@ impl Links {
         let (title, settings) = self.title();
         let head = rect(side, r.y + 4.0, r.w - 2.0 * side, HEAD - 4.0);
         let fg = ui.th.fg;
-        ui.icon_button(rect(head.x - 8.0, head.y + 3.0, 34.0, 34.0), "\u{E72B}", 15.0, fg, &t("Kembali"), act("kembali", 0), true);
+        ui.icon_button(rect(head.x - 8.0, head.cy() - 15.0, 34.0, 30.0), "\u{E72B}", 15.0, fg, &t("Kembali"), act("kembali", 0), true);
         ui.text(&title, rect(head.x + 30.0, head.y, 260.0, head.h), ui.strong(15.0));
-        ui.icon_button(rect(head.right() - 34.0, head.y + 3.0, 34.0, 34.0), "\u{E713}", 15.0, fg, &f("Pengaturan {0}", &[&title]), Act::Open(settings), true);
+        ui.icon_button(rect(head.right() - 34.0, head.cy() - 15.0, 34.0, 30.0), "\u{E713}", 15.0, fg, &f("Pengaturan {0}", &[&title]), Act::Open(settings), true);
         let busy = match module {
             ControlModule::Wifi => a.wifi != Some(false) && self.joining.is_empty() && self.ticks < 6 && !matches!(self.access, Some(Access::NoPermission | Access::NoDevice)),
             ControlModule::Bluetooth => a.bluetooth != Some(false) && self.searching(),
@@ -334,8 +331,9 @@ impl Links {
         if busy {
             ui.text(&t("Mencari…"), rect(head.right() - 190.0, head.y, 150.0, head.h), ui.dim(12.0).right());
         }
-        let list = rect(head.x, head.bottom(), head.w, self.tall().unwrap_or(0.0) - HEAD);
+        let list = rect(head.x, head.bottom() + 4.0, head.w + 8.0, self.tall().unwrap_or(0.0) - HEAD);
         ui.scroll(list, ScrollId::Part("daftar"), |ui, r| {
+            let r = rect(r.x, r.y, r.w - 8.0, r.h);
             let mut y = r.y;
             match module {
                 ControlModule::Wifi => y = self.paint_wifi(a, ui, r),

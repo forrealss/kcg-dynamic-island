@@ -120,16 +120,16 @@ impl Chat {
         r.note("Disimpan terenkripsi di Windows Credential Manager, bukan di berkas pengaturan. Pemakaian ditagih penyedia ke akun Anda.");
         for (i, p) in PROVIDERS.iter().enumerate() {
             let button = |label: &'static str, what: &'static str| (label, Action::Part(("tanya", what, i as i64)));
-            // Selalu diikuti satu keterangan walau kosong, supaya baris di bawahnya tidak bergeser selagi diketik.
+            // Selalu diikuti satu kabar walau kosong, supaya nomor baris di bawahnya tidak berubah selagi diketik.
             if self.has_key(p.id) {
                 r.item(p.name, Editor::Said(t("Tersimpan"), vec![button("Hapus", "hapus-kunci")]));
-                r.tell(String::new());
+                r.reply(String::new());
                 continue;
             }
             let (id, busy) = (DRAFTS[i], matches!(self.checks[i], Check::Busy));
             let item = r.item(p.name, Editor::Secret { id, long: a.field(id).encode_utf16().count(), enabled: !busy, buttons: vec![button("Simpan", "simpan-kunci"), button("Buat", "situs-kunci")] });
             item.tips = vec![(1, p.key_page.into())];
-            r.tell(match &self.checks[i] {
+            r.reply(match &self.checks[i] {
                 Check::Busy => f("Memeriksa kunci ke {0}.", &[&p.name]),
                 Check::Said(text) => text.clone(),
                 Check::Idle => String::new(),

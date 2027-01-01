@@ -8,6 +8,9 @@ pub enum Ease {
     Settle,
     /// Pelan di awal dan di akhir.
     Both,
+    /// Satu pantulan kecil lalu diam, dipakai di jendela Pengaturan.
+    Spring,
+    Steady,
 }
 
 impl Ease {
@@ -18,6 +21,9 @@ impl Ease {
             Ease::Settle => 1.0 - back.powi(5),
             Ease::Both => if t < 0.5 { 4.0 * t.powi(3) } else { 1.0 - (2.0 * back).powi(3) / 2.0 },
             Ease::Springy => 1.0 - (back.powi(3) - back * 0.28 * (std::f32::consts::PI * back).sin()),
+            Ease::Spring if t >= 1.0 => 1.0,
+            Ease::Spring => 1.0 - (-7.0 * t).exp() * ((10.0 * t).cos() + 0.7 * (10.0 * t).sin()),
+            Ease::Steady => t,
         }
     }
 }

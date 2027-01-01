@@ -64,7 +64,16 @@ pub fn plain(link: &Link, owner: &'static str, path: &str, size: u32) -> Option<
     want(link, owner, (path.to_owned(), size, true))
 }
 
+// Foto pembanding memakai ikon sungguhan, yang dibaca sampai selesai saat itu juga.
+#[cfg(test)]
+thread_local!(pub static REAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
 fn want(link: &Link, owner: &'static str, key: Key) -> Option<Arc<Picture>> {
+    #[cfg(test)]
+    if REAL.get() && kept(|k| !k.all.contains_key(&key)) {
+        let picture = read(&key.0, key.1, key.2).map(Arc::new);
+        kept(|k| keep(k, key.clone(), picture));
+    }
     let (found, start) = kept(|k| {
         k.turn += 1;
         if let Some((pic, used)) = k.all.get_mut(&key) {

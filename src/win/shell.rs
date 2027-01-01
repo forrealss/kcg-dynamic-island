@@ -152,12 +152,15 @@ pub fn light() -> bool {
 }
 /// Warna aksen Windows yang cukup kontras untuk tombol di jendela biasa.
 pub fn accent(light: bool) -> crate::theme::Color {
+    accent_shade(if light { 4 } else { 1 })
+}
+/// Satu dari tujuh warna aksennya, dari terang ke gelap; yang ketiga, dihitung dari nol, pilihan pengguna yang sebenarnya.
+pub fn accent_shade(n: usize) -> crate::theme::Color {
     use crate::theme::rgb;
     let (mut all, mut size) = ([0u8; 32], 32);
     let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent"), w!("AccentPalette"), RRF_RT_REG_BINARY, None, Some(all.as_mut_ptr().cast()), Some(&mut size)) };
-    // Delapan warna dari terang ke gelap; yang keempat pilihan pengguna.
-    let c = &all[if light { 16 } else { 4 }..];
-    if r.is_ok() && size >= 28 { rgb((c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32) } else { rgb(if light { 0x005FB8 } else { 0x60CDFF }) }
+    let c = &all[n.min(6) * 4..];
+    if r.is_ok() && size >= 28 { rgb((c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32) } else { rgb([0x99EBFF, 0x60CDFF, 0x0091F8, 0x0078D4, 0x005FB8, 0x003E92, 0x001A68][n.min(6)]) }
 }
 pub fn set_light(on: bool) {
     unsafe {

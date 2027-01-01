@@ -84,21 +84,21 @@ impl ColorCamera {
         });
         let style = ui.dim(13.0).wrap().top().center();
         let tall = ui.g.measure(&about, style, 440.0).1;
-        let y = r.cy() - 5.0 - (27.0 + tall + 16.0 + 34.0) / 2.0;
-        ui.text(&t("Kamera warna"), rect(r.x, y, r.w, 23.0), ui.strong(17.0).center());
-        ui.text(&about, rect(r.cx() - 220.0, y + 27.0, 440.0, tall), style);
+        let y = r.cy() - 5.0 - (26.6 + tall + 16.0 + 31.3) / 2.0;
+        ui.text(&t("Kamera warna"), rect(r.x, y, r.w, 22.6), ui.strong(17.0).center());
+        ui.text(&about, rect(r.cx() - 220.0, y + 26.6, 440.0, tall), style);
         let (start, privacy) = (t("Nyalakan kamera"), t("Buka izin kamera"));
-        let wide = [&start, &privacy].map(|l| ui.g.width(l, ui.strong(13.0)) + 32.0);
+        let wide = [ui.g.width(&start, ui.strong(13.0)) + 32.0, ui.g.width(&privacy, ui.plain(13.0)) + 28.0];
         let denied = self.state == State::Denied;
         let whole = wide[0] + if denied { wide[1] + 8.0 } else { 0.0 };
-        let b = rect(r.cx() - whole / 2.0, y + 27.0 + tall + 16.0, wide[0], 34.0);
+        let b = rect(r.cx() - whole / 2.0, y + 26.6 + tall + 16.0, wide[0], 31.3);
         if self.state == State::Starting {
             ui.soft_button(b, &start, act("mulai"), false);
         } else {
             ui.primary_button(b, &start, act("mulai"));
         }
         if denied {
-            ui.soft_button(rect(b.right() + 8.0, b.y, wide[1], 34.0), &privacy, act("izin"), true);
+            ui.soft_button(rect(b.right() + 8.0, b.y, wide[1], 31.3), &privacy, act("izin"), true);
         }
     }
 }
@@ -118,7 +118,8 @@ impl Part for ColorCamera {
             return self.paint_intro(ui, r);
         }
         let g = ui.g;
-        let p = rect(24.0, r.y + 6.0, 288.0, 192.0);
+        let whole = rect(24.0, r.y + 6.0, 652.0, r.h - 22.0);
+        let p = rect(whole.x, whole.cy() - 96.0, 288.0, 192.0);
         g.fill(p, 14.0, ui.th.soft);
         if let Some(pic) = &self.picture {
             g.picture(pic, p, 14.0);
@@ -126,21 +127,21 @@ impl Part for ColorCamera {
         g.circle(p.cx(), p.cy(), 16.5, BLACK.fade(0.6), 5.0);
         g.circle(p.cx(), p.cy(), 16.75, WHITE, 2.5);
 
-        let side = rect(p.right() + 22.0, p.y, 676.0 - p.right() - 22.0, p.h);
+        let side = rect(p.right() + 22.0, whole.y, whole.right() - p.right() - 22.0, whole.h);
         let [cr, cg, cb] = self.color();
-        let swatch = rect(side.x, side.y + 8.0, side.w, 54.0);
-        g.fill(swatch, 12.0, rgb((cr as u32) << 16 | (cg as u32) << 8 | cb as u32));
+        let swatch = rect(side.x, side.y + (side.h - 37.3 - 117.3) / 2.0, side.w, 54.0);
+        g.fill(swatch.inset(1.0, 1.0), 11.5, rgb((cr as u32) << 16 | (cg as u32) << 8 | cb as u32));
         g.frame(swatch.inset(0.5, 0.5), 12.0, ui.th.track, 1.0);
-        ui.text(&t(self.name_now()), rect(side.x, swatch.bottom() + 12.0, side.w, 25.0), ui.strong(19.0));
+        ui.text(&t(self.name_now()), rect(side.x, swatch.bottom() + 12.0, side.w, 25.3), ui.strong(19.0));
         let codes = format!("{}   RGB {cr}, {cg}, {cb}", self.hex());
-        let line = rect(side.x, swatch.bottom() + 38.0, side.w, 28.0);
+        let line = rect(side.x, swatch.bottom() + 37.3, side.w, 26.0);
         ui.text(&codes, line, ui.dim(13.0));
         let done = a.now() - self.copied < 1400.0;
-        let dim = ui.th.dim;
-        kit::copy(ui, rect(line.x + g.width(&codes, ui.dim(13.0)) + 6.0, line.y, 28.0, 28.0), 13.0, dim, done, act("salin"), true);
+        let fg = ui.th.fg;
+        kit::copy(ui, rect(line.x + g.width(&codes, ui.dim(13.0)) + 4.0, line.y, 26.0, 26.0), 11.0, fg, done, act("salin"), true);
         let mut x = side.x;
         for (label, what) in [(t(if self.kept { "Lanjutkan" } else { "Bekukan" }), "bekukan"), (t("Ucapkan"), "ucapkan"), (t("Matikan kamera"), "mati")] {
-            let b = rect(x, side.bottom() - 34.0, g.width(&label, ui.strong(13.0)) + 28.0, 34.0);
+            let b = rect(x, side.bottom() - 31.3, g.width(&label, ui.plain(13.0)) + 28.0, 31.3);
             ui.soft_button(b, &label, act(what), true);
             x = b.right() + 6.0;
         }

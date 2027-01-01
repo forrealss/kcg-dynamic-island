@@ -1,5 +1,5 @@
 //! Wallpaper Windows: membacanya per monitor, memasangnya, dan versi buramnya untuk gaya kaca.
-use super::media::decode;
+use super::images;
 use crate::{
     gfx::Picture,
     theme::{Color, rgb},
@@ -18,8 +18,8 @@ use windows::{
     core::{HSTRING, PCWSTR, PWSTR, Result, w},
 };
 
-/// Sisi pendek gambarnya. Kecil saja, karena hasilnya memang buram.
-const SIDE: u32 = 160;
+/// Lebar gambarnya. Kecil saja, karena hasilnya memang buram.
+const WIDE: u32 = 360;
 
 pub fn path() -> String {
     let mut text = [0u16; 520];
@@ -115,12 +115,19 @@ pub fn background() -> Color {
     rgb((c & 0xFF) << 16 | c & 0xFF00 | c >> 16 & 0xFF)
 }
 
-/// Dipanggil dari thread yang COM-nya sudah disiapkan.
-pub fn blurred(path: &str, blur: i32) -> Option<Picture> {
-    let (w, h, mut pixels) = decode(&std::fs::read(path).ok()?, SIDE).ok()?;
-    let radius = (blur as f32 * 0.14).round() as usize;
-    soft(&mut pixels, w as usize, h as usize, radius);
-    Some(Picture { w, h, pixels, id: crate::clock::unix_ms() as u64 ^ 0x5A5A_0000_0000 })
+/// Wallpaper buram untuk monitor seukuran ini. Dipanggil dari thread yang COM-nya sudah disiapkan.
+pub fn blurred(path: &str, screen: (i32, i32), blur: i32) -> Option<Picture> {
+    let size = small(screen);
+    let photo = images::photo(&std::fs::read(path).ok()?, (WIDE as f64 * 2.0, f64::MAX)).ok()?;
+    Some(frosted(size, images::cover(&photo, size).ok()?, blur))
+}
+/// Ukuran gambar buram untuk monitor ini.
+pub fn small((w, h): (i32, i32)) -> (u32, u32) {
+    (WIDE, (WIDE as i32 * h / w.max(1)).max(1) as u32)
+}
+pub fn frosted((w, h): (u32, u32), mut pixels: Vec<u8>, blur: i32) -> Picture {
+    soft(&mut pixels, w as usize, h as usize, (blur as f32 * 0.16).round_ties_even() as usize);
+    Picture { w, h, pixels, id: crate::clock::unix_ms() as u64 ^ 0x5A5A_0000_0000 ^ (blur as u64) << 52 }
 }
 
 /// Warna paling terang di bagian atas wallpaper, tempat notch berada.
@@ -163,7 +170,7 @@ fn soften(px: &mut [u8], w: usize, h: usize, radius: usize) {
             }
             for j in 0..length as isize {
                 let p = at(i, j as usize) * 4;
-                (0..3).for_each(|c| px[p + c] = (sum[c] / n) as u8);
+                (0..3).for_each(|c| px[p + c] = ((sum[c] + n / 2) / n) as u8);
                 let (new, old) = (pick(j + r + 1), pick(j - r));
                 (0..3).for_each(|c| sum[c] = sum[c] + new[c] - old[c]);
             }

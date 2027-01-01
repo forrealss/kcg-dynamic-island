@@ -42,6 +42,8 @@ const DROP_OUT: f64 = 70.0;
 const SPLIT_GAP: f64 = 8.0;
 const END_GAP: f64 = 8.0;
 const LEAVE_DELAY: f64 = 160.0;
+/// Tinggi gelembung nama: sebaris huruf 13, jarak 5 di atas dan 6 di bawahnya, dan bingkainya.
+const BUBBLE: f64 = 30.29;
 /// Tidak terlihat, tetapi masih menerima mouse.
 const ALMOST: Color = Color { a: 1.0 / 255.0, ..BLACK };
 
@@ -112,6 +114,14 @@ impl Tile {
         let (w, h) = (if self.kind() == DockKind::Separator { separator(size) } else { size } * self.spot.zoom, size * self.spot.zoom);
         rect(self.spot.left as f32, (self.spot.bottom - h) as f32, w as f32, h as f32)
     }
+}
+
+/// Foto pembanding memakai ikon sungguhan; tes lainnya tidak membaca apa pun dari komputer penggunanya.
+fn real_icons() -> bool {
+    #[cfg(test)]
+    return icons::REAL.get();
+    #[cfg(not(test))]
+    true
 }
 
 fn separator(size: f64) -> f64 {
@@ -197,7 +207,7 @@ impl Window {
             space: AppBar::new(layer.hwnd),
             _drop: if cfg!(test) { None } else { drop::Target::placed(layer.hwnd, a.link(), "dock", discards.clone()) },
             discards,
-            downloads: if cfg!(test) { "unduhan".into() } else { places::downloads() },
+            downloads: if cfg!(test) && !real_icons() { "unduhan".into() } else { places::downloads() },
             layer,
             edge: monitor.top + monitor.h,
             monitor,
@@ -530,7 +540,7 @@ impl Window {
     /// Tempat panel yang dibuka dari ikon ini, atau dari alasnya.
     pub fn beside(&self, id: Option<u64>) -> Beside {
         let ((x, y), k, r) = (self.origin(), self.dpi() as f32, id.map_or(self.plate, |id| self.rest_of(id)));
-        Beside { part: "dock", monitor: self.monitor.clone(), area: (x + (r.x * k).round() as i32, y + (r.y * k).round() as i32, (r.w * k).round() as i32, (r.h * k).round() as i32), above: true, theme: self.theme }
+        Beside { part: "dock", monitor: self.monitor.clone(), area: (x + (r.x * k).round() as i32, y + (r.y * k).round() as i32, (r.w * k).round() as i32, (r.h * k).round() as i32), above: true, corner: false, theme: self.theme }
     }
     /// Letak di layar untuk panel seukuran ini, tepat di atas ikonnya dan tidak keluar dari layar.
     pub fn above(&self, id: u64, wide: f64, tall: f64, gap: f64) -> (i32, i32) {
@@ -709,7 +719,7 @@ impl Window {
             match &found {
                 Some((tile, _)) if !a.set.dock_labels && !(shared.peek.is_open() && tile.kind() == DockKind::App && tile.running.is_some()) => {
                     self.bubble.text = tile.title(a);
-                    self.bubble.wide = a.gfx().width(&self.bubble.text, Txt::new(13.0, WHITE)).min(320.0) as f64 + 24.0;
+                    self.bubble.wide = a.gfx().measure(&self.bubble.text, Txt::new(13.0, WHITE), 10_000.0).0.min(320.0) as f64 + 24.0;
                     self.bubble.alpha.go(now, 1.0, a.ms(90.0), Ease::Smooth);
                 }
                 _ => self.bubble.alpha.go(now, 0.0, a.ms(110.0), Ease::Smooth),
@@ -718,13 +728,13 @@ impl Window {
         let Some((_, slot)) = found else { return };
         let (wide, whole) = (self.bubble.wide, self.wide());
         self.bubble.left = (left + slot.middle() - wide / 2.0).min(whole - wide - 6.0).max(6.0);
-        self.bubble.top = icons - self.size * slot.scale - 30.0 - 8.0;
+        self.bubble.top = icons - self.size * slot.scale - BUBBLE - 8.0;
     }
 
     // ------------------------------------------------------------ menggambar
 
     fn bubble_area(&self) -> Rect {
-        rect(self.bubble.left as f32, self.bubble.top as f32, self.bubble.wide as f32, 30.0)
+        rect(self.bubble.left as f32, self.bubble.top as f32, self.bubble.wide as f32, BUBBLE as f32)
     }
     /// Daerah yang perlu digambar sekarang, dalam piksel.
     fn needed(&self, now: f64, settled: bool) -> (i32, i32, i32, i32) {
@@ -823,12 +833,11 @@ impl Window {
         if share > 0.0 {
             g.alpha.set(share);
             let r = self.bubble_area();
-            g.fill(r, 8.0, th.panel);
-            g.frame(r.inset(0.5, 0.5), 7.5, th.track, 1.0);
-            g.text(&self.bubble.text, rect(r.x + 12.0, r.y, r.w - 23.0, r.h - 1.0), Txt::new(13.0, th.fg));
+            g.framed(r, 8.0, th.panel, th.track);
+            g.text(&self.bubble.text, rect(r.x + 12.0, r.y + 6.0, r.w - 22.0, 18.0), Txt::new(13.0, th.fg).top());
             g.alpha.set(1.0);
         }
-        self.strip.paint(a, g, th, self.strip_at as f32, self.plate.y);
+        self.strip.paint(a, g, th, self.strip_at as f32, self.strip_top());
         g.place(k, offset.0, offset.1);
         if s.dock_hiding != DockHiding::Never && !self.inside && self.hidden > 0.0 {
             g.fill(rect(self.rest.x, self.height as f32 - 4.0, self.rest.w, 4.0), 0.0, ALMOST);
@@ -910,9 +919,13 @@ impl Window {
         let p = (x as f32, y as f32);
         !self.full && (self.catch.is_some_and(|c| c.has(p)) || self.hidden > 0.0 && rect(self.rest.x, self.height as f32 - 4.0, self.rest.w, 4.0).has(p))
     }
+    /// Ikon sistemnya menempel di tepi bawah jendela, yang tingginya dibulatkan ke piksel.
+    fn strip_top(&self) -> f32 {
+        ((self.height * self.dpi()).round() / self.dpi() - self.bottom - self.plate_height) as f32
+    }
     fn on_strip(&self, (x, y): Point) -> bool {
-        let y = y - self.slide();
-        !self.strip.is_empty() && x >= self.strip_at && x < self.strip_at + self.strip.width() as f64 && y >= self.plate.y as f64 && y < self.plate.bottom() as f64
+        let y = y - self.slide() - self.strip_top() as f64;
+        !self.strip.is_empty() && x >= self.strip_at && x < self.strip_at + self.strip.width() as f64 && y >= 0.0 && y < self.plate_height
     }
     /// Ikon di titik ini. Celah antar ikon dan tepi layar di bawahnya milik ikon yang sedang disorot.
     pub fn tile_at(&self, at: Point) -> Option<u64> {
@@ -921,11 +934,11 @@ impl Window {
     }
     fn here(&self) -> Here {
         let ((x, y), k) = (self.origin(), self.dpi());
-        Here { monitor: self.monitor.clone(), left: x + (self.strip_at * k).round() as i32, top: y + ((self.plate.y as f64 + self.slide()) * k).round() as i32, theme: self.theme, bar: 0.0 }
+        Here { monitor: self.monitor.clone(), left: x + (self.strip_at * k).round() as i32, top: y + ((self.strip_top() as f64 + self.slide()) * k).round() as i32, theme: self.theme, bar: 0.0 }
     }
     fn strip_input(&mut self, a: &mut App, pane: Pane, at: Point, now: f64) {
         let here = self.here();
-        let at = ((at.0 - self.strip_at) as f32, (at.1 - self.slide()) as f32 - self.plate.y);
+        let at = ((at.0 - self.strip_at) as f32, (at.1 - self.slide()) as f32 - self.strip_top());
         if self.strip.input(a, &here, pane, at, now) {
             self.wake();
         }
@@ -1061,8 +1074,8 @@ impl Window {
 
 #[cfg(test)]
 impl Window {
-    /// Gambarnya setelah diam, dengan mouse di `mouse` (satuan tanpa skala) bila ada.
-    pub fn photo(&mut self, a: &mut App, shared: &mut Shared, mouse: Option<f64>) -> Option<crate::gfx::Surface> {
+    /// Gambarnya setelah diam, dengan mouse di `mouse` (satuan tanpa skala) bila ada. `paper`: wallpaper karangannya ikut digambar.
+    pub fn photo(&mut self, a: &mut App, shared: &mut Shared, mouse: Option<f64>, paper: bool) -> Option<crate::gfx::Surface> {
         if let Some(x) = mouse {
             self.pointer_move((x, self.height - 30.0), false);
         }
@@ -1072,7 +1085,7 @@ impl Window {
         g.begin(&s).ok()?;
         // Wallpaper karangannya ikut digambar, supaya tepi dan transparansinya terlihat.
         let k = self.dpi() as f32;
-        if let Some(p) = a.part::<glass::Glass>().and_then(|g| g.sampled()) {
+        if let Some(p) = a.part::<glass::Glass>().and_then(|g| g.sampled()).filter(|_| paper) {
             g.place(k, 0.0, 0.0);
             let tall = self.monitor.h as f32 / k;
             g.picture(&p, rect(0.0, self.height as f32 - tall, self.wide() as f32, tall), 0.0);
@@ -1113,12 +1126,12 @@ impl Window {
     pub fn strip_point(&self, item: BarItem) -> Option<(i32, i32)> {
         let (x, y) = self.strip.middle_of(item)?;
         let k = self.dpi();
-        Some((((self.strip_at + x as f64) * k) as i32 - self.shown.0, ((self.plate.y + y) as f64 * k) as i32 - self.shown.1))
+        Some((((self.strip_at + x as f64) * k) as i32 - self.shown.0, ((self.strip_top() + y) as f64 * k) as i32 - self.shown.1))
     }
     /// Menekan ikon sistem ini dengan tombol kiri atau kanan.
     pub fn press_strip(&mut self, a: &mut App, item: BarItem, right: bool) {
         let (x, y) = self.strip.middle_of(item).expect("ikonnya tampil");
-        let at = (self.strip_at + x as f64, (self.plate.y + y) as f64);
+        let at = (self.strip_at + x as f64, (self.strip_top() + y) as f64);
         for pane in if right { vec![Pane::Right(0, 0)] } else { vec![Pane::Down(0, 0), Pane::Up(0, 0)] } {
             self.strip_input(a, pane, at, 0.0);
         }

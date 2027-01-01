@@ -1,5 +1,5 @@
 //! Isi tiap bagian Pengaturan. Hanya setelan yang benar-benar berfungsi yang ditampilkan.
-use super::{Action, Cmd, Editor, Item, List, Row, Set, SetNumber, SetText};
+use super::{Action, Cmd, Editor, Item, List, Row, Set, SetNumber, SetText, TRASH};
 use crate::{
     Page,
     app::{Alert, App, Hud},
@@ -74,16 +74,20 @@ impl Rows {
     pub fn note(&mut self, t: &'static str) {
         self.0.push(Row::Note(t.into()));
     }
-    /// Keterangan yang isinya berubah-ubah; sudah diterjemahkan oleh pemanggilnya.
-    pub fn tell(&mut self, text: String) {
-        self.0.push(Row::Note(text.into()));
-    }
     /// Masalah pada baris di atasnya; sudah diterjemahkan oleh pemanggilnya.
     pub fn warn(&mut self, text: String) {
         self.0.push(Row::Warn(text));
     }
+    /// Kabar tentang baris di atasnya, boleh kosong; sudah diterjemahkan oleh pemanggilnya.
+    pub fn reply(&mut self, text: String) {
+        self.0.push(Row::Reply(text));
+    }
+    /// Pengganti daftar yang masih kosong.
+    pub fn plain(&mut self, t: &'static str) {
+        self.0.push(Row::Plain(t));
+    }
     pub fn item(&mut self, label: impl Into<String>, editor: Editor) -> &mut Item {
-        self.0.push(Row::Item(Item { label: label.into(), note: None, value: None, status: String::new(), dot: None, icon: None, grip: None, editor, tips: vec![] }));
+        self.0.push(Row::Item(Item { label: label.into(), note: None, value: None, status: String::new(), dot: None, icon: None, grip: None, editor, tips: vec![], gap: 0.0, plain: false }));
         match self.0.last_mut() {
             Some(Row::Item(i)) => i,
             _ => unreachable!(),
@@ -98,11 +102,11 @@ impl Rows {
         self.item(label, Editor::Choice { options, now: at });
     }
     pub fn range(&mut self, label: &str, (min, max, step): (i32, i32, i32), value: i32, show: fn(i32) -> String, set: fn(&mut Settings, i32)) -> &mut Item {
-        self.item(label, Editor::Range { min, max, step, value, show, set: Rc::new(set) as SetNumber, enabled: true })
+        self.item(label, Editor::Range { min, max, step, value, show, set: Rc::new(set) as SetNumber, enabled: true, least: 0.0, stride: step })
     }
     /// Isi daftar yang bisa diurutkan, dengan tombol untuk membuangnya.
     pub fn listed(&mut self, name: &str, list: List, i: usize, remove: fn(&mut Settings, usize)) {
-        let item = self.item(name, Editor::Buttons(vec![("\u{E74D}", Action::Set(Rc::new(move |s| remove(s, i))))]));
+        let item = self.item(name, Editor::Buttons(vec![(TRASH, Action::Set(Rc::new(move |s| remove(s, i))))]));
         item.grip = Some((list, Some(i)));
     }
     pub fn action(&mut self, label: impl Into<String>, button: &'static str, c: Cmd) {
@@ -116,7 +120,7 @@ impl Rows {
         self.item(label, Editor::Buttons(buttons.into_iter().map(|(n, s)| (n, Action::Set(s))).collect()));
     }
     pub fn color(&mut self, label: &str, now: &str, set: fn(&mut Settings, String)) {
-        self.item(label, Editor::Color { now: now.into(), set: Rc::new(set) as SetText });
+        self.item(label, Editor::Color { now: now.into(), set: Rc::new(set) as SetText }).gap = 6.0;
     }
     /// Kolom isian satu baris; disimpan saat selesai mengetik bila `valid`.
     pub fn entry(&mut self, label: &str, now: &str, hint: &'static str, set: fn(&mut Settings, String), valid: fn(&str) -> bool) {
@@ -124,6 +128,12 @@ impl Rows {
     }
 }
 
+/// Lebar paling sedikit untuk nilai penggesernya.
+pub fn least(i: &mut Item, wide: f32) {
+    if let Editor::Range { least, .. } = &mut i.editor {
+        *least = wide;
+    }
+}
 fn enabled(i: &mut Item, on: bool) {
     match &mut i.editor {
         Editor::Range { enabled, .. } | Editor::Switch { enabled, .. } => *enabled = on,
@@ -197,7 +207,7 @@ fn general(r: &mut Rows, a: &App) {
     r.head("Umum");
     // Salinan uji memakai folder data lain dan tidak boleh ikut berjalan saat Windows dimulai.
     let own = a.store().0 == crate::default_folder();
-    r.item("Mulai saat masuk Windows", if own || cfg!(test) { Editor::Startup(shell::starts()) } else { Editor::Switch { on: false, enabled: false, set: Rc::new(|_| {}) } });
+    r.item("Mulai saat masuk Windows", if own { Editor::Startup(shell::starts()) } else { Editor::Switch { on: false, enabled: false, set: Rc::new(|_| {}) } });
     r.toggle("Sapaan saat HanzDeck dimulai", s.greeting, |s, v| s.greeting = v);
     r.toggle("Sematkan terbuka saat HanzDeck dimulai", s.keep_open, |s, v| s.keep_open = v);
     r.head("Bahasa dan waktu");
@@ -273,7 +283,10 @@ fn look(r: &mut Rows, a: &App) {
     r.toggle("Kunci posisi", s.notch_locked, |s, v| s.notch_locked = v);
     r.note("Bila kuncinya dilepas, notch bisa digeser ke kiri dan kanan dengan menyeret bagian atasnya.");
     let most = a.offset(4000.0).round() as i32;
-    enabled(r.range("Geser dari tengah", (-most, most, 1), a.offset(s.notch_offset as f32).round() as i32, px, |s, v| s.notch_offset = v), most > 0);
+    let shift = r.range("Geser dari tengah", (-most, most, 1), a.offset(s.notch_offset as f32).round() as i32, px, |s, v| s.notch_offset = v);
+    if let Editor::Range { stride, least, enabled, .. } = &mut shift.editor {
+        (*stride, *least, *enabled) = (12, 64.0, most > 0);
+    }
     r.action("Kembalikan ke tengah layar", "Tengahkan", Cmd::Center);
 
     r.head("Animasi");
@@ -427,15 +440,15 @@ fn time(r: &mut Rows, s: &Settings) {
 fn daily(r: &mut Rows, s: &Settings) {
     r.head("Tugas");
     r.toggle("Ingatkan saat mulai dan tenggat", s.task_alerts, |s, v| s.task_alerts = v);
-    r.range("Pengingat tugas seharian", (4, 20, 1), s.task_morning_hour, hour, |s, v| s.task_morning_hour = v);
+    least(r.range("Pengingat tugas seharian", (4, 20, 1), s.task_morning_hour, hour, |s, v| s.task_morning_hour = v), 64.0);
     r.head("Air minum");
     r.choice("Tampilan", &[("Cincin", WaterStyle::Ring), ("Klasik, gelas", WaterStyle::Classic)], s.water_style, |s, v| s.water_style = v);
-    r.range("Target harian", (500, 6000, 250), s.water_goal, volume, |s, v| s.water_goal = v);
-    r.range("Sekali minum", (50, 1000, 50), s.water_glass, volume, |s, v| s.water_glass = v);
+    least(r.range("Target harian", (500, 6000, 250), s.water_goal, volume, |s, v| s.water_goal = v), 66.0);
+    least(r.range("Sekali minum", (50, 1000, 50), s.water_glass, volume, |s, v| s.water_glass = v), 66.0);
     r.toggle("Ingatkan minum", s.water_remind, |s, v| s.water_remind = v);
-    r.range("Jarak pengingat", (15, 240, 15), s.water_interval, minutes, |s, v| s.water_interval = v);
-    r.range("Aktif mulai pukul", (0, 22, 1), s.water_from, hour, |s, v| s.water_from = v);
-    r.range("Aktif sampai pukul", (1, 24, 1), s.water_to, hour, |s, v| s.water_to = v);
+    least(r.range("Jarak pengingat", (15, 240, 15), s.water_interval, minutes, |s, v| s.water_interval = v), 66.0);
+    least(r.range("Aktif mulai pukul", (0, 22, 1), s.water_from, hour, |s, v| s.water_from = v), 64.0);
+    least(r.range("Aktif sampai pukul", (1, 24, 1), s.water_to, hour, |s, v| s.water_to = v), 64.0);
     r.toggle("Ulangi bunyi sampai ditanggapi", s.water_repeat, |s, v| s.water_repeat = v);
     r.toggle("Kirim juga sebagai notifikasi Windows", s.water_desktop, |s, v| s.water_desktop = v);
     r.call("Catatan air hari ini", "Kosongkan", ("air", "kosongkan", 0));
@@ -543,7 +556,7 @@ fn music(r: &mut Rows, s: &Settings) {
     r.note("Judul, artis, album, dan durasi lagu dikirim ke lrclib.net, hanya untuk yang tampak seperti lagu. Lirik yang ditemukan disimpan di komputer ini.");
     r.toggle("Lirik menyala mengikuti lagu", s.lyrics_glow, |s, v| s.lyrics_glow = v);
     r.note("Hurufnya menyala bertahap seperti karaoke, dan latar notch mengikuti warna sampul. Waktu tiap hurufnya perkiraan.");
-    r.range("Koreksi waktu lirik", (-5000, 5000, 100), s.lyrics_offset_ms, |v| format!("{v}{}", t(" ms")), |s, v| s.lyrics_offset_ms = v);
+    least(r.range("Koreksi waktu lirik", (-5000, 5000, 100), s.lyrics_offset_ms, |v| format!("{v}{}", t(" ms")), |s, v| s.lyrics_offset_ms = v), 74.0);
     r.head("Lirik melayang");
     r.toggle("Tampilkan lirik melayang", s.floating_lyrics, |s, v| s.floating_lyrics = v);
     r.toggle("Kunci lirik melayang (klik tembus)", s.floating_lyrics_locked, |s, v| s.floating_lyrics_locked = v);
@@ -559,7 +572,7 @@ fn music(r: &mut Rows, s: &Settings) {
     r.choice("Baris yang tampil", &[("1", 1), ("3", 3), ("5", 5), ("7", 7)], s.lyrics_lines, |s, v| s.lyrics_lines = v);
     r.range("Ukuran huruf lirik", (18, 44, 1), s.lyrics_size, |v| format!("{v} px"), |s, v| s.lyrics_size = v);
     if !s.lyrics_full {
-        r.range("Lebar lirik", (420, 1100, 20), s.lyrics_width, |v| format!("{v} px"), |s, v| s.lyrics_width = v);
+        least(r.range("Lebar lirik", (420, 1100, 20), s.lyrics_width, |v| format!("{v} px"), |s, v| s.lyrics_width = v), 74.0);
     }
     r.toggle("Rata tengah", s.lyrics_centered, |s, v| s.lyrics_centered = v);
     r.toggle("Buramkan baris lain", s.lyrics_blur, |s, v| s.lyrics_blur = v);
@@ -577,13 +590,14 @@ fn about(r: &mut Rows, a: &App) {
     r.note("HanzDeck tidak punya server sendiri dan tidak mengumpulkan data pemakaian. Sambungan hanya terjadi untuk fitur berikut.");
     for (name, note) in [
         ("Cuaca", "Koordinat kota yang Anda pilih dikirim ke Open-Meteo, paling sering tiap 30 menit."),
-        ("Pencarian kota", "Nama kota yang diketik dikirim ke Open-Meteo."),
         ("Lirik", "Judul, artis, album, dan durasi lagu dikirim ke lrclib.net. Bisa dimatikan di Musik dan lirik."),
         ("Kalender", "Alamat langganan yang Anda tambahkan dibaca tiap 30 menit."),
         ("Tanya AI", "Pertanyaan dikirim ke penyedia yang Anda pilih, dengan kunci Anda sendiri."),
         ("Terjemahan", "Teksnya dikirim ke penyedia AI yang Anda pilih, dengan kunci Anda sendiri."),
         ("Konversi mata uang", "Kurs harian diambil dari exchangerate-api.com setelah Anda mengetik konversi. Angkanya tidak ikut dikirim."),
         ("Pembaruan", "Sekali sehari versi terbaru ditanyakan ke GitHub. Data Anda tidak ikut dikirim."),
+        // Tidak disebut di versi C#, padahal keduanya mengirimnya.
+        ("Pencarian kota", "Nama kota yang diketik dikirim ke Open-Meteo."),
     ] {
         r.item(name, Editor::None).note = Some(note);
     }

@@ -266,6 +266,14 @@ fn tested(_: &Link, _: Key) -> Icon {
 }
 #[cfg(test)]
 fn tested(link: &Link, key: Key) -> Icon {
+    if icons::REAL.get() {
+        let made = kept(|k| k.all.get(&key).cloned()).unwrap_or_else(|| {
+            let made = (make(&key).map(Arc::new), 0);
+            kept(|k| k.all.insert(key, made.clone()));
+            made
+        });
+        return made.0.map_or(Icon::None, Icon::Ready);
+    }
     if !key.custom.is_empty() || !key.pack.is_empty() {
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         let own = if key.custom.is_empty() { in_pack(&key.pack, &key.name, &key.target) } else { Some(PathBuf::from(&key.custom)) };

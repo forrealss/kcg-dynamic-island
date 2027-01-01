@@ -39,11 +39,9 @@ fn items(a: &App) -> Vec<Item> {
     all
 }
 
-/// Ikonnya diklik kanan; menunya menjauhi tepi layar yang terdekat.
+/// Ikonnya diklik kanan.
 pub fn open(a: &mut App) {
-    let (x, y) = window::cursor();
-    let up = window::monitors().iter().find(|m| x >= m.left && x < m.left + m.w && y >= m.top && y < m.top + m.h).is_none_or(|m| y > m.top + m.h / 2);
-    a.open_menu(items(a), (x, y), up);
+    a.open_menu(items(a), window::cursor(), true);
 }
 
 impl Part for TrayMenu {
@@ -62,17 +60,17 @@ impl Part for TrayMenu {
     }
 }
 
-/// Menunya, lalu kedua anak menunya.
+/// Menunya dalam keadaan biasa dan ditunjuk, lalu anak menu terakhirnya.
 #[cfg(test)]
 pub fn photos(a: &mut App, save: &dyn Fn(&crate::gfx::Surface, &str)) {
-    let (set, all) = (a.set.clone(), |a: &App| items(a));
-    a.set.quiet_mode = true;
-    let menu = all(a);
-    for (i, list) in [vec![menu.clone()], menu.into_iter().map(|i| i.sub).filter(|s| !s.is_empty()).collect()].concat().into_iter().enumerate() {
-        a.open_menu(list, (100, 100), false);
-        a.menu_photos().iter().for_each(|s| save(s, &format!("tray-menu-{}", i + 1)));
+    let set = a.set.clone();
+    (a.set.quiet_mode, a.set.widgets_on, a.set.floating_lyrics, a.set.fps, a.set.trigger) = (true, false, false, None, NotchTrigger::Hover);
+    let menu = items(a);
+    for (name, over) in [("biasa", None), ("tunjuk", Some(2)), ("tunjuk-centang", Some(5)), ("tunjuk-anak", Some(8))] {
+        save(&super::menu::photo(&menu, over, 1.0), &format!("tray-{name}"));
     }
-    a.open_menu(vec![], (0, 0), false);
+    save(&super::menu::photo(&menu[9].sub, None, 1.0), "tray-fps");
+    save(&super::menu::photo(&menu, Some(5), 1.5), "tray-besar");
     a.set = set;
 }
 

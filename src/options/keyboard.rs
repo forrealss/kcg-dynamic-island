@@ -3,7 +3,7 @@
 use super::*;
 
 impl Hit {
-    fn row(self) -> Option<usize> {
+    pub(super) fn row(self) -> Option<usize> {
         match self {
             Hit::Switch(r) | Hit::Open(r) | Hit::Slide(r) | Hit::Button(r, _) | Hit::Accent(r, _) | Hit::Swatch(r, _) | Hit::Type(r) | Hit::Grip(r) => Some(r),
             _ => None,
@@ -16,21 +16,41 @@ impl Options {
     fn stops(&self) -> Vec<Hit> {
         let first = |h: &Hit| match h {
             Hit::Section(i) => *i == self.section,
-            Hit::Found(i) => *i == 0,
-            Hit::Away | Hit::Pick(..) => false,
+            Hit::Found(i) => *i == self.picked.unwrap_or(0),
+            Hit::Away | Hit::Lid | Hit::Pick(..) | Hit::Row(_) | Hit::Bar(_) | Hit::ClearFind => false,
             _ => true,
         };
         self.hits.iter().map(|h| h.1).filter(first).collect()
     }
     /// Menandai tempat yang dituju, dan mencatat letaknya supaya bisa digulir ke sana. `from` nomor tempat pertama yang diperiksa.
-    pub(super) fn ring(&mut self, g: &Gfx, look: &Look, from: usize) {
+    pub(super) fn ring(&mut self, p: &Paper, from: usize) {
         let Some((r, hit)) = self.hits[from..].iter().find(|h| Some(h.1) == self.at).copied() else { return };
-        if self.typing.is_none() {
-            g.frame(r.inset(-2.0, -2.0), 10.0, look.mark, 2.0);
+        // Di daftar kiri yang ditandai seluruh tempat barisnya, termasuk sela di sekelilingnya.
+        let r = if matches!(hit, Hit::Section(_) | Hit::Found(_)) { rect(r.x, r.y - 1.0, r.w + 9.0, r.h + 2.0) } else { r };
+        // Kolom ketik dan contoh warna punya tandanya sendiri.
+        let own = matches!(hit, Hit::Find | Hit::Type(_) | Hit::Swatch(..) | Hit::Call(("wallpaper", "palet", _)));
+        if self.typing.is_none() && !self.quiet && !own {
+            p.g.frame(r.inset(-1.0, -1.0), 10.0, p.look.mark, 2.0);
         }
-        if hit.row().is_some() || matches!(hit, Hit::Call(_)) {
+        if hit.row().is_some() || matches!(hit, Hit::Call(_) | Hit::Section(_) | Hit::Found(_)) {
             self.at_rect = Some(r);
         }
+    }
+    /// Tempat terdekat di halamannya ke arah ini; `upright` berarti ke atas atau ke bawah.
+    fn beside(&self, at: Hit, step: i32, upright: bool) -> Option<Hit> {
+        let from = self.whole.iter().find(|h| h.1 == at)?.0;
+        let far = |r: &Rect| {
+            let (along, across) = if upright {
+                (if step > 0 { r.y - from.bottom() } else { from.y - r.bottom() }, (r.cx() - from.cx()).abs())
+            } else {
+                (if step > 0 { r.x - from.right() } else { from.x - r.right() }, if r.y < from.bottom() && r.bottom() > from.y { 0.0 } else { f32::MAX })
+            };
+            (along > -1.0 && across < f32::MAX).then_some((along, across))
+        };
+        let stop = |h: &Hit| h.row().is_some() || matches!(h, Hit::Call(_));
+        let all = self.whole.iter().filter(|h| stop(&h.1) && !(upright && matches!(h.1, Hit::Grip(_)) && !matches!(at, Hit::Grip(_))));
+        // Kontrol di baris yang sama punya jarak tegak yang hampir sama, jadi yang paling sejajar yang dipilih.
+        all.filter_map(|(r, h)| Some((far(r)?, *h))).min_by(|(a, _), (b, _)| (a.0 / 20.0).floor().total_cmp(&(b.0 / 20.0).floor()).then(a.1.total_cmp(&b.1))).map(|x| x.1)
     }
     /// Menggulir sampai tempat yang baru dituju terlihat.
     pub(super) fn follow(&mut self, view: Rect) {
@@ -52,7 +72,7 @@ impl App {
         match k {
             VK_SPACE | VK_RETURN => match at {
                 Hit::Open(_) if o.menu.is_some() => self.run_option(Hit::Away, now),
-                Hit::Slide(_) | Hit::Grip(_) | Hit::Section(_) => {}
+                Hit::Slide(_) | Hit::Grip(_) | Hit::Section(_) | Hit::Find | Hit::Type(_) => {}
                 _ => self.run_option(at, now),
             },
             VK_UP | VK_LEFT => self.focus_arrow(at, -1, k == VK_UP, now),
@@ -81,7 +101,7 @@ impl App {
             Some(i) => (i + if back { n - 1 } else { 1 }) % n,
             None => if back { n.saturating_sub(1) } else { 0 },
         }) else { return };
-        (o.at, o.seek, o.dirty) = (Some(*next), true, true);
+        (o.at, o.seek, o.quiet, o.dirty) = (Some(*next), true, false, true);
         if matches!(next, Hit::Type(_) | Hit::Find) {
             self.type_in(Some(*next), (0.0, 0.0), now);
             self.edit_option(Field::all, now);
@@ -95,7 +115,7 @@ impl App {
         let item = |row: usize| rows.get(row).and_then(|r| if let Row::Item(i) = r { Some(i) } else { None });
         let go = |a: &mut App, hit: Hit| {
             if let Some(o) = &mut a.options {
-                (o.at, o.seek, o.dirty) = (Some(hit), true, true);
+                (o.at, o.seek, o.quiet, o.dirty) = (Some(hit), true, false, true);
             }
         };
         match at {
@@ -117,20 +137,20 @@ impl App {
             Hit::Open(row) => {
                 let Some(Editor::Choice { options, now: chosen }) = item(row).map(|i| &i.editor) else { return };
                 let next = chosen.map_or(0, |c| to(c, options.len()));
-                let menu = self.options.as_ref().and_then(|o| o.menu);
-                if options.is_empty() || *chosen == Some(next) {
-                    return;
+                let menu = self.options.as_mut().and_then(|o| o.menu.take());
+                if !options.is_empty() && *chosen != Some(next) {
+                    self.run_option(Hit::Pick(row, next), now);
                 }
-                self.run_option(Hit::Pick(row, next), now);
                 // Menu yang terbuka tetap terbuka, dan yang terpilih tetap terlihat.
-                if let (Some(o), Some((_, scroll, most))) = (&mut self.options, menu) {
-                    let (top, view) = (next as f32 * MENU_ROW, MENU_MOST);
-                    o.menu = Some((row, scroll.clamp((top + MENU_ROW - view).max(0.0), top), most));
+                if let (Some(o), Some(menu)) = (&mut self.options, menu) {
+                    o.menu = Some(Menu { settled: false, ..menu });
                 }
             }
             Hit::Slide(row) => {
-                let Some(Editor::Range { min, max, step: by, value, set, .. }) = item(row).map(|i| &i.editor) else { return };
+                let Some(Editor::Range { min, max, stride: by, value, set, .. }) = item(row).map(|i| &i.editor) else { return };
+                // Page Up dan Page Down di penggeser dua langkah, bukan satu layar.
                 let step = if upright { -step } else { step };
+                let step = if step.abs() == 10 { step / 5 } else { step };
                 let (next, set) = (value.saturating_add(step.saturating_mul(*by)).clamp(*min, *max), set.clone());
                 if next != *value {
                     self.change(|s| set(s, next));
@@ -156,8 +176,15 @@ impl App {
                 go(self, next);
             }
             _ => {
-                if let Some(o) = self.options.as_mut().filter(|_| upright) {
-                    o.wheel(-step.clamp(-5, 5) as f32);
+                let Some(o) = &mut self.options else { return };
+                match step.abs() {
+                    1 => match o.beside(at, step, upright) {
+                        Some(next) => go(self, next),
+                        None if upright => o.roll(Bar::Page, o.scroll + STEP * step as f32),
+                        None => {}
+                    },
+                    10 => o.roll(Bar::Page, o.scroll + (o.room.1 - o.room.0) * step.signum() as f32),
+                    _ => o.roll(Bar::Page, if step < 0 { 0.0 } else { f32::MAX }),
                 }
             }
         }
@@ -230,6 +257,16 @@ mod tests {
         assert!(a.options.as_ref().unwrap().menu.is_some() && a.set != before);
         key(&mut a, VK_RETURN);
         assert!(a.options.as_ref().unwrap().menu.is_none());
+
+        // Panah pindah ke kontrol terdekat bila yang dituju tidak memakainya sendiri.
+        go_to(&mut a, |a, h| matches!(h, Hit::Switch(_)) && label(a, h) == "Sapaan saat HanzDeck dimulai");
+        key(&mut a, VK_DOWN);
+        assert_eq!(label(&a, at(&a)), "Sematkan terbuka saat HanzDeck dimulai");
+        key(&mut a, VK_UP);
+        assert_eq!(label(&a, at(&a)), "Sapaan saat HanzDeck dimulai");
+        key(&mut a, VK_END);
+        assert_eq!(a.options.as_ref().unwrap().scroll, a.options.as_ref().unwrap().most);
+        key(&mut a, VK_HOME);
 
         // Sampai ke bawah halaman: tempat yang dituju digulir sampai terlihat, lalu kembali lagi ke atas.
         go_to(&mut a, |_, h| h == Hit::Reset);

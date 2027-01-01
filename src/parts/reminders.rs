@@ -241,7 +241,7 @@ impl Reminding {
         let _bahasa = crate::lang::only("id");
         let now = local();
         self.book = Reminders::default();
-        for s in ["minum vitamin setiap 2 jam", "futsal setiap rabu jam 7 malam", "siram tanaman setiap 3 hari jam 7 pagi", "bayar kos setiap tanggal 5"] {
+        for s in ["Berdiri dan regangkan badan setiap 30 menit", "Minum vitamin setiap hari jam 7 pagi", "Cek pesan masuk setiap 2 jam", "senam setiap jumat jam 6", "les piano setiap senin dan kamis jam 4 sore", "minum obat 3 kali sehari"] {
             self.book.add(quick::reminder(s).unwrap(), now);
         }
         self.book.items[2].enabled = false;

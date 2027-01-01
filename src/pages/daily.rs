@@ -15,6 +15,8 @@ use crate::{
 
 const ROW: f32 = 38.0;
 const HEADING: f32 = 19.6;
+/// Jarak antarbaris di daftar catatan.
+const NOTE_STEP: f32 = 48.0;
 
 /// Isi daftarnya: judul kelompok, atau sebuah tugas di kelompok itu.
 enum Line<'a> {
@@ -111,15 +113,19 @@ fn paint_task(a: &App, ui: &mut Ui, row: Rect, t: &Task, group: Group, now: i64,
         kit::icon(ui, b, "\u{E74D}", 11.0, &tr("Hapus tugas"), Act::RemoveTask(t.id), true);
         text.cut_right(26.0);
     }
-    if let Some(rule) = t.repeat.filter(|_| !done && !closing) {
+    if let Some(rule) = t.repeat.filter(|_| !done) {
         let b = text.cut_right(26.0).center(26.0, 26.0).moved(4.0, 0.0);
-        kit::icon(ui, b, "\u{E8EE}", 11.0, &f("{0}. Klik untuk berhenti mengulang", &[&rule.text()]), Act::Part("tugas", "berhenti", t.id as i64), true);
+        if closing {
+            ui.glyph("\u{E8EE}", b, 11.0, ui.th.fg);
+        } else {
+            kit::icon(ui, b, "\u{E8EE}", 11.0, &f("{0}. Klik untuk berhenti mengulang", &[&rule.text()]), Act::Part("tugas", "berhenti", t.id as i64), true);
+        }
     }
     let when = if done { String::new() } else { t.schedule(now) };
     if !when.is_empty() {
-        let w = ui.g.width(&when, ui.dim(13.0)) + 1.0;
+        let w = ui.g.width(&when, ui.dim(13.0));
         let late = if ui.th.light { DEEP_RED } else { RED };
-        ui.text(&when, text.cut_right(w), Txt { color: if group == Group::Overdue { late } else { ui.th.dim }, ..ui.dim(13.0) });
+        ui.text(&when, text.cut_right(w), Txt { color: if group == Group::Overdue { late } else { ui.th.dim }, ..ui.dim(13.0) }.right());
     }
     text.cut_right(12.0);
     let style = if done || closing { ui.faint(14.0) } else if a.editing == Some(t.id) { ui.strong(14.0) } else { ui.plain(14.0) };
@@ -132,36 +138,35 @@ fn paint_task(a: &App, ui: &mut Ui, row: Rect, t: &Task, group: Group, now: i64,
 
 pub fn notes(a: &App, ui: &mut Ui, r: Rect) {
     if a.notes.items.is_empty() {
-        let y = ui.empty(r, &tr("Belum ada catatan"), &tr("Catatan tersimpan di komputer ini dan bisa ditempel di desktop."), 46.0);
-        let label = tr("Buat catatan");
-        let w = ui.fit(&label, 130.0);
-        return ui.primary_button(rect(r.cx() - w / 2.0, y + 14.0, w, 32.0), &label, Act::NewNote);
+        let y = ui.empty(rect(r.x, r.y + 6.0, r.w, r.h - 20.0), &tr("Belum ada catatan"), &tr("Catatan tersimpan di komputer ini dan bisa ditempel di desktop."), 45.3);
+        return ui.primary_mid(r.cx(), y + 14.0, &tr("Buat catatan"), Act::NewNote);
     }
     let now = local();
     let when = |t: i64| if day_of(t) == day_of(now) { hm(t) } else { near_date(t, now) };
-    ui.soft_button(rect(24.0, NOTE.y, 200.0, 32.0), &tr("Catatan baru"), Act::NewNote, true);
-    let list = rect(24.0, NOTE.y + 40.0, 204.0, r.bottom() - NOTE.y - 54.0);
+    ui.soft_button(rect(24.0, NOTE.y, 200.0, 31.3), &tr("Catatan baru"), Act::NewNote, true);
+    let list = rect(24.0, NOTE.y + 39.3, 200.0, r.bottom() - NOTE.y - 53.3);
     ui.scroll(list, ScrollId::Notes, |ui, r| {
         for (i, n) in a.notes.items.iter().enumerate() {
-            let row = rect(r.x, r.y + i as f32 * 50.0, 198.0, 49.0);
+            let row = rect(r.x, r.y + i as f32 * NOTE_STEP, r.w - 6.0, NOTE_STEP - 1.0);
             let chosen = n.id == a.note;
             ui.row(row, chosen, Act::OpenNote(n.id));
             let t = ui.plain(13.5);
             let title = if n.blank() { tr("Catatan baru") } else { n.title().to_owned() };
-            ui.text(&title, rect(row.x + 10.0, row.y + 6.0, row.w - 20.0, 19.0), if chosen { t.bold() } else { t });
-            ui.text(&when(n.updated), rect(row.x + 10.0, row.y + 25.0, row.w - 20.0, 17.0), ui.dim(12.0));
+            ui.text(&title, rect(row.x + 10.0, row.y + 6.0, row.w - 20.0, 18.0), if chosen { t.bold() } else { t });
+            ui.text(&when(n.updated), rect(row.x + 10.0, row.y + 24.0, row.w - 20.0, 16.0), ui.dim(12.0));
         }
-        a.notes.items.len() as f32 * 50.0
+        a.notes.items.len() as f32 * NOTE_STEP
     });
     let empty = Field::default();
     ui.field(NOTE, FieldId::Note, a.fields.get(&FieldId::Note).unwrap_or(&empty), &tr("Tulis catatan"), a.focus == Some(FieldId::Note), a.caret_on(), true);
     let foot = rect(NOTE.x, NOTE.bottom() + 6.0, NOTE.w, 30.0);
     if let Some(n) = a.notes.find(a.note) {
-        ui.text(&f("Diubah: {0}", &[&when(n.updated)]), rect(foot.x + 4.0, foot.y, 220.0, 30.0), ui.dim(12.5));
+        ui.text(&f("Diubah: {0}", &[&when(n.updated)]), rect(foot.x + 4.0, foot.y, foot.w - 90.0, 16.6), ui.dim(12.5));
     }
-    let pinned = a.note_on_desk(a.note);
-    let pin = rect(foot.right() - 102.0, foot.y, 34.0, 30.0);
-    ui.icon_button(pin, if pinned { "\u{E77A}" } else { "\u{E718}" }, 15.0, ui.th.fg, &tr(if pinned { "Lepas dari desktop" } else { "Tempel di desktop" }), Act::Part("widget", "catatan", a.note as i64), true);
-    ui.icon_button(rect(foot.right() - 34.0, foot.y, 34.0, 30.0), "\u{E74D}", 15.0, ui.th.fg, &tr("Hapus catatan"), Act::RemoveNote, true);
-    ui.icon_button(rect(foot.right() - 68.0, foot.y, 34.0, 30.0), "\u{E8C8}", 15.0, ui.th.fg, &tr("Salin"), Act::CopyNote, true);
+    let tool = |n: f32| rect(foot.right() - n * 26.0, foot.y + 2.0, 26.0, 26.0);
+    let fg = ui.th.fg;
+    kit::copy(ui, tool(3.0), 11.0, fg, a.just_copied(), Act::CopyNote, true);
+    let (icon, name) = if a.note_on_desk(a.note) { ("\u{E77A}", "Lepas dari desktop") } else { ("\u{E718}", "Tempel di desktop") };
+    ui.icon_button(tool(2.0), icon, 11.0, fg, &tr(name), Act::Part("widget", "catatan", a.note as i64), true);
+    ui.icon_button(tool(1.0), "\u{E74D}", 11.0, fg, &tr("Hapus catatan"), Act::RemoveNote, true);
 }

@@ -112,6 +112,8 @@ fn blank(g: &Gfx, s: &Surface) {
     }
 }
 
+/// Tinggi baris jam besarnya.
+const LINE: f32 = 330.0;
 /// Isinya disusun untuk 1600 × 900, lalu ukurannya mengikuti layar.
 fn draw(a: &App, g: &Gfx, s: &Surface, fade: f32) {
     if g.begin(s).is_err() {
@@ -129,16 +131,18 @@ fn draw(a: &App, g: &Gfx, s: &Surface, fade: f32) {
     g.place(k, (w - 1600.0 * k) / 2.0 + drift.0 * k, (h - 900.0 * k) / 2.0 + drift.1 * k);
 
     // Tanggal dan jam di tengah, sedikit ke atas.
-    let date = culture::capital(&culture::day_text(local, "dddd, d MMMM yyyy"));
+    let wide = |s: &str, t: Txt| g.measure(s, t, 10_000.0).0;
+    let date = Txt::new(38.0, gray(0xB0)).center();
+    let y = (900.0 - 150.0 - date.tall() - LINE) / 2.0;
+    g.text(&culture::capital(&culture::day_text(local, "dddd, d MMMM yyyy")), rect(0.0, y, 1600.0, date.tall()), date);
+    // AM/PM ditulis kecil di belakang jamnya, di garis dasar yang sama.
     let (time, half) = culture::big_clock(local);
-    let top = (900.0 - 150.0 - 51.0 - 330.0) / 2.0;
-    g.text(&date, rect(0.0, top, 1600.0, 51.0), Txt::new(38.0, gray(0xB0)).center());
-    let style = Txt::new(340.0, gray(0xF2)).bold();
-    let wide = g.width(&time, style);
-    g.text(&time, rect(800.0 - wide / 2.0 - 20.0, top + 51.0, wide + 40.0, 330.0), style.center());
-    if !half.is_empty() {
-        g.text(&half, rect(800.0 + wide / 2.0 + 12.0, top + 51.0 + 210.0, 200.0, 70.0), Txt::new(54.0, gray(0xB0)).bold());
-    }
+    let (big, half) = (Txt::clock(340.0, LINE, gray(0xF2)), if half.is_empty() { half } else { format!(" {half}") });
+    let small = Txt { size: 340.0 * 0.36, ..big };
+    let (time_wide, half_wide) = (wide(&time, big), wide(&half, small));
+    let x = 800.0 - (time_wide + half_wide) / 2.0;
+    g.text(&time, rect(x, y + date.tall(), time_wide + 1.0, LINE), big);
+    g.text(&half, rect(x + time_wide, y + date.tall(), half_wide + 1.0, LINE), small);
 
     let weather = a.weather.as_ref().filter(|_| a.set.standby_weather);
     let now = clock::unix_ms() / 1000;
@@ -148,35 +152,44 @@ fn draw(a: &App, g: &Gfx, s: &Surface, fade: f32) {
     // Baris jadwal hari ini: yang sudah lewat redup, yang berikutnya paling terang.
     let mut bottom = 900.0 - 56.0;
     if let Some(x) = &worship {
-        let cell = |t: &crate::core::prayer::Time| g.width(&t.name, Txt::new(18.0, BLACK).bold()).max(92.0) + 24.0;
-        let whole: f32 = x.times.iter().map(cell).sum();
-        let (mut left, off) = (800.0 - whole / 2.0, a.place_offset());
-        for (i, time) in x.times.iter().enumerate() {
+        let off = a.place_offset();
+        let cells: Vec<_> = x.times.iter().enumerate().map(|(i, time)| {
             let next = i == x.next;
-            let c = gray(if time.at <= now { 0x5E } else if next { 0xF2 } else { 0xA6 });
-            let weight = |t: Txt| if next { t.bold() } else { t };
-            let w = cell(time);
-            g.text(&time.name, rect(left, bottom - 58.0, w, 24.0), weight(Txt::new(18.0, c)).center());
-            g.text(&clock::hm(time.at + off), rect(left, bottom - 34.0, w, 34.0), weight(Txt::new(25.0, c)).center());
+            let style = Txt { weight: if next { 600 } else { 400 }, ..Txt::new(18.0, gray(if time.at <= now { 0x5E } else if next { 0xF2 } else { 0xA6 })).center() };
+            let (at, hour) = (clock::hm(time.at + off), Txt { size: 25.0, ..style.digits() });
+            let w = wide(&time.name, style).max(wide(&at, hour)).clamp(92.0, 330.0) + 24.0;
+            (&time.name, style, at, hour, w)
+        }).collect();
+        let (high, low) = (18.0 * 1.33, 25.0 * 1.33);
+        let mut left = 800.0 - cells.iter().map(|c| c.4).sum::<f32>() / 2.0;
+        for (name, style, at, hour, w) in cells {
+            g.text(name, rect(left, bottom - low - high, w, high), style);
+            g.text(&at, rect(left, bottom - low, w, low), hour);
             left += w;
         }
-        bottom -= 58.0 + 40.0;
+        bottom -= high + low + 40.0;
     }
 
-    // Cuaca, jadwal berikutnya, dan lagu berjajar di tengah.
+    // Cuaca, jadwal berikutnya, dan lagu berjajar di tengah: gambar atau angkanya, lalu dua baris keterangannya.
     let (big, name, small) = (Txt::new(54.0, gray(0xF2)).bold(), Txt::new(22.0, gray(0xF2)), Txt::new(19.0, gray(0x98)));
-    let fit = |s: &str, t: Txt| g.width(s, t).min(330.0);
-    let mut parts: Vec<(f32, Box<dyn Fn(f32, f32)>)> = vec![];
+    let fit = |s: &str, t: Txt| g.fitted(s, t, 330.0);
+    let tall = if song.is_some() { 76.0 } else { big.tall() };
+    let y = bottom - tall / 2.0;
+    let lines = |x: f32, w: f32, first: &str, second: &str| {
+        let top = y - (name.tall() + small.tall()) / 2.0;
+        g.text(first, rect(x, top, w + 0.1, name.tall()), name.own(first));
+        g.text(second, rect(x, top + name.tall(), w + 0.1, small.tall()), small.own(second));
+    };
+    let mut parts: Vec<(f32, Box<dyn Fn(f32)>)> = vec![];
     if let Some(w) = weather {
         let (temp, sky) = (degrees(w.temp, a.set.fahrenheit), t(w.sky.describe(w.day)));
         let place = a.weather_city().map(|p| p.name.clone()).unwrap_or_default();
         let (tw, nw) = (fit(&temp, big), fit(&sky, name).max(fit(&place, small)));
         let (kind, day) = (w.sky, w.day);
-        parts.push((64.0 + 18.0 + tw + 18.0 + nw, Box::new(move |x, y| {
+        parts.push((64.0 + 18.0 + tw + 18.0 + nw, Box::new(move |x| {
             marks::weather(g, rect(x, y - 32.0, 64.0, 64.0), kind, day, false);
-            g.text(&temp, rect(x + 82.0, y - 36.0, tw + 2.0, 72.0), big);
-            g.text(&sky, rect(x + 100.0 + tw, y - 29.0, nw + 2.0, 30.0), name);
-            g.text(&place, rect(x + 100.0 + tw, y + 1.0, nw + 2.0, 26.0), small);
+            g.text(&temp, rect(x + 82.0, y - big.tall() / 2.0, tw + 0.1, big.tall()), big);
+            lines(x + 100.0 + tw, nw, &sky, &place);
         })));
     }
     if let Some(x) = &worship {
@@ -184,28 +197,23 @@ fn draw(a: &App, g: &Gfx, s: &Surface, fade: f32) {
         let (at, left) = (clock::hm(next.at + a.place_offset()), f("{0} lagi", &[&clock::left(next.at - now)]));
         let title = next.name.clone();
         let (tw, nw) = (fit(&at, big), fit(&title, name).max(fit(&left, small)));
-        parts.push((tw + 18.0 + nw, Box::new(move |x, y| {
-            g.text(&at, rect(x, y - 36.0, tw + 2.0, 72.0), big);
-            g.text(&title, rect(x + tw + 18.0, y - 29.0, nw + 2.0, 30.0), name);
-            g.text(&left, rect(x + tw + 18.0, y + 1.0, nw + 2.0, 26.0), small);
+        parts.push((tw + 18.0 + nw, Box::new(move |x| {
+            g.text(&at, rect(x, y - big.tall() / 2.0, tw + 0.1, big.tall()), big);
+            lines(x + tw + 18.0, nw, &title, &left);
         })));
     }
     if let Some(s) = song {
         let nw = fit(&s.title, name).max(fit(&s.artist, small));
-        parts.push((76.0 + 18.0 + nw, Box::new(move |x, y| {
-            let cover = rect(x, y - 38.0, 76.0, 76.0);
-            g.fill(cover, 14.0, gray(0x22));
+        parts.push((76.0 + 18.0 + nw, Box::new(move |x| {
             if let Some((p, _)) = &a.cover {
-                g.picture(p, cover, 14.0);
+                g.picture(p, rect(x, y - 38.0, 76.0, 76.0), 14.0);
             }
-            g.text(&s.title, rect(x + 94.0, y - 29.0, nw + 2.0, 30.0), name);
-            g.text(&s.artist, rect(x + 94.0, y + 1.0, nw + 2.0, 26.0), small);
+            lines(x + 94.0, nw, &s.title, &s.artist);
         })));
     }
-    let whole: f32 = parts.iter().map(|p| p.0 + 72.0).sum();
-    let mut x = 800.0 - whole / 2.0;
+    let mut x = 800.0 - parts.iter().map(|p| p.0 + 72.0).sum::<f32>() / 2.0;
     for (wide, paint) in parts {
-        paint(x + 36.0, bottom - 38.0);
+        paint(x + 36.0);
         x += wide + 72.0;
     }
     let _ = g.end();
@@ -286,7 +294,11 @@ impl Part for Standby {
 
 #[cfg(test)]
 pub fn photo(a: &App) -> Option<Surface> {
-    let s = Surface::new(1600, 900).ok()?;
+    photo_on(a, (1600, 900))
+}
+#[cfg(test)]
+pub fn photo_on(a: &App, (w, h): (i32, i32)) -> Option<Surface> {
+    let s = Surface::new(w, h).ok()?;
     draw(a, a.gfx(), &s, 1.0);
     Some(s)
 }

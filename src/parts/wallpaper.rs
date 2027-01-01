@@ -5,12 +5,12 @@ use crate::{
     clock,
     core::wallpaper::{self as painter, PALETTES, Recipe},
     geom::{Rect, rect},
-    gfx::{Picture, Txt},
+    gfx::Picture,
     lang::{f, t},
     news::News,
-    options::{Action, Editor, Paper, Rows, VALUE},
+    options::{Action, Editor, Paper, Rows, TALL, VALUE, word},
     settings::{Settings, Store, WallpaperKind, WallpaperRotation},
-    theme::{Color, rgb, rgba},
+    theme::{Color, rgb},
     win::{
         images, shell,
         wallpaper::{self as desk, Shown},
@@ -346,23 +346,22 @@ impl Wallpaper {
 
     /// Gambarnya di tengah, lalu tombolnya di bawahnya.
     fn draw_stage(&self, a: &App, p: &Paper, r: Rect) -> Vec<(Rect, Call)> {
-        let (w, h) = (SHOWN.0 as f32 * 0.75, SHOWN.1 as f32 * 0.75);
-        let k = (r.w / w).min(1.0);
-        let stage = rect(r.cx() - w * k / 2.0, r.y + 10.0, w * k, h * k);
+        let (w, h, k) = stage(p, r.w);
+        let stage = rect(r.x + p.px.mid(r.w, w * k), r.y + 8.0 + 2.0 * k, w * k, h * k);
         p.g.fill(stage, 12.0, p.look.field);
         let seen = self.seen.as_ref().map(|s| &s.1);
         match seen {
             Some(Some(picture)) => p.g.picture(picture, stage, 12.0),
             Some(None) => {
                 let text = if a.set.wallpaper_image.is_empty() { "Pilih gambarnya dulu di bawah." } else { "Gambarnya tidak bisa dibuka. Pilih gambar lain." };
-                p.g.text(&t(text), stage.inset((stage.w - 300.0).max(0.0) / 2.0, 0.0), Txt::new(13.5, p.look.ink.fade(0.72)).wrap().center());
+                p.g.text(&t(text), stage.inset((stage.w - 300.0 * k).max(0.0) / 2.0, 0.0), word(14.0 * k, p.look.ink.fade(0.72)).wrap().center());
             }
             None => {}
         }
         let (set, back) = (t("Pasang di desktop"), t("Pulihkan wallpaper asli"));
         let (w1, w2) = (p.wide(&set), p.wide(&back));
-        let (x, y) = (r.cx() - (w1 + 8.0 + w2) / 2.0, stage.bottom() + 10.0);
-        let (one, two) = (rect(x, y, w1, 31.0), rect(x + w1 + 8.0, y, w2, 31.0));
+        let (x, y) = (r.x + p.px.mid(r.w, w1 + 8.0 + w2), r.bottom() - 10.0 - TALL);
+        let (one, two) = (rect(x, y, w1, TALL), rect(x + w1 + 8.0, y, w2, TALL));
         let (can_set, can_restore) = (matches!(seen, Some(Some(_))) && !self.busy, !self.saved.originals.is_empty() && !self.busy);
         let calls: [Call; 2] = [("wallpaper", "pasang", 0), ("wallpaper", "pulihkan", 0)];
         p.button(one, &set, can_set, true, calls[0]);
@@ -375,20 +374,15 @@ impl Wallpaper {
         for i in 0..=PALETTES.len() {
             let n = i as i32 - 1;
             let b = rect(r.x + (i % CHIPS) as f32 * (CHIP.0 + 8.0), r.y + (i / CHIPS) as f32 * (CHIP.1 + 8.0), CHIP.0, CHIP.1);
-            let fill = b.inset(4.0, 4.0);
             // "Acak" memperlihatkan warna tengah dari beberapa palet.
             let colors: Vec<Color> = if n < 0 { PALETTES.iter().take(9).step_by(2).map(|x| rgb(x.1[2])).collect() } else { PALETTES[n as usize].1.iter().map(|c| rgb(*c)).collect() };
-            p.g.sweep(fill, 7.0, &colors, 35.0);
-            p.g.frame(fill.inset(0.5, 0.5), 7.0, rgba(0x808080, 0x60), 1.0);
+            let call = ("wallpaper", "palet", n as i64);
+            p.swatch(b, &colors, a.set.wallpaper_palette == n, p.focus(call));
             p.tip(b, t(if n < 0 { "Acak" } else { PALETTES[n as usize].0 }));
-            let chosen = a.set.wallpaper_palette == n;
-            if chosen || p.over(b) {
-                p.g.frame(b.inset(1.0, 1.0), 11.0, if chosen { p.look.mark } else { p.look.off }, 2.0);
-            }
-            spots.push((b, ("wallpaper", "palet", n as i64)));
+            spots.push((b, call));
         }
         let label = t("Variasi lain");
-        let b = rect(r.x, r.bottom() - 31.0, p.wide(&label), 31.0);
+        let b = rect(r.x, r.bottom() - TALL, p.wide(&label), TALL);
         p.button(b, &label, true, false, ("wallpaper", "variasi", 0));
         spots.push((b, ("wallpaper", "variasi", 0)));
         spots
@@ -516,11 +510,12 @@ impl Part for Wallpaper {
         let s = &a.set;
         let plan = Plan::of(s);
         r.head("Wallpaper");
-        r.item("", Editor::Drawn { part: self.name(), what: "pratinjau", wide: 0.0, tall: |_| 325.0 });
+        // Gambarnya, lalu tombol di bawahnya.
+        r.item("", Editor::Drawn { part: self.name(), what: "pratinjau", wide: 0.0, tall: |p, w| 8.0 + p.px.at((stage(p, w).1 + 12.0) * stage(p, w).2) + TALL + 10.0 });
         r.choice("Jenis", &[("Gradasi", WallpaperKind::Gradient), ("Abstrak", WallpaperKind::Abstract), ("Foto", WallpaperKind::Photo), ("Pola dari gambar", WallpaperKind::Pattern)], s.wallpaper_kind, |s, v| s.wallpaper_kind = v);
         if plan.kind != WallpaperKind::Photo {
-            let tall = |_: f32| (PALETTES.len() + 1).div_ceil(CHIPS) as f32 * (CHIP.1 + 8.0) + 33.0;
-            r.item(t("Warna"), Editor::Drawn { part: self.name(), what: "palet", wide: CHIPS as f32 * (CHIP.0 + 8.0) - 8.0, tall });
+            let tall = |_: &Paper, _: f32| (PALETTES.len() + 1).div_ceil(CHIPS) as f32 * (CHIP.1 + 8.0) + 2.0 + TALL;
+            r.item(t("Warna"), Editor::Drawn { part: self.name(), what: "palet", wide: CHIPS as f32 * (CHIP.0 + 8.0), tall }).gap = 8.0;
         }
         if !plan.painted() {
             let name = if plan.image.is_empty() { t("Belum dipilih") } else { Path::new(&plan.image).file_name().map_or(plan.image.clone(), |n| n.to_string_lossy().into_owned()) };
@@ -546,10 +541,20 @@ impl Part for Wallpaper {
         self.draw_stage(a, p, r)
     }
 }
+/// Ukuran pratinjaunya, dan seberapa kecil supaya muat di ruang selebar ini.
+fn stage(p: &Paper, room: f32) -> (f32, f32, f32) {
+    let (w, h) = (SHOWN.0 as f32 * 0.75, p.px.at(SHOWN.1 as f32 * 0.75));
+    (w, h, (room / w).min(1.0))
+}
 fn picture(pixels: Vec<u8>) -> Picture {
     Picture { w: SHOWN.0, h: SHOWN.1, pixels, id: clock::unix_ms() as u64 ^ 0x77A1_0000_0000 }
 }
 
+/// Pratinjaunya sudah selesai dibuat di latar.
+#[cfg(test)]
+pub fn ready(a: &App) -> bool {
+    a.part::<Wallpaper>().is_some_and(|w| w.seen.as_ref().is_some_and(|s| s.0 == Wallpaper::wanted(a)))
+}
 /// Pratinjau yang sudah jadi, untuk foto halamannya.
 #[cfg(test)]
 pub fn sample(a: &mut App) {

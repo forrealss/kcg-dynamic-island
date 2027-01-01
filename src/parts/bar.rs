@@ -114,6 +114,7 @@ impl View {
         self.glass = picture.filter(|_| wanted);
         let (left, right) = clean_bar(&s.bar_left, &s.bar_right);
         let tall = s.bar_height as f32;
+        (self.left.grid, self.right.grid) = (self.monitor.dpi, self.monitor.dpi);
         self.left.set(left, tall, tall);
         self.right.set(right, tall, tall);
         self.left.arrange(a);
@@ -408,9 +409,38 @@ impl Bar {
         let px = (0..160 * 90u32).flat_map(|i| [(i / 160 * 2 + 60) as u8, (i % 160 / 2 + 30) as u8, (160 - i / 160) as u8, 255]).collect();
         let picture = crate::win::icons::picture(160, 90, px);
         a.with::<Glass>(|g, _| g.sample(&m, 70, picture));
-        let mut v = View::new(m)?;
+        Bar::photo_on(a, &m)
+    }
+    /// Menekan ikon ini di sisi kanan bar, lalu memotret panel yang dibukanya.
+    pub fn open_panel(a: &mut App, m: &Monitor, item: BarItem, least: f32) -> Surface {
+        let mut v = View::new(m.clone()).unwrap();
         v.dress(a);
-        let s = Surface::new(1920, (a.set.bar_height as f32 * 1.5) as i32).ok()?;
+        let (x, y) = v.right.middle_of(item).unwrap();
+        let (x, y) = ((v.wide() - SIDE - v.right.width() + x) as i32, y as i32);
+        v.input(a, Pane::Down(x, y), 0.0);
+        v.input(a, Pane::Up(x, y), 0.0);
+        a.run_soon();
+        let s = a.flyout_photo_tall(least).unwrap();
+        a.close_flyout(false);
+        s
+    }
+    /// Deretan kanannya saja, tanpa alas.
+    pub fn strip_photo(a: &mut App, tall: f32) -> Surface {
+        let mut strip = Strip::new("bar", false);
+        strip.set(a.set.bar_right.clone(), tall, tall);
+        strip.arrange(a);
+        let s = Surface::new(strip.width().ceil() as i32, tall as i32).unwrap();
+        let g = a.gfx();
+        g.begin(&s).unwrap();
+        g.place(1.0, 0.0, 0.0);
+        strip.paint(a, g, &a.th, 0.0, 0.0);
+        g.end().unwrap();
+        s
+    }
+    pub fn photo_on(a: &mut App, m: &Monitor) -> Option<Surface> {
+        let mut v = View::new(m.clone())?;
+        v.dress(a);
+        let s = Surface::new(m.w, (a.set.bar_height as f32 * m.dpi) as i32).ok()?;
         v.draw(a, a.gfx(), &s, 0.0);
         Some(s)
     }

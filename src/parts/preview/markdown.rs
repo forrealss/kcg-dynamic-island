@@ -3,7 +3,7 @@ use super::text::{boxes, from_right, mono, whole};
 use crate::{
     Act,
     geom::{Rect, rect},
-    gfx::{Gfx, Txt},
+    gfx::{Gfx, Line, Txt},
     parts::kit,
     theme::WHITE,
     ui::Ui,
@@ -220,6 +220,8 @@ struct Placed {
     spans: Vec<Span>,
     y: f32,
     h: f32,
+    /// Jarak teksnya dari tepi kiri bloknya.
+    x: f32,
 }
 
 pub struct Document {
@@ -232,13 +234,20 @@ pub struct Document {
 const MARGIN: f32 = 26.0;
 const LINE: f32 = 21.0;
 const CODE_LINE: f32 = 18.0;
+/// Letak garis dasar di baris setinggi `LINE`.
+const RISE: f32 = LINE * 0.8113;
 
-/// Jarak teks dari tepi kiri bloknya.
-fn lead(b: &Block) -> f32 {
-    let deep = 4.0 + b.level as f32 * 18.0;
+/// Lebar tempat butir atau nomornya, termasuk jaraknya ke teksnya.
+fn sign(g: &Gfx, b: &Block) -> f32 {
     match b.kind {
-        Kind::Bullet => deep + 16.0,
-        Kind::Number => deep + 24.0,
+        Kind::Bullet => 16.0,
+        Kind::Number => g.measure(&b.mark, Txt::new(14.0, WHITE), 1e4).0.max(18.0) + 6.0,
+        _ => 0.0,
+    }
+}
+fn lead(g: &Gfx, b: &Block) -> f32 {
+    match b.kind {
+        Kind::Bullet | Kind::Number => 4.0 + b.level as f32 * 18.0 + sign(g, b),
         Kind::Quote => 16.0,
         Kind::Code => 12.0,
         _ => 0.0,
@@ -257,13 +266,15 @@ fn layout(g: &Gfx, b: &Block, spans: &[Span], w: f32) -> Option<IDWriteTextLayou
     let text: String = if code { b.text.clone() } else { spans.iter().map(|s| s.text.as_str()).collect() };
     let style = Txt { weight: if b.kind == Kind::Heading { 600 } else { 400 }, ..Txt::new(size, WHITE) }.wrap().top();
     let l = g.layout(&text, &style, w, 1e6).ok()?;
-    let tall = if code { CODE_LINE } else { LINE };
     unsafe {
-        let _ = l.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, tall, tall * 0.76);
         if code {
+            // Garis dasarnya tetap milik hurufnya; sisa tinggi barisnya berada di bawahnya.
             let _ = l.SetFontFamilyName(mono(), whole());
+            let (tall, rise) = first_line(&l);
+            let _ = l.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, CODE_LINE.max(tall), rise);
             return Some(l);
         }
+        let _ = l.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, LINE, RISE);
         if from_right(&text) {
             let _ = l.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
         }
@@ -289,9 +300,23 @@ fn layout(g: &Gfx, b: &Block, spans: &[Span], w: f32) -> Option<IDWriteTextLayou
     Some(l)
 }
 
+/// Tinggi baris pertamanya dan letak garis dasarnya.
+fn first_line(l: &IDWriteTextLayout) -> (f32, f32) {
+    let (mut all, mut n) = (vec![DWRITE_LINE_METRICS::default()], 0);
+    if unsafe { l.GetLineMetrics(Some(&mut all), &mut n) }.is_err() {
+        all.resize(n.max(1) as usize, Default::default());
+        let _ = unsafe { l.GetLineMetrics(Some(&mut all), &mut n) };
+    }
+    (all[0].height, all[0].baseline)
+}
+
 impl Document {
-    /// `room` lebar jendelanya.
-    pub fn new(g: &Gfx, text: &str, room: f32) -> Document {
+    /// `room` lebar dan tinggi tempatnya; yang tidak muat menyisakan tempat untuk batang gulirnya.
+    pub fn new(g: &Gfx, text: &str, room: (f32, f32)) -> Document {
+        let made = Document::laid(g, text, room.0);
+        if made.tall > room.1 { Document::laid(g, text, room.0 - crate::ui::BAR) } else { made }
+    }
+    fn laid(g: &Gfx, text: &str, room: f32) -> Document {
         let w = room - MARGIN * 2.0;
         let (mut y, mut links, mut before) = (8.0, vec![], None);
         let blocks = parse(text)
@@ -306,7 +331,8 @@ impl Document {
                 before = Some(block.kind);
                 let spans = if block.kind == Kind::Code { vec![] } else { spans(&block.text) };
                 links.extend(spans.iter().filter_map(|s| s.link.clone()));
-                let inner = w - lead(&block) - if block.kind == Kind::Code { 12.0 } else { 0.0 };
+                let x = lead(g, &block);
+                let inner = w - x - if block.kind == Kind::Code { 12.0 } else { 0.0 };
                 let mut m = DWRITE_TEXT_METRICS::default();
                 let text = layout(g, &block, &spans, inner).is_some_and(|l| unsafe { l.GetMetrics(&mut m) }.is_ok());
                 let h = match block.kind {
@@ -317,7 +343,7 @@ impl Document {
                 };
                 let at = y;
                 y += h;
-                Placed { block, spans, y: at, h }
+                Placed { block, spans, y: at, h, x }
             })
             .collect();
         Document { blocks, tall: y + 24.0, links }
@@ -343,7 +369,7 @@ impl Document {
             }
             let (g, b) = (ui.g, &p.block);
             let (fg, dim) = (ui.th.fg, ui.th.dim);
-            let mut text = rect(x + lead(b), y, w - lead(b), p.h);
+            let mut text = rect(x + p.x, y, w - p.x, p.h);
             match b.kind {
                 Kind::Rule => {
                     g.fill(rect(x, y, w, 1.0), 0.0, ui.th.track);
@@ -358,7 +384,7 @@ impl Document {
                 }
                 Kind::Bullet | Kind::Number => {
                     let mark = if b.kind == Kind::Bullet { "•" } else { &b.mark };
-                    g.text(mark, rect(text.x - if b.kind == Kind::Bullet { 16.0 } else { 24.0 }, y, 30.0, LINE), Txt::new(14.0, dim));
+                    g.text(mark, rect(text.x - sign(g, b), y, 60.0, LINE), Txt::new(14.0, dim).top().line(Line::Block(LINE)));
                 }
                 _ => {}
             }
@@ -367,7 +393,8 @@ impl Document {
             for s in &p.spans {
                 let n = s.text.encode_utf16().count() as u32;
                 if s.code {
-                    boxes(&l, from, n).into_iter().for_each(|b| g.fill(b.moved(text.x, text.y).inset(-2.0, 1.5), 4.0, ui.th.soft));
+                    // Latarnya setinggi hurufnya, bukan setinggi barisnya.
+                    boxes(&l, from, n).into_iter().for_each(|b| g.fill(rect(text.x + b.x, text.y + b.y + RISE - 12.1, b.w, 15.1), 0.0, ui.th.soft));
                 }
                 if let Some(address) = &s.link {
                     for b in boxes(&l, from, n) {
@@ -421,8 +448,15 @@ mod tests {
     #[test]
     fn letak_blok_berurutan() {
         let g = Gfx::new().unwrap();
-        let d = Document::new(&g, "# A\n\nteks [x](https://a.id)\n\n- satu\n- dua\n\nhttps://b.id", 760.0);
+        let text = "# A\n\nteks [x](https://a.id)\n\n- satu\n- dua\n\nhttps://b.id";
+        let d = Document::new(&g, text, (760.0, 900.0));
         assert!(d.blocks.windows(2).all(|w| w[1].y > w[0].y + w[0].h) && d.tall > 100.0);
         assert_eq!(d.links, ["https://a.id", "https://b.id"]);
+        // Nomor yang panjang menggeser teksnya, dan batang gulir memakan tempat di kanan.
+        let d = Document::new(&g, "1. satu\n123. seratus dua puluh tiga", (760.0, 900.0));
+        assert!(d.blocks[0].x == 28.0 && d.blocks[1].x > 28.0);
+        let long = "kata ".repeat(150);
+        let (tall, short) = (Document::laid(&g, &long, 760.0 - crate::ui::BAR), Document::new(&g, &long, (760.0, 60.0)));
+        assert_eq!(tall.tall, short.tall);
     }
 }

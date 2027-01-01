@@ -5,9 +5,8 @@ use crate::{
     app::{App, Hud},
     core::keycombo::{ALT, CTRL, Combo, SHIFT, WIN},
     geom::{Rect, rect},
-    gfx::Txt,
     lang::{f, t},
-    options::{Editor, Paper, Rows, recording},
+    options::{Editor, Paper, Rows, SWITCH, TALL, recording, word},
     settings::{Hotkey, HotkeyAction, Settings},
     win::{shell, window},
 };
@@ -40,7 +39,6 @@ pub fn combo(k: &Hotkey) -> Option<Combo> {
 
 /// Nama baris untuk tiap tindakan, menurut urutannya.
 const LINES: [&str; 16] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"];
-const SWITCH: f32 = 46.0;
 
 #[derive(Default)]
 pub struct Hotkeys {
@@ -209,8 +207,9 @@ impl Part for Hotkeys {
         r.note("Berlaku di semua aplikasi. Klik kombinasinya lalu tekan tombol yang baru, atau Backspace untuk mengosongkan.");
         let keys = &a.set.hotkeys;
         for k in keys {
-            let wide = (a.gfx().width(&self.label(k), Txt::new(13.0, crate::theme::WHITE)) + 30.0).max(170.0) + 12.0 + SWITCH;
-            r.item(t(name(k.action)), Editor::Drawn { part: self.name(), what: LINES[k.action as usize], wide, tall: |_| 31.0 });
+            let label = a.gfx().measure(&self.label(k), word(13.0, crate::theme::WHITE).bold(), 1000.0).0.round();
+            let wide = (label + 28.0).max(170.0) + 12.0 + SWITCH.0;
+            r.item(t(name(k.action)), Editor::Drawn { part: self.name(), what: LINES[k.action as usize], wide, tall: |_, _| SWITCH.1 });
             let twin = keys.iter().find(|o| (o.action as i32) < k.action as i32 && combo(k).is_some() && combo(o) == combo(k));
             if let Some(twin) = twin {
                 r.warn(f("Kombinasi ini sudah dipakai untuk {0}.", &[&t(name(twin.action))]));
@@ -223,16 +222,13 @@ impl Part for Hotkeys {
     fn drawn(&self, a: &App, p: &Paper, what: &str, r: Rect) -> Vec<(Rect, Call)> {
         let Some(k) = what.parse::<usize>().ok().and_then(|n| a.set.hotkeys.iter().find(|k| k.action as usize == n)) else { return vec![] };
         let (n, can) = (k.action as i64, !k.keys.is_empty());
-        let (button, switch) = (rect(r.x, r.y, r.w - 12.0 - SWITCH, r.h), rect(r.right() - SWITCH, r.cy() - 13.0, SWITCH, 26.0));
+        let (button, switch) = (rect(r.x, r.y + p.px.mid(r.h, TALL), r.w - 12.0 - SWITCH.0, TALL), rect(r.right() - SWITCH.0, r.y, SWITCH.0, SWITCH.1));
         let (record, turn) = (("pintasan", "rekam", n), ("pintasan", "nyala", n));
         p.button(button, &self.label(k), true, false, record);
-        if self.recording.is_some_and(|x| x.0 == k.action) {
-            p.g.frame(button.inset(0.5, 0.5), 8.0, p.look.mark, 1.5);
-        }
-        p.switch(switch, k.enabled, can);
+        p.switch(switch, k.enabled, can, turn);
         let mut spots = vec![(button, record)];
         if can {
-            spots.push((switch.inset(-6.0, -4.0), turn));
+            spots.push((switch, turn));
         }
         spots
     }

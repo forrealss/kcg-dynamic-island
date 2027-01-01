@@ -49,11 +49,16 @@ pub fn height(a: &App) -> f32 {
 
 /// Semua halaman sebagai ubin, saat ikonnya tidak muat di baris navigasi.
 fn all_pages(a: &App, ui: &mut Ui, r: Rect) {
-    for (i, (page, name, icon)) in a.shown_pages().iter().filter_map(|p| Page::NAV.into_iter().find(|n| n.0 == *p)).enumerate() {
-        let b = rect(28.0 + (i % 7) as f32 * 92.0, r.y + 8.0 + (i / 7) as f32 * 74.0, 92.0, 72.0);
-        ui.row(b, page == a.page, Act::Nav(page));
-        ui.glyph(icon, rect(b.x, b.y + 12.0, b.w, 22.0), 20.0, ui.th.fg);
-        ui.text(&t(name), rect(b.x + 2.0, b.y + 42.0, b.w - 4.0, 18.0), ui.plain(12.5).center());
+    let tiles: Vec<_> = a.shown_pages().iter().filter_map(|p| Page::NAV.into_iter().find(|n| n.0 == *p)).map(|(page, name, icon)| (page, t(name), icon)).collect();
+    let names: Vec<_> = tiles.iter().map(|(_, name, _)| ui.caption(name, 12.5, 88.0)).collect();
+    // Bila ada nama dua baris, semua ubin memakai tinggi yang sama supaya ikonnya tetap sejajar.
+    let least = if names.iter().any(|n| n.0.wrap) { 59.0 } else { 0.0 };
+    for (i, ((page, name, icon), (style, tall, wide))) in tiles.into_iter().zip(names).enumerate() {
+        let b = rect(28.0 + (i % 7) as f32 * 92.0, r.y + 8.0 + (i / 7) as f32 * 72.0, 92.0, 72.0);
+        let share = ui.press(b, Act::Nav(page));
+        let top = b.cy() - (29.0 + tall).max(least) / 2.0;
+        ui.glyph(icon, rect(b.x, top, b.w, 20.0), 20.0, ui.th.fg.fade(share));
+        ui.text(&name, rect(b.cx() - wide / 2.0, top + 29.0, wide, tall), Txt { color: ui.th.fg.fade(share), ..style });
     }
 }
 
@@ -79,6 +84,31 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
     }
 }
 
+/// Lebar satu tab yang hanya berisi ikon.
+const TAB: f32 = 33.0;
+/// Ukuran baris navigasi: lebar semua tabnya, tempat yang tersedia untuknya, letak tab yang sedang dibuka, dan lebar namanya.
+pub struct Nav {
+    pub whole: f32,
+    pub room: f32,
+    pub tab: (f32, f32),
+    label: f32,
+    bell: bool,
+    more: bool,
+}
+pub fn nav(a: &App) -> Nav {
+    let pages = a.shown_pages();
+    let at = pages.iter().position(|p| *p == a.page);
+    let name = Page::NAV.iter().find(|n| n.0 == a.page).map_or("", |n| n.1);
+    let label = if at.is_some() { a.gfx().measure(&t(name), Txt::new(13.0, ORANGE).bold(), 1e4).0 + 7.0 } else { 0.0 };
+    let whole = pages.len() as f32 * TAB + label;
+    // Lonceng selama ada pengingat yang belum sempat dilihat, dan tombol semua halaman bila ikonnya tidak muat.
+    let bell = a.missed() > 0 && a.page != Page::Notifications;
+    let room = PANEL_WIDTH - 48.0 - if bell { 3.0 } else { 2.0 } * 34.0;
+    let more = a.show_all || whole > room;
+    let from = at.unwrap_or(0) as f32 * TAB;
+    Nav { whole, room: if more { room - 34.0 } else { room }, tab: (from, from + TAB + label), label, bell, more }
+}
+
 /// Baris navigasi: ikon tiap halaman, dengan nama pada yang sedang dibuka.
 pub fn header(a: &App, ui: &mut Ui) {
     let mut row = rect(20.0, 15.0, PANEL_WIDTH - 40.0, 30.0);
@@ -90,56 +120,64 @@ pub fn header(a: &App, ui: &mut Ui) {
         return ui.text(&name, rect(32.0, 15.0, 400.0, 30.0), ui.strong(17.0));
     }
     ui.icon_button(gear, "\u{E713}", 15.0, ui.th.fg, &t("Pengaturan HanzDeck"), Act::Settings, true);
-    // Lonceng selama ada pengingat yang belum sempat dilihat.
-    if a.missed() > 0 && a.page != Page::Notifications {
+    let size = nav(a);
+    if size.bell {
         let bell = row.cut_right(34.0);
         ui.icon_button(bell, "\u{EA8F}", 15.0, ui.th.fg, &f("{0} pengingat terlewat", &[&a.missed()]), Act::Nav(Page::Notifications), true);
         ui.g.dot(bell.cx() + 6.5, bell.cy() - 6.5, 3.5, ui.th.accent);
     }
     let pinned = a.pinned();
-    ui.icon_button(pin, if pinned { "\u{E77A}" } else { "\u{E718}" }, 15.0, if pinned { ui.th.accent_text } else { ui.th.fg }, &t(if pinned { "Lepas sematan" } else { "Sematkan tetap terbuka" }), Act::Pin, true);
+    ui.icon_button(pin, if pinned { "\u{E77A}" } else { "\u{E718}" }, 15.0, ui.th.fg, &t(if pinned { "Lepas sematan" } else { "Sematkan tetap terbuka" }), Act::Pin, true);
 
     let tabs: Vec<_> = a.shown_pages().iter().filter_map(|p| Page::NAV.into_iter().find(|n| n.0 == *p)).collect();
-    let chosen_label = tabs.iter().find(|n| n.0 == a.page).map_or(0.0, |n| ui.g.width(&t(n.1), ui.plain(13.0)) + 7.0);
-    let whole = tabs.len() as f32 * 34.0 + chosen_label;
-    if whole > row.w - 8.0 || a.show_all {
+    if size.more {
         let more = row.cut_right(34.0);
-        ui.icon_button(more, "\u{E80A}", 15.0, if a.show_all { ui.th.accent_text } else { ui.th.fg }, &t("Semua halaman"), Act::AllPages(!a.show_all), true);
-        row.cut_right(6.0);
+        ui.icon_button(more, "\u{E80A}", 15.0, ui.th.fg, &t("Semua halaman"), Act::AllPages(!a.show_all), true);
     }
-    let most = (whole - row.w).max(0.0);
+    row.cut_right(8.0);
+    let most = (size.whole - size.room).max(0.0);
     let at = ui.scrolls.get(&ScrollId::Nav).copied().unwrap_or(0.0).min(most);
-    ui.scrolled.push(Scrolled { area: row, id: ScrollId::Nav, most });
-    ui.g.clip(row);
+    ui.scrolled.push(Scrolled { area: row, id: ScrollId::Nav, most, bar: 0.0 });
     let first = ui.hits.len();
-    let mut x = row.x - at;
-    for (page, name, icon) in tabs {
-        let (chosen, name) = (page == a.page && !a.show_all, t(name));
-        let name = name.as_str();
-        let label = if chosen { chosen_label } else { 0.0 };
-        let tab = rect(x, row.y, 34.0 + label, 30.0);
-        let (over, accent) = (ui.over(tab), ui.th.accent);
-        if chosen {
-            ui.g.fill(tab, 14.0, accent.fade(0.16));
-            ui.g.frame(tab.inset(0.5, 0.5), 14.0, accent.fade(0.32), 1.0);
-        } else if over {
-            ui.g.fill(tab, 14.0, accent.fade(0.09));
+    let g = ui.g;
+    let draw = |_: &Gfx| {
+        let mut x = row.x - at;
+        for (page, name, icon) in tabs {
+            let (chosen, name) = (page == a.page, t(name));
+            let tab = rect(x, row.y, TAB + if chosen { size.label } else { 0.0 }, 30.0);
+            let (over, accent) = (ui.over(tab), ui.th.accent);
+            if chosen {
+                ui.g.fill(tab, 14.0, accent.fade(0.16));
+                ui.g.frame(tab.inset(0.5, 0.5), 13.5, accent.fade(0.32), 1.0);
+            } else if over {
+                ui.g.fill(tab, 14.0, accent.fade(0.09));
+            }
+            let c = if chosen || over { ui.th.fg } else { ui.th.dim };
+            let look = if chosen { Txt::icon(15.0, c).bold() } else { Txt::icon(15.0, c) };
+            ui.g.text(icon, rect(x + 9.0, row.y - 0.8, 15.0, 30.0), look);
+            if chosen {
+                ui.text(&name, rect(x + 31.0, row.y, size.label, 30.0), Txt::new(13.0, c).bold());
+            } else {
+                ui.tip(tab.cross(&row), &name, true);
+            }
+            ui.hit(tab, Act::Nav(page));
+            x = tab.right();
         }
-        let c = if chosen { ui.th.accent_text } else if over { ui.th.fg } else { ui.th.dim };
-        ui.glyph(icon, rect(x + 9.0, row.y, 16.0, 30.0), 15.0, c);
-        if chosen {
-            ui.text(name, rect(x + 32.0, row.y, label, 30.0), Txt::new(13.0, c));
-        } else {
-            ui.tip(tab.cross(&row), name, true);
+        // Yang tergulir keluar barisnya tidak bisa diklik.
+        for h in &mut ui.hits[first..] {
+            h.area = h.area.cross(&row);
         }
-        ui.hit(tab, Act::Nav(page));
-        x = tab.right();
+    };
+    // Ikon yang terpotong di tepi memudar, sebagai tanda baris ini bisa digulir.
+    let (left, right) = (at > 1.0, at < most - 1.0);
+    if left || right {
+        let (edge, clear) = ((34.0 / row.w).min(0.4), |faded: bool| if faded { 0.0 } else { 1.0 });
+        g.mask_across(row, &[(0.0, clear(left)), (edge, 1.0), (1.0 - edge, 1.0), (1.0, clear(right))], draw);
+    } else {
+        g.clip(row);
+        draw(g);
+        g.unclip();
     }
-    // Yang tergulir keluar barisnya tidak bisa diklik.
-    for h in &mut ui.hits[first..] {
-        h.area = h.area.cross(&row);
-    }
-    ui.g.unclip();
 }
 
 const BODY: Txt = Txt { wrap: true, top: true, ..Txt::new(13.0, ORANGE) };
@@ -158,8 +196,8 @@ pub fn alert_height(g: &Gfx, a: &Alert, style: AlertStyle) -> f32 {
         return 58.0;
     }
     let (wide, tall) = badge_size(a);
-    let body = if a.text.is_empty() { 0.0 } else { g.measure(&a.text, BODY, PANEL_WIDTH - 100.0 - wide).1.min(36.0) + 2.0 };
-    (14.0 + 20.0 + body + 14.0f32 + if a.actions.is_empty() { 0.0 } else { 40.0 }).max(76.0).max(tall + 28.0).ceil()
+    let body = if a.text.is_empty() { 0.0 } else { g.measure(&a.text, BODY, PANEL_WIDTH - 90.0 - wide).1.min(36.0) + 2.0 };
+    (14.0 + 20.0 + body + 14.0f32 + if a.actions.is_empty() { 0.0 } else { 39.3 }).max(76.0).max(tall + 28.0).ceil()
 }
 
 pub fn alert(ui: &mut Ui, a: &Alert, image: Option<&Picture>, style: AlertStyle, r: Rect) {
@@ -181,17 +219,18 @@ pub fn alert(ui: &mut Ui, a: &Alert, image: Option<&Picture>, style: AlertStyle,
         (Some(Badge::App(_)), None) => {}
         _ => ui.glyph(a.icon, badge, if line { 15.0 } else { 20.0 }, if a.warn { ORANGE } else { ui.th.accent }),
     }
-    let (x, w) = (badge.right() + 14.0, r.w - badge.right() - 62.0);
+    let (x, w) = (badge.right() + 14.0, r.w - badge.right() - 72.0);
     if line {
         let text = if a.text.is_empty() { a.title.clone() } else { format!("{}  ·  {}", a.title, a.text) };
         ui.text(&text, rect(x, 0.0, w, r.h), ui.strong(15.0));
     } else {
         let body = if a.text.is_empty() { 0.0 } else { ui.g.measure(&a.text, BODY, w).1.min(36.0) + 2.0 };
-        let below = if a.actions.is_empty() { 0.0 } else { 40.0 };
+        let below = if a.actions.is_empty() { 0.0 } else { 39.3 };
         let top = (r.h - 20.0 - body - below) / 2.0;
         let mut at = x;
         for (i, (label, _)) in a.actions.iter().enumerate() {
-            let b = rect(at, r.h - 46.0, ui.g.width(label, ui.strong(13.0)) + 26.0, 32.0);
+            let style = if i == 0 { ui.strong(13.0) } else { ui.plain(13.0) };
+            let b = rect(at, top + 20.0 + body + 10.0, ui.g.width(label, style) + 24.0, 29.3);
             if i == 0 { ui.primary_button(b, label, Act::Answer(i)) } else { ui.soft_button(b, label, Act::Answer(i), true) }
             at = b.right() + 8.0;
         }
@@ -206,21 +245,22 @@ pub fn alert(ui: &mut Ui, a: &Alert, image: Option<&Picture>, style: AlertStyle,
 pub fn tip(ui: &Ui, text: &str, (x, y): (f32, f32), panel: Rect) {
     let t = ui.plain(12.0).wrap().top();
     let (w, h) = ui.g.measure(text, t, 420.0);
-    let (w, h) = (w.ceil() + 21.0, h.ceil() + 12.0);
+    let (w, h) = (w + 22.1, h + 14.0);
     let top = if y + 22.0 + h > panel.h - 6.0 { (y - h - 8.0).max(6.0) } else { y + 22.0 };
     let b = rect(x.min(panel.w - w - 10.0).max(10.0), top, w, h);
     ui.g.fill(b, 8.0, ui.th.panel);
     ui.g.frame(b.inset(0.5, 0.5), 8.0, ui.th.track, 1.0);
-    ui.text(text, b.inset(10.0, 6.0), t);
+    ui.text(text, b.inset(11.0, 7.0), t);
 }
 
 pub fn undo(ui: &mut Ui, text: &str, r: Rect) {
-    let wide = (ui.g.width(text, ui.plain(13.0)) + 124.0).min(480.0);
-    let bar = r.center(wide, 36.0);
-    ui.g.fill(bar, 12.0, ui.th.surface);
-    ui.g.fill(bar, 12.0, ui.th.track);
-    ui.text(text, rect(bar.x + 14.0, bar.y, wide - 124.0, 36.0), ui.plain(13.0));
-    ui.soft_button(rect(bar.right() - 98.0, bar.y + 3.0, 94.0, 30.0), &t("Urungkan"), Act::Undo, true);
+    let button = t("Urungkan");
+    let (word, wide) = (ui.g.fitted(text, ui.plain(13.0), 280.0), ui.g.width(&button, ui.plain(13.0)) + 28.0);
+    let bar = r.center(word + wide + 32.0, r.h);
+    ui.g.fill(bar, 12.0, ui.th.panel);
+    ui.g.frame(bar.inset(0.5, 0.5), 12.0, ui.th.track, 1.0);
+    ui.text(text, rect(bar.x + 15.0, bar.y, word, bar.h), ui.plain(13.0));
+    ui.soft_button(rect(bar.right() - 5.0 - wide, bar.y + 5.0, wide, 31.3), &button, Act::Undo, true);
 }
 
 pub fn volume_icon(v: f32) -> &'static str {

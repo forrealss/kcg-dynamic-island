@@ -48,6 +48,16 @@ impl Field {
     pub fn range(&self) -> (usize, usize) {
         (self.caret.min(self.anchor), self.caret.max(self.anchor))
     }
+    /// Kursor dan pangkal pilihannya.
+    pub fn marks(&self) -> (usize, usize) {
+        (self.caret, self.anchor)
+    }
+    /// Pilihan sebelum diklik kanan dipertahankan bila kliknya jatuh di dalamnya.
+    pub fn keep(&mut self, (caret, anchor): (usize, usize)) {
+        if caret != anchor && (caret.min(anchor)..=caret.max(anchor)).contains(&self.caret) {
+            (self.caret, self.anchor) = (caret, anchor);
+        }
+    }
     pub fn chosen(&self) -> &str {
         let (a, b) = self.range();
         &self.text[a..b]

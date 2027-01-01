@@ -2,9 +2,9 @@
 use super::{App, LEAST_WIDTH};
 use crate::{
     clock::{self, unix_ms},
-    core::lyrics::Found,
+    core::{chat::from_right, lyrics::Found},
     geom::{Rect, rect},
-    gfx::{Gfx, Txt},
+    gfx::{Face, Gfx, Txt},
     lang,
     motion::{Anim, Ease},
     pages,
@@ -23,6 +23,9 @@ pub enum Look {
     Hidden,
 }
 
+/// Lebar petir beserta jaraknya di depan angka baterai, dan jarak di sebelah cincin.
+const BOLT: f32 = 14.0;
+const RING_GAP: f32 = 7.0;
 const THIN_WIDTH: f32 = 116.0;
 const THIN_HEIGHT: f32 = 12.0;
 const LYRIC_WIDTH: f32 = 240.0;
@@ -30,6 +33,11 @@ const LYRIC_LEAST: f32 = 150.0;
 pub const LYRIC_MOST: f32 = 480.0;
 /// Lama notch mengintip, milidetik.
 const GLANCE: f64 = 6000.0;
+/// Jarak antargambar selama barisnya menyala atau berjalan; geraknya pelan, jadi tidak perlu secepat layarnya.
+const LINE_FRAME: f64 = 1000.0 / 30.0;
+/// Panjang tepi lembut nyala lirik, dan kepekatan huruf yang belum dinyanyikan.
+const SOFT: f32 = 26.0;
+const UNSUNG: f32 = 0.36;
 const GREET_AT: f64 = 500.0;
 const GREET_END: f64 = 3100.0;
 
@@ -58,14 +66,15 @@ impl Hud {
         if self.level.is_some() {
             return 272.0;
         }
-        let value = if self.value.is_empty() { 0.0 } else { g.width(&self.value, t) + 12.0 };
-        16.0 + 16.0 + 10.0 + g.width(&self.text, t).min(280.0) + value + 16.0 + 4.0
+        // Jarak di kiri dan kanan angkanya tetap ada walau angkanya kosong.
+        16.0 + 16.0 + 10.0 + g.width(&self.text, t).min(280.0) + 12.0 + if self.value.is_empty() { 0.0 } else { g.width(&self.value, t) } + 16.0 + 4.0
     }
-    /// Digambar di dalam kotak setinggi notch tertutup.
-    pub fn paint(&self, g: &Gfx, th: &Theme, mut r: Rect) {
-        let t = Txt::new(13.0, th.fg).bold();
+    /// Digambar di tengah kotak setinggi notch tertutup.
+    pub fn paint(&self, g: &Gfx, th: &Theme, r: Rect) {
+        let t = Txt::new(13.0, th.fg).bold().digits();
+        let mut r = r.center(self.width(g, t).min(r.w), r.h);
         r.cut_left(16.0);
-        g.text(self.icon, r.cut_left(16.0), Txt::icon(16.0, if self.warn { ORANGE } else { th.fg }));
+        g.text(self.icon, r.cut_left(16.0), Txt::icon(16.0, if self.warn { ORANGE } else { th.fg }).bold());
         r.cut_left(10.0);
         r.cut_right(16.0);
         if !self.value.is_empty() {
@@ -141,6 +150,11 @@ impl Eyes {
         self.shut.go(now, if on { 1.0 } else { 0.0 }, time, Ease::Smooth);
         self.next = now;
     }
+    /// Memandang ke arah ini, untuk foto.
+    #[cfg(test)]
+    pub fn face(&mut self, x: f32, y: f32) {
+        (self.sight, self.next, self.blink) = ((x, y), f64::MAX, f64::MAX);
+    }
     fn random(&mut self) -> f32 {
         self.seed ^= self.seed << 13;
         self.seed ^= self.seed >> 17;
@@ -204,7 +218,7 @@ impl Eyes {
             let near = 1.0 + side * x * 0.1;
             let at = if glow { (mid.0 + side * 12.0 + x * 9.0, mid.1 + y * 3.6) } else { (mid.0 + side * 9.0, mid.1) };
             if glow && !th.light {
-                g.halo(at.0, at.1, 13.5 * near, 14.0 * (0.45 + 0.55 * open), rgba(0x78BEFF, 150));
+                g.halo(at.0, at.1, 13.5 * near, 14.0 * (0.45 + 0.55 * open), [rgba(0x78BEFF, 150), rgba(0x50A0FF, 84), rgba(0x3C8CFF, 0)]);
             }
             if shut > 0.6 {
                 // Kelopak tertutup sebagai lengkung ke bawah.
@@ -246,6 +260,35 @@ impl Activity {
     }
 }
 
+/// Baris lirik di notch tertutup: naik saat berganti, menyala bertahap selagi dinyanyikan, dan berjalan ke samping bila tidak muat.
+#[derive(Default)]
+pub(super) struct Sung {
+    text: String,
+    key: String,
+    /// Sudah berapa lama dinyanyikan saat terakhir disamakan, perkiraan lama menyanyikannya, dan laju lagunya.
+    at: f64,
+    long: f64,
+    rate: f64,
+    since: f64,
+    /// Kapan barisnya mulai tampil; kapan, berapa lama, dan sejauh apa berjalan ke samping.
+    shown: f64,
+    walk: (f64, f64, f32),
+    drawn: f64,
+}
+impl Sung {
+    fn now(&self, now: f64) -> f64 {
+        self.at + (now - self.since) * self.rate
+    }
+    /// Bagian yang sudah menyala, 0 sampai 1.
+    fn done(&self, now: f64) -> f32 {
+        if self.long <= 0.0 { 1.0 } else { (self.now(now) / self.long).clamp(0.0, 1.0) as f32 }
+    }
+    fn moving(&self, now: f64) -> bool {
+        let age = now - self.shown;
+        age < 240.0 || self.done(now) < 1.0 || self.walk.2 > 0.0 && age < self.walk.0 + self.walk.1 + LINE_FRAME
+    }
+}
+
 /// Isi notch tertutup pada satu saat.
 struct Parts {
     left: String,
@@ -262,6 +305,11 @@ struct Parts {
 impl App {
     pub fn greeting(&self, now: f64) -> bool {
         self.set.greeting && !self.resting && (GREET_AT..GREET_END).contains(&now) && !self.ctl.open
+    }
+
+    /// Isi biasanya sedang digantikan pesan singkat atau sapaan.
+    pub fn replaced(&self, now: f64) -> bool {
+        self.hud.as_ref().is_some_and(|h| now < h.1) || self.greeting(now)
     }
 
     /// Menentukan bentuk notch menurut layar penuh, layar terbagi, dan intipan berkala.
@@ -394,19 +442,23 @@ impl App {
     }
 
     fn text_style(&self) -> Txt {
-        Txt::new(13.0, self.th.fg).bold()
+        Txt::new(13.0, self.th.fg).bold().digits()
     }
     fn side_width(&self, g: &Gfx, p: &Parts, right: bool) -> f32 {
         let t = self.text_style();
         let (text, slot) = if right { (&p.right, self.set.right_slot) } else { (&p.left, self.set.left_slot) };
-        let mut w = if text.is_empty() { 0.0 } else { g.width(text, t) + if self.bolt(slot) { 16.0 } else { 0.0 } };
+        let mut w = if text.is_empty() { 0.0 } else { g.width(text, t) + if self.bolt(slot) { BOLT } else { 0.0 } };
         if right && !p.missed.is_empty() {
             w += 8.0 + self.pill_width(g, p);
         }
-        if let (false, Some((v, ..))) = (right, p.ring) {
-            w += 23.0 + if self.set.ring_percent { g.width(&format!("{:.0}%", v * 100.0), t) + 8.0 } else { 0.0 };
+        if !right {
+            // Jarak di sebelah cincinnya tetap ada walau cincinnya dimatikan.
+            w += RING_GAP;
+            if let Some((v, ..)) = p.ring {
+                w += 16.0 + if self.set.ring_percent { g.width(&format!("{:.0}%", v * 100.0), t) + 8.0 } else { 0.0 };
+            }
         }
-        if w > 0.0 { w + 14.0 } else { 0.0 }
+        w + 14.0
     }
     /// Lebar lencana jumlah pengingat yang terlewat.
     fn pill_width(&self, g: &Gfx, p: &Parts) -> f32 {
@@ -432,13 +484,13 @@ impl App {
             let w = g.width(&p.center, t);
             return ((w + 28.0 + if self.set.thin_logo { 23.0 } else { 0.0 }).max(84.0), 0.0, w);
         }
-        let extra = if p.activity.is_some() && !p.center.is_empty() { g.width(&p.center, t) + 12.0 + if self.bolt(self.set.center_slot) { 16.0 } else { 0.0 } } else { 0.0 };
+        let extra = if p.activity.is_some() && !p.center.is_empty() { g.width(&p.center, t) + 12.0 + if self.bolt(self.set.center_slot) { BOLT } else { 0.0 } } else { 0.0 };
         let (mut text, lead) = match &p.activity {
             Some(a) if a.sings => (LYRIC_WIDTH, a.lead()),
             Some(a) => (g.width(&a.text, t).min(260.0), a.lead()),
             None if p.eyes => (if self.set.eye_style == EyeStyle::Glow { 66.0 } else { 40.0 }, 0.0),
             None if p.center.is_empty() => return ((2.0 * side + 24.0).max(LEAST_WIDTH).ceil(), side, 0.0),
-            None => (g.width(&p.center, t) + if self.bolt(self.set.center_slot) { 16.0 } else { 0.0 }, 0.0),
+            None => (g.width(&p.center, t) + if self.bolt(self.set.center_slot) { BOLT } else { 0.0 }, 0.0),
         };
         let middle = |text: f32| 28.0 + lead + text + extra;
         if p.activity.as_ref().is_some_and(|a| a.sings) {
@@ -478,10 +530,80 @@ impl App {
             self.dirty |= self.eyes.look(now, here, self.set.eyes_follow);
         }
         self.eyes_on = p.eyes;
+        if !self.ctl.open && p.activity.as_ref().is_some_and(|a| a.sings) && self.sings(now) {
+            self.follow_song(self.measure_idle(&self.g, &p).2, now);
+        }
     }
 
-    fn hello(&self) -> Txt {
-        Txt::new(15.0, self.th.fg).bold()
+    /// Tulisan sapaannya.
+    pub fn hello(&self) -> Txt {
+        Txt { face: Face::Script, ..Txt::new(17.0, self.th.fg) }.bold()
+    }
+
+    /// Mengikuti lagunya: baris mana yang dinyanyikan dan sudah sampai mana. `room` lebar tempatnya.
+    fn follow_song(&mut self, room: f32, now: f64) {
+        let (unix, glow) = (unix_ms(), self.set.lyrics_glow && self.motion);
+        let (Some(t), Found::Ready(l)) = (&self.track, &self.lyrics) else { return };
+        let position = t.now(unix) + self.set.lyrics_offset_ms as i64;
+        let index = l.preview(position, t.length);
+        // Sebelum baris pertama, judulnya memperkenalkan lagunya.
+        let words = index.map_or(t.title.as_str(), |i| if l.lines[i].1.is_empty() { "♪" } else { &l.lines[i].1 });
+        let text = if l.synced { words.to_owned() } else { format!("≈ {words}") };
+        let key = format!("{}|{}|{index:?}|{text}", t.app, t.title);
+        let long = index.filter(|_| glow).map_or(0, |i| l.sung_for(i)) as f64;
+        let at = index.map_or(0, |i| position - l.lines[i].0) as f64;
+        let wait = l.next_at(position).map(|n| (n - position) as f64);
+        let rate = t.rate.max(0.0);
+        let s = &mut self.sung;
+        let fresh = s.key != key;
+        // Laporan posisi yang sedikit bergeser tidak perlu membuat nyalanya tersentak.
+        if fresh || (long, rate) != (s.long, s.rate) || long > 0.0 && (s.now(now) - at).abs() >= 180.0 {
+            (s.at, s.long, s.rate, s.since) = (at, long, rate, now);
+            self.dirty = true;
+        }
+        if fresh {
+            let over = self.g.width(&text, lyric_style(&self.th)) - room;
+            s.walk = (0.0, 0.0, 0.0);
+            if over > 0.0 && self.motion {
+                let span = wait.unwrap_or(5000.0).clamp(900.0, 9000.0);
+                // Yang sedang menyala tetap di sekitar tengah kotaknya.
+                let (left, whole) = ((long - at) / rate.max(0.1), (room + over) as f64);
+                let (reach, end) = (room as f64 * 0.55 / whole, room as f64 * 0.8 / whole);
+                let (start, length) = if long > 0.0 && left > 900.0 { (left * reach, left * (1.0 - reach - (1.0 - end) * 0.3).max(0.2)) } else { (span * 0.2, span * 0.55) };
+                s.walk = (start, length, over + 2.0);
+            }
+            (s.key, s.text, s.shown, self.dirty) = (key, text, now, true);
+        }
+        if s.moving(now) && now - s.drawn >= LINE_FRAME - 1.0 {
+            (s.drawn, self.dirty) = (now, true);
+        }
+    }
+    /// Kapan baris liriknya perlu digambar lagi.
+    pub(super) fn lyric_wake(&self, now: f64) -> Option<f64> {
+        (self.sings(now) && self.sung.moving(now)).then_some(self.sung.drawn + LINE_FRAME)
+    }
+    fn paint_sung(&self, g: &Gfx, room: Rect, now: f64) {
+        let (s, t) = (&self.sung, lyric_style(&self.th));
+        let wide = g.width(&s.text, t);
+        let fits = wide <= room.w || self.motion;
+        let Ok(l) = g.layout(&s.text, &t, if fits { wide + 1.0 } else { room.w }, 17.3) else { return };
+        let (age, over) = (if self.motion { now - s.shown } else { 1e9 }, wide - room.w);
+        let ease = |share: f64| 1.0 - (1.0 - share.clamp(0.0, 1.0)).powi(3) as f32;
+        let walked = if s.walk.2 > 0.0 { ((age - s.walk.0) / s.walk.1.max(1.0)).clamp(0.0, 1.0) as f32 * s.walk.2 } else { 0.0 };
+        let x = room.x + (-over / 2.0).max(0.0) - walked;
+        let y = room.cy() - 9.0 + 7.0 * (1.0 - ease(age / 220.0));
+        let (alpha, done) = (g.alpha.get(), s.done(now));
+        g.alpha.set(alpha * (age / 180.0).clamp(0.0, 1.0) as f32);
+        g.clip(room.center(room.w, 22.0));
+        if done >= 1.0 {
+            g.draw(&l, x, y, t.color);
+        } else if from_right(&s.text) {
+            g.sung_back(&l, x, y, t.color, wide - done * (wide + SOFT), SOFT, UNSUNG);
+        } else {
+            g.sung(&l, x, y, t.color, -SOFT + done * (wide + SOFT), SOFT, UNSUNG);
+        }
+        g.unclip();
+        g.alpha.set(alpha);
     }
 
     /// `r` kotak notch tertutup seukuran tujuannya.
@@ -503,7 +625,7 @@ impl App {
         }
         if self.look == Look::Thin {
             if self.set.thin_logo {
-                g.logo(r.cx() - 4.0, r.cy() - 4.0, 8.0, th.accent);
+                g.logo(r.cx() - 6.5, r.cy() - 6.5, 13.0, th.accent);
             }
             return;
         }
@@ -520,8 +642,8 @@ impl App {
 
         let write = |text: &str, slot: IdleSlot, mut x: f32| {
             if self.bolt(slot) && !text.is_empty() {
-                g.text("\u{E945}", rect(x, r.y, 14.0, r.h), Txt::icon(11.0, th.accent_text));
-                x += 16.0;
+                g.text("\u{E945}", rect(x, r.y, 11.0, r.h), Txt::icon(11.0, th.accent_text).bold());
+                x += BOLT;
             }
             let low = slot == IdleSlot::Battery && self.stats.low();
             g.text(text, rect(x, r.y, 400.0, r.h), if low { Txt { color: RED, ..t } } else { t });
@@ -533,7 +655,10 @@ impl App {
             if bolt {
                 g.text("\u{E945}", at, Txt::icon(8.0, th.fg));
             }
-            x += 23.0;
+            x += 16.0;
+        }
+        x += RING_GAP;
+        if let Some((v, ..)) = p.ring {
             if self.set.ring_percent {
                 let s = format!("{:.0}%", v * 100.0);
                 write(&s, IdleSlot::Empty, x - 1.0);
@@ -555,7 +680,7 @@ impl App {
         }
         let Some(a) = &p.activity else { return write(&p.center, self.set.center_slot, mid.cx() - text / 2.0) };
         let lead = a.lead();
-        let extra = if p.center.is_empty() { 0.0 } else { g.width(&p.center, t) + 12.0 + if self.bolt(self.set.center_slot) { 16.0 } else { 0.0 } };
+        let extra = if p.center.is_empty() { 0.0 } else { g.width(&p.center, t) + 12.0 + if self.bolt(self.set.center_slot) { BOLT } else { 0.0 } };
         let x = mid.cx() - (lead + text + extra) / 2.0;
         if let Some(c) = a.dot {
             g.dot(x + 4.0, r.cy() + 0.5, 4.0, c);
@@ -566,7 +691,11 @@ impl App {
         } else if a.icon != ONLY_DOT {
             g.text(a.icon, rect(next, r.y + 1.0, 14.0, r.h), Txt::icon(13.0, th.fg));
         }
-        g.text(&a.text, rect(x + lead, r.y, text + 1.0, r.h), if a.sings { t.center() } else { t });
+        if a.sings {
+            self.paint_sung(g, rect(x + lead, r.y, text, r.h), now);
+        } else {
+            g.text(&a.text, rect(x + lead, r.y, text + 1.0, r.h), t.digits());
+        }
         if extra > 0.0 {
             write(&p.center, self.set.center_slot, x + lead + text + 12.0);
         }
@@ -574,7 +703,11 @@ impl App {
 
     /// Lirik sedang menempati bagian tengahnya.
     pub(super) fn sings(&self, now: f64) -> bool {
-        self.look == Look::Full && self.hud.as_ref().is_none_or(|h| now >= h.1) && !self.greeting(now) && self.activity().is_some_and(|a| a.sings)
+        self.hud.as_ref().is_none_or(|h| now >= h.1) && self.has_song(now)
+    }
+    /// Sama, walau sedang tertutup pesan singkat; warna sampulnya tetap di tempatnya.
+    pub(super) fn has_song(&self, now: f64) -> bool {
+        self.look == Look::Full && !self.greeting(now) && self.activity().is_some_and(|a| a.sings)
     }
 
     pub fn show_hud(&mut self, h: Hud, now: f64) {
@@ -586,6 +719,10 @@ impl App {
     pub(super) fn by_click(&self) -> bool {
         self.set.trigger == NotchTrigger::Click
     }
+}
+
+fn lyric_style(th: &Theme) -> Txt {
+    Txt { weight: 700, ..Txt::new(13.0, th.fg) }
 }
 
 const BROWSERS: [&str; 16] = ["chrome", "msedge", "firefox", "opera", "opera_gx", "brave", "vivaldi", "arc", "zen", "librewolf", "waterfox", "chromium", "thorium", "floorp", "iexplore", "duckduckgo"];
@@ -608,8 +745,63 @@ mod tests {
 }
 
 #[cfg(test)]
+mod song {
+    use super::*;
+
+    #[test]
+    fn baris_lirik_menyala_bertahap_lalu_berhenti_menggambar() {
+        let mut a = App::trial("lirik-tertutup");
+        (a.motion, a.look) = (true, Look::Full);
+        a.sample();
+        a.timers = Default::default();
+        let now = 10_000.0;
+        a.refresh_idle(now);
+        assert_eq!(a.sung.text, "Ini baris yang sedang dinyanyikan");
+        let done = a.sung.done(now);
+        assert!(done > 0.0 && done < 1.0, "baru dinyanyikan sebagian: {done}");
+        assert!(a.sung.done(now + 500.0) > done && a.lyric_wake(now).is_some_and(|t| t <= now + LINE_FRAME));
+        assert!(!a.sung.moving(now + 60_000.0), "setelah menyala penuh tidak digambar terus");
+        a.set.lyrics_glow = false;
+        a.refresh_idle(now + 10.0);
+        assert_eq!(a.sung.done(now + 10.0), 1.0, "tanpa karaoke langsung menyala penuh");
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn baris_yang_tidak_muat_berjalan_ke_samping() {
+        let mut a = App::trial("lirik-panjang");
+        (a.motion, a.look) = (true, Look::Full);
+        a.sample();
+        a.follow_song(100.0, 10_000.0);
+        let (start, length, far) = a.sung.walk;
+        assert!(start > 0.0 && length > 0.0 && far > 50.0, "{:?}", a.sung.walk);
+        a.follow_song(400.0, 10_050.0);
+        assert_eq!(a.sung.walk.2, far, "selama barisnya sama, jalannya tidak dihitung ulang");
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+}
+
+#[cfg(test)]
 mod shy {
     use super::*;
+
+    #[test]
+    fn mode_pesawat_mengingat_yang_tadinya_menyala() {
+        use crate::{Act, news::News, parts::trial, settings::ControlModule, win::radio::Change};
+        trial("pesawat", |a| {
+            (a.wifi, a.bluetooth) = (Some(true), Some(false));
+            a.act(Act::Airplane(true));
+            assert_eq!((a.wifi, &a.turning[..]), (Some(true), &[ControlModule::Airplane][..]), "ubinnya baru berganti setelah radionya benar-benar mati");
+            a.act(Act::Airplane(true));
+            assert_eq!(a.turning.len(), 1, "klik berikutnya diabaikan selama masih diubah");
+            let heard = |a: &mut App, wifi, c, done| a.heard(News::Radios { wifi: Some(wifi), bluetooth: Some(false), network: String::new(), hotspot: None, turned: Some((c, done)) }, 0.0);
+            heard(a, false, Change::Airplane { wifi: Some(false), bluetooth: None }, true);
+            assert!(a.turning.is_empty() && a.wifi == Some(false) && a.hud.is_none());
+            a.act(Act::Wifi(true));
+            heard(a, false, Change::Wifi(true), false);
+            assert!(a.hud.as_ref().is_some_and(|h| h.0.warn && h.0.text.contains("Wi-Fi")), "ditolak Windows");
+        });
+    }
 
     #[test]
     fn mata_terpejam_lalu_terbuka_lagi() {

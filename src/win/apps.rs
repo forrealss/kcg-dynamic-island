@@ -195,6 +195,11 @@ fn from_package(id: &str, handler: &str) -> bool {
     handler == id || family.rfind('_').filter(|i| *i > 0).is_some_and(|i| handler.split('\\').any(|folder| folder.starts_with(&family[..=i]) && folder.ends_with(&family[i..])))
 }
 
+/// Daftar sungguhan, untuk foto pembanding.
+#[cfg(test)]
+pub fn real() -> Vec<Installed> {
+    std::thread::spawn(|| on_shell(read)).join().ok().flatten().unwrap_or_default()
+}
 /// Daftar karangan untuk foto tampilan.
 #[cfg(test)]
 pub fn sample(names: &[&str]) {

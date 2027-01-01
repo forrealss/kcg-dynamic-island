@@ -10,7 +10,8 @@ pub enum News {
     Volume { level: Option<f32>, muted: bool, by_user: bool },
     /// Persen, dan apakah diubah dari luar HanzDeck.
     Brightness(Option<u8>, bool),
-    Radios { wifi: Option<bool>, bluetooth: Option<bool>, network: String, hotspot: Option<bool> },
+    /// Keadaan radio; `turned` perubahan yang baru saja diminta, dan apakah Windows menurutinya.
+    Radios { wifi: Option<bool>, bluetooth: Option<bool>, network: String, hotspot: Option<bool>, turned: Option<(crate::win::radio::Change, bool)> },
     /// None berarti internetnya terputus.
     Network(Option<crate::win::radio::Network>),
     /// Headset baru dipasang atau dilepas.

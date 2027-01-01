@@ -283,6 +283,34 @@ impl Dock {
     }
 }
 
+/// Untuk foto pembanding di `app::banding_desktop`.
+#[cfg(test)]
+impl Dock {
+    /// Memasang Dock di layar karangan ini, tanpa animasi.
+    pub fn pose(&mut self, a: &mut App, m: &Monitor) {
+        (self.windows, self.shared.animate) = (vec![], false);
+        let mut w = Window::new(a, m.clone()).unwrap();
+        w.apply(a, &mut self.shared);
+        w.settle(a, &mut self.shared);
+        self.windows.push(w);
+    }
+    pub fn photo(&mut self, a: &mut App, mouse: Option<f64>) -> crate::gfx::Surface {
+        // Sudah cukup lama ditunjuk, jadi pilihan jendelanya juga sudah terbuka dan menggantikan namanya.
+        self.windows[0].photo(a, &mut self.shared, mouse, false);
+        self.shared.peek.step(a, &mut self.windows, 1e9);
+        self.windows[0].photo(a, &mut self.shared, None, false).unwrap()
+    }
+    /// Menu klik kanan isi pertama yang cocok, atau isi grupnya.
+    pub fn open_menu(&mut self, a: &mut App, which: impl Fn(&window::Tile) -> bool, inside: bool) {
+        let (w, shared) = (&self.windows[0], &mut self.shared);
+        let id = w.find(which);
+        match w.tile(id).cloned().filter(|_| inside) {
+            Some(tile) => menus::open_group(a, shared, w, &tile),
+            None => menus::open(a, shared, w, Some(id)),
+        }
+    }
+}
+
 impl Part for Dock {
     fn name(&self) -> &'static str {
         "dock"

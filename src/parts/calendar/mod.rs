@@ -492,8 +492,8 @@ impl Part for Calendar {
             (item.status, item.dot) = (self.state(c), Some(color(c, a.th.light)));
         }
         r.head("Tambah kalender");
-        r.item("", Editor::Ask { id: ADDRESS, now: a.field(ADDRESS).to_owned(), enabled: !self.busy, button: ("Langganan", ("kalender", "langganan", 0)) });
-        r.tell(self.said.clone().unwrap_or_else(|| t("Tempel alamat https:// atau webcal://. Alamatnya disimpan aman di Windows.")));
+        let said = self.said.clone().unwrap_or_else(|| t("Tempel alamat https:// atau webcal://. Alamatnya disimpan aman di Windows."));
+        r.item("", Editor::Ask { id: ADDRESS, now: a.field(ADDRESS).to_owned(), enabled: !self.busy, button: ("Langganan", ("kalender", "langganan", 0)), said });
         r.call("Berkas .ics dari komputer ini", "Impor", ("kalender", "impor", 0));
         let code = home::code();
         if country::holidays(&code).is_some() {
@@ -512,22 +512,20 @@ impl Calendar {
     pub fn sample(&mut self, a: &mut App) {
         let today = day_of(local());
         let source = |id: &str, name: &str, color| CalendarSource { id: id.into(), name: name.into(), is_file: true, color, enabled: true };
-        a.set.calendars = vec![source("kerja", "Kerja", 0), source("keluarga", "Keluarga", 3)];
+        a.set.calendars = vec![source("kerja", "Kerja", 0), source("keluarga", "Keluarga", 1)];
         self.known = a.set.calendars.clone();
         let event = |title: &str, day: i64, from: i64, long: i64, source: &str, place: &str, link: &str| {
             let start = (today + day) * DAY + from * 60;
             Event { title: title.into(), start, end: start + long * 60, all_day: long == 1440, source: source.into(), place: place.into(), link: link.into() }
         };
-        self.keep(vec![
-            event("Tinjauan desain halaman depan", 0, 570, 60, "kerja", "Ruang Melati", "https://contoh.test/rapat"),
-            event("Telepon dengan klien", 0, 1300, 60, "kerja", "", ""),
-            event("Ulang tahun Sari", 1, 0, 1440, "keluarga", "", ""),
-            event("Kontrol gigi", 2, 960, 45, "keluarga", "Klinik Sehat", ""),
-            event("Presentasi bulanan", 4, 600, 90, "kerja", "Ruang Anggrek", ""),
-            event("Jemput Ibu di stasiun", 4, 1080, 60, "keluarga", "", ""),
-            event("Rapat anggaran", 4, 780, 60, "kerja", "", ""),
-            event("Latihan koor", 4, 1170, 90, "keluarga", "", ""),
-        ]);
+        let weekly = (-2..6).map(|w| event("Rapat mingguan", w * 7, 540, 60, "kerja", "Ruang Melati", "")).chain((-1..6).map(|w| event("Futsal", w * 7 + 4, 1140, 120, "keluarga", "", "")));
+        let once = [
+            event("Tinjauan desain", 0, 810, 90, "kerja", "", ""),
+            event("Makan siang klien", 2, 720, 60, "kerja", "", ""),
+            event("Ulang tahun Ibu", 1, 1080, 180, "keluarga", "", ""),
+            Event { end: (today + 3) * DAY, ..event("Libur bersama", 1, 0, 1440, "keluarga", "", "") },
+        ];
+        self.keep(weekly.chain(once).collect());
     }
 }
 

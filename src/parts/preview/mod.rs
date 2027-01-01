@@ -13,7 +13,7 @@ use crate::{
     gfx::{Picture, Surface},
     lang::{f, t},
     options::Rows,
-    ui::{Hit, Ui},
+    ui::{self, Hit, Ui},
     win::{
         apps, explorer,
         film::{Event, Film, Told},
@@ -41,6 +41,13 @@ const EDGE: f32 = 20.0;
 
 /// Berkas yang sedang dipilih di Explorer; `follow` berarti karena panah ditekan selagi pratinjau terbuka.
 struct Selected(Option<String>, bool);
+
+/// Tempat isinya bergulir, serta jalur batang gulir tegak dan mendatarnya bila isinya tidak muat.
+struct Port {
+    view: Rect,
+    down: Option<Rect>,
+    side: Option<Rect>,
+}
 
 enum View {
     Waiting,
@@ -90,6 +97,8 @@ struct Window {
     hits: Vec<Hit>,
     pressed: Option<Act>,
     hold: Hold,
+    /// Tulisannya sudah diklik, jadi kolomnya berbingkai seperti kolom ketik yang sedang dipakai.
+    focus: bool,
     /// Blok kode yang baru disalin, dan sampai kapan tandanya tampil.
     copied: Option<(usize, f64)>,
 }
@@ -148,6 +157,7 @@ impl Window {
             hits: vec![],
             pressed: None,
             hold: Hold::Nothing,
+            focus: false,
             copied: None,
         })
     }
@@ -180,13 +190,34 @@ impl Window {
         match &self.view {
             View::Text(v) => (v.tall(), v.wide()),
             View::Markdown(d) => (d.tall(), 0.0),
-            View::Pdf { ratios, .. } => (pdf_tops(ratios, self.size.0 - EDGE * 2.0).last().copied().unwrap_or(0.0), 0.0),
-            View::Archive(all, more) => (4.0 + all.len() as f32 * 26.0 + if *more > 0 { 22.0 } else { 0.0 } + 18.0, 0.0),
+            View::Pdf { ratios, .. } => (pdf_tops(ratios, self.sheet_wide()).last().copied().unwrap_or(0.0), 0.0),
+            View::Archive(all, more) => (4.0 + all.len() as f32 * 26.0 + if *more > 0 { 17.0 } else { 0.0 } + 18.0, 0.0),
             _ => (0.0, 0.0),
         }
     }
+    /// Lebar halaman PDF; yang tidak muat menyisakan tempat untuk batang gulirnya.
+    fn sheet_wide(&self) -> f32 {
+        let (View::Pdf { ratios, .. }, r) = (&self.view, self.body()) else { return 0.0 };
+        let whole = r.w - EDGE * 2.0;
+        if pdf_tops(ratios, whole).last().is_some_and(|t| *t > r.h) { whole - ui::BAR } else { whole }
+    }
+    fn port(&self) -> Port {
+        let ((tall, wide), text) = (self.extent(), matches!(self.view, View::Text(_)));
+        let edge = if text { text::edge(self.room.k) } else { 0.0 };
+        let (r, pad) = (self.body().inset(edge, edge), if text { text::PAD } else { [0.0; 4] });
+        let (w, h) = (r.w - pad[0] - pad[2], r.h - pad[1] - pad[3]);
+        let down = tall > h + 0.5;
+        let side = wide > w + 0.5 - if down { ui::BAR } else { 0.0 };
+        let down = down || side && tall > h + 0.5 - ui::BAR;
+        let (right, bottom) = (if down { ui::BAR } else { 0.0 }, if side { ui::BAR } else { 0.0 });
+        Port {
+            view: rect(r.x + pad[0], r.y + pad[1], w - right, h - bottom),
+            down: down.then(|| rect(r.right() - ui::BAR, r.y, ui::BAR, r.h - bottom)),
+            side: side.then(|| rect(r.x, r.bottom() - ui::BAR, r.w - right, ui::BAR)),
+        }
+    }
     fn most(&self) -> (f32, f32) {
-        let (e, r) = (self.extent(), self.body());
+        let (e, r) = (self.extent(), self.port().view);
         ((e.0 - r.h).max(0.0), (e.1 - r.w).max(0.0))
     }
     fn scroll(&mut self, down: f32, side: f32) {
@@ -195,15 +226,14 @@ impl Window {
         self.dirty |= to != self.at;
         self.at = to;
     }
-    /// Pegangan bilah gulir: panjang jalurnya, panjang pegangannya, dan letaknya.
+    /// Pegangan batang gulir: panjang jalurnya, panjang pegangannya, dan letaknya.
     fn grips(&self) -> ((f32, f32, f32), (f32, f32, f32)) {
-        let (e, m, r) = (self.extent(), self.most(), self.body());
-        let one = |room: f32, whole: f32, most: f32, at: f32| {
-            let track = room - 8.0;
-            let long = (track * room / whole.max(1.0)).clamp(28.0, track);
+        let (e, m, p) = (self.extent(), self.most(), self.port());
+        let one = |track: f32, room: f32, whole: f32, most: f32, at: f32| {
+            let long = (track * room / whole.max(1.0)).clamp(8.5, track.max(8.5));
             (track, long, if most > 0.0 { (track - long) * at / most } else { 0.0 })
         };
-        (one(r.h, e.0, m.0, self.at.0), one(r.w, e.1, m.1, self.at.1))
+        (one(p.down.map_or(1.0, |r| r.h), p.view.h, e.0, m.0, self.at.0), one(p.side.map_or(1.0, |r| r.w), p.view.w, e.1, m.1, self.at.1))
     }
 
     fn draw(&mut self, a: &App, s: &mut Surface) -> windows::core::Result<()> {
@@ -213,14 +243,21 @@ impl Window {
         g.begin(s)?;
         g.place(k, 0.0, 0.0);
         g.fill(rect(-1.0, -1.0, self.size.0 + 2.0, self.size.1 + 2.0), 0.0, th.panel.fade(1.0));
-        let mut ui = Ui::new(g, th, self.mouse, self.pressed.clone(), &scrolls);
-        let r = self.body();
+        let mut ui = Ui::new(g, th, self.mouse, self.pressed.clone(), &scrolls).rounded(k);
+        let (r, port) = (self.body(), self.port());
+        let (view, at) = (port.view, (g.snap(self.at.0), g.snap(self.at.1)));
         match &self.view {
             View::Waiting | View::Photo(_) | View::Pdf { .. } => {}
             View::Card(icon, lines) => card(&mut ui, icon.as_ref(), lines, rect(r.x, r.y, r.w, r.h - 18.0)),
-            View::Text(v) => v.paint(g, &th, r, self.at),
-            View::Markdown(d) => d.paint(&mut ui, r, self.at.0, self.copied.filter(|c| now < c.1).map(|c| c.0)),
-            View::Archive(all, more) => archive(&mut ui, all, *more, r, self.at.0),
+            View::Text(v) => {
+                v.paint(g, &th, view, at);
+                if self.focus {
+                    let edge = text::edge(k);
+                    g.frame(r.inset(edge / 2.0, edge / 2.0), 10.0, th.accent, edge);
+                }
+            }
+            View::Markdown(d) => d.paint(&mut ui, view, at.0, self.copied.filter(|c| now < c.1).map(|c| c.0)),
+            View::Archive(all, more) => archive(&mut ui, all, *more, view, at.0),
             View::Media { film, video, icon, playing } => {
                 let film = film.as_ref();
                 if let (false, Some(p)) = (*video, icon) {
@@ -232,13 +269,12 @@ impl Window {
         }
         // Kepala digambar paling akhir, supaya isi yang digulir tidak menutupinya.
         self.head(a, &mut ui);
-        let (most, (down, side)) = (self.most(), self.grips());
-        let grip = th.faint.fade(0.7);
-        if most.0 > 0.0 {
-            g.fill(rect(r.right() - 9.0, r.y + 4.0 + down.2, 6.0, down.1), 3.0, grip);
+        let ((down, side), grip) = (self.grips(), th.faint.fade(0.7));
+        if let Some(lane) = port.down {
+            g.fill(rect(lane.x, lane.y + down.2, lane.w, down.1), 3.0, grip);
         }
-        if most.1 > 0.0 {
-            g.fill(rect(r.x + 4.0 + side.2, r.bottom() - 9.0, side.1, 6.0), 3.0, grip);
+        if let Some(lane) = port.side {
+            g.fill(rect(lane.x + side.2, lane.y, side.1, lane.h), 3.0, grip);
         }
         self.hits = ui.hits;
         self.asked.tell(a, ui.tip.take(), th);
@@ -256,12 +292,13 @@ impl Window {
         r.cut_right(4.0);
         ui.icon_button(r.cut_right(34.0).center(34.0, 30.0), "\u{E8C8}", 15.0, fg, &t("Taruh di rak"), act("rak"), true);
         r.cut_right(8.0);
-        let label = t("Buka");
-        let wide = ui.g.width(&label, ui.plain(13.0)) + 28.0;
-        ui.soft_button(r.cut_right(wide).center(wide, 32.0), &label, act("buka"), true);
+        let (label, snap) = (t("Buka"), |v: f32| ui.g.snap(v));
+        let (wide, tall) = (snap(ui.g.width(&label, ui.plain(13.0))) + 28.0, snap(13.0 * 1.33) + 14.0);
+        let button = r.cut_right(wide);
+        ui.soft_button(rect(button.x, button.y + snap((HEAD - tall) / 2.0), wide, tall), &label, act("buka"), true);
         r.cut_right(14.0);
         let style = ui.dim(12.5);
-        ui.text(&self.detail, r.cut_right(ui.g.width(&self.detail, style) + 1.0), style);
+        ui.text(&self.detail, r.cut_right(ui.g.snap(ui.g.width(&self.detail, style))), style.right());
         r.cut_right(12.0);
         r.cut_left(16.0);
         let badge = r.cut_left(20.0).center(20.0, 20.0);
@@ -282,8 +319,8 @@ impl Window {
                 copy(s, p, at, top);
             }
             View::Pdf { ratios, pages, .. } => {
-                let tops = pdf_tops(ratios, self.size.0 - EDGE * 2.0);
-                let (left, wide) = ((EDGE * k).round() as i32, (r.w - EDGE * 2.0) * k);
+                let tops = pdf_tops(ratios, self.sheet_wide());
+                let (left, wide) = ((EDGE * k).round() as i32, self.sheet_wide() * k);
                 for (i, y) in tops.iter().enumerate().take(ratios.len()) {
                     let (y, tall) = (((r.y + y - self.at.0) * k).round() as i32, wide * ratios[i]);
                     if y > s.h || y + (tall as i32) < top {
@@ -300,13 +337,13 @@ impl Window {
     }
     /// Hanya halaman yang terlihat dan satu layar sesudahnya yang diminta; yang jauh dilepas supaya memorinya tidak membengkak.
     fn ask_pages(&mut self) {
-        let (r, at, k) = (self.body(), self.at.0, self.room.k);
+        let (r, at, k, wide) = (self.body(), self.at.0, self.room.k, self.sheet_wide());
         let View::Pdf { ratios, pages, asked, ask } = &mut self.view else { return };
-        let tops = pdf_tops(ratios, r.w - EDGE * 2.0);
+        let tops = pdf_tops(ratios, wide);
         let near = |i: usize, from: f32, to: f32| tops[i + 1] > from && tops[i] < to;
         for i in (0..ratios.len()).rev().filter(|i| near(*i, at, at + r.h * 2.0)) {
             if asked.insert(i) {
-                let _ = ask.send((i, ((r.w - EDGE * 2.0) * k).round() as u32));
+                let _ = ask.send((i, (wide * k).round() as u32));
             }
         }
         pages.retain(|i, _| near(*i, at - r.h * 2.0, at + r.h * 3.0));
@@ -333,23 +370,26 @@ impl Window {
 
     /// Letak mouse di dalam isinya.
     fn inside(&self, m: (f32, f32)) -> (f32, f32) {
-        (m.0, m.1 - HEAD)
+        let view = self.port().view;
+        (m.0 - view.x, m.1 - view.y)
     }
     fn down(&mut self, m: (f32, f32)) {
-        let (r, most, (down, side)) = (self.body(), self.most(), self.grips());
+        let (port, (down, side)) = (self.port(), self.grips());
+        // Batangnya tipis, jadi sedikit di sebelahnya pun dianggap kena.
+        let lane = |r: Option<Rect>| r.is_some_and(|r| r.inset(-4.0, -4.0).has(m) && m.1 > HEAD);
         if let Some(h) = self.hits.iter().rev().find(|h| h.area.has(m)).cloned() {
             if let Act::PartSlide(..) = h.act {
                 self.hold = Hold::Seek(Ui::slide_at(h.area, m.0));
             } else {
                 self.pressed = Some(h.act);
             }
-        } else if most.0 > 0.0 && m.0 > r.right() - 14.0 && m.1 > r.y {
+        } else if lane(port.down) {
             // Menekan jalurnya memindahkan pegangannya ke sana.
-            let at = m.1 - r.y - 4.0;
+            let at = m.1 - port.down.map_or(0.0, |r| r.y);
             self.hold = Hold::Down(if (down.2..down.2 + down.1).contains(&at) { at - down.2 } else { down.1 / 2.0 });
             self.drag(m);
-        } else if most.1 > 0.0 && m.1 > r.bottom() - 14.0 {
-            let at = m.0 - r.x - 4.0;
+        } else if lane(port.side) {
+            let at = m.0 - port.side.map_or(0.0, |r| r.x);
             self.hold = Hold::Side(if (side.2..side.2 + side.1).contains(&at) { at - side.2 } else { side.1 / 2.0 });
             self.drag(m);
         } else if m.1 < HEAD {
@@ -359,13 +399,14 @@ impl Window {
             let (m, at) = (self.inside(m), self.at);
             if let View::Text(v) = &mut self.view {
                 v.press(m, at, window::held(VK_SHIFT));
-                self.hold = Hold::Text;
+                (self.hold, self.focus) = (Hold::Text, !self.passive);
             }
         }
         self.dirty = true;
     }
     fn drag(&mut self, m: (f32, f32)) {
-        let (r, most, (down, side)) = (self.body(), self.most(), self.grips());
+        let (port, most, (down, side)) = (self.port(), self.most(), self.grips());
+        let r = port.view;
         match self.hold {
             Hold::Nothing => return,
             Hold::Head(dx, dy) => {
@@ -375,8 +416,8 @@ impl Window {
                 self.sheet.place(self.place.0, self.place.1, w, h);
                 return;
             }
-            Hold::Down(from) => self.at.0 = ((m.1 - r.y - 4.0 - from) / (down.0 - down.1).max(1.0) * most.0).clamp(0.0, most.0),
-            Hold::Side(from) => self.at.1 = ((m.0 - r.x - 4.0 - from) / (side.0 - side.1).max(1.0) * most.1).clamp(0.0, most.1),
+            Hold::Down(from) => self.at.0 = ((m.1 - port.down.map_or(0.0, |r| r.y) - from) / (down.0 - down.1).max(1.0) * most.0).clamp(0.0, most.0),
+            Hold::Side(from) => self.at.1 = ((m.0 - port.side.map_or(0.0, |r| r.x) - from) / (side.0 - side.1).max(1.0) * most.1).clamp(0.0, most.1),
             Hold::Text => {
                 // Menarik melewati tepinya ikut menggulir.
                 let over = if m.1 < r.y { m.1 - r.y } else { (m.1 - r.bottom()).max(0.0) };
@@ -446,8 +487,8 @@ fn card(ui: &mut Ui, icon: Option<&Picture>, lines: &[(String, bool)], r: Rect) 
     }
     let text = rect(182.0, r.y, r.w - 206.0, r.h);
     let style = |strong: bool| if strong { ui.strong(15.0) } else { ui.dim(13.5) }.wrap().top();
-    let tall: Vec<f32> = lines.iter().map(|l| ui.g.measure(&l.0, style(l.1), text.w).1).collect();
-    let mut y = text.cy() - (tall.iter().sum::<f32>() + 4.0 * (lines.len().max(1) - 1) as f32) / 2.0;
+    let tall: Vec<f32> = lines.iter().map(|l| ui.g.snap(ui.g.measure(&l.0, style(l.1), text.w).1)).collect();
+    let mut y = text.y + ui.g.snap((text.h - tall.iter().sum::<f32>() - 4.0 * (lines.len().max(1) - 1) as f32) / 2.0);
     for ((line, strong), h) in lines.iter().zip(tall) {
         ui.text(line, rect(text.x, y, text.w, h), style(*strong));
         y += h + 4.0;
@@ -462,12 +503,12 @@ fn archive(ui: &mut Ui, all: &[(String, String)], more: usize, r: Rect, at: f32)
             continue;
         }
         let style = ui.dim(12.5);
-        ui.text(size, row.cut_right(ui.g.width(size, style) + 1.0), style);
+        ui.text(size, row.cut_right(ui.g.snap(ui.g.width(size, style))), style.right());
         row.cut_right(16.0);
         ui.text(name, row, ui.plain(13.0));
     }
     if more > 0 {
-        ui.text(&f("dan {0} berkas lagi", &[&more]), rect(r.x + 22.0, r.y + 4.0 + all.len() as f32 * 26.0 - at, r.w - 44.0, 20.0), ui.dim(12.5));
+        ui.text(&f("dan {0} berkas lagi", &[&more]), rect(r.x + 22.0, r.y + 4.0 + all.len() as f32 * 26.0 - at, r.w - 44.0, 17.0), ui.dim(12.5));
     }
     ui.g.unclip();
 }
@@ -482,7 +523,7 @@ fn player(ui: &mut Ui, r: Rect, film: Option<&Film>, playing: bool, held: Option
     let time = length.map_or(ms(at), |l| format!("{} / {}", ms(at), ms(l)));
     r.cut_right(4.0);
     let style = ui.dim(12.5);
-    ui.text(&time, r.cut_right(ui.g.width(&time, style) + 1.0), style);
+    ui.text(&time, r.cut_right(ui.g.snap(ui.g.width(&time, style))), style.right());
     r.cut_right(12.0);
     r.cut_left(8.0);
     ui.slider(r, length.map_or(0.0, |l| (at / l) as f32), Act::PartSlide("pratinjau", "geser"), length.is_some());
@@ -499,7 +540,7 @@ impl Preview {
         let Some(w) = &mut self.window else { return };
         let (work, k) = work_area();
         let path = std::path::absolute(path).map_or(path.to_owned(), |p| p.display().to_string());
-        (w.work, w.room, w.serial, w.view, w.at, w.hold) = (work, room(work, k), self.serial, View::Waiting, (0.0, 0.0), Hold::Nothing);
+        (w.work, w.room, w.serial, w.view, w.at, w.hold, w.focus) = (work, room(work, k), self.serial, View::Waiting, (0.0, 0.0), Hold::Nothing, false);
         (w.path, w.dirty) = (path.clone(), w.shown);
         if !cfg!(test) {
             load::start(path, w.room, self.serial, a.link());
@@ -569,12 +610,12 @@ impl Preview {
     fn scroll_by_key(&mut self, a: &mut App, k: VIRTUAL_KEY) {
         let ctrl = window::held(VK_CONTROL);
         let Some(w) = &mut self.window else { return };
-        let page = w.body().h - 40.0;
+        let page = w.port().view.h;
         // Dengan Shift, panahnya memilih teks dan layarnya mengikuti ujung pilihan itu.
         if window::held(VK_SHIFT)
             && let View::Text(v) = &mut w.view
         {
-            let rows = (page / 20.0) as isize;
+            let rows = (page / (v.stride() / 3.0)) as isize;
             let moved = match k {
                 VK_LEFT => v.stretch(if ctrl { Go::WordLeft } else { Go::Left }),
                 VK_RIGHT => v.stretch(if ctrl { Go::WordRight } else { Go::Right }),
@@ -587,7 +628,7 @@ impl Preview {
                 _ => None,
             };
             if let Some((top, bottom)) = moved {
-                let (at, tall) = (w.at.0, page + 40.0);
+                let (at, tall) = (w.at.0, page);
                 w.dirty = true;
                 return w.scroll(if top < at { top - at } else if bottom > at + tall { bottom - at - tall } else { 0.0 }, 0.0);
             }
@@ -774,7 +815,7 @@ impl Part for Preview {
             Pane::Double(x, y) => {
                 let (m, scroll) = (w.inside(at(x, y)), w.at);
                 match &mut w.view {
-                    View::Text(v) if m.1 > 0.0 => v.word(m, scroll),
+                    View::Text(v) if at(x, y).1 > HEAD => v.word(m, scroll),
                     _ => w.down(at(x, y)),
                 }
                 w.dirty = true;
@@ -800,7 +841,7 @@ impl Part for Preview {
                 }
             }
             Pane::Wheel(by) => {
-                let by = -by * 60.0;
+                let by = -by * if let View::Text(v) = &w.view { v.stride() } else { 48.0 };
                 if window::held_now(VK_SHIFT) { w.scroll(0.0, by) } else { w.scroll(by, 0.0) }
             }
             Pane::Key(key) => match VIRTUAL_KEY(key) {
@@ -849,7 +890,7 @@ pub fn photos(a: &mut App, save: &dyn Fn(&Surface, &str)) {
             move || {
                 let _ = unsafe { windows::Win32::System::WinRT::RoInitialize(windows::Win32::System::WinRT::RO_INIT_MULTITHREADED) };
                 let ((body, w, h, detail), pdf) = load::open(&path, room);
-                let page = pdf.map(|p| p.0.render(0, ((fit_pdf(w, room) - EDGE * 2.0) * room.k).round() as u32).unwrap());
+                let page = pdf.map(|p| p.0.render(0, ((fit_pdf(w, room) - EDGE * 2.0 - ui::BAR) * room.k).round() as u32).unwrap());
                 (body, w, h, detail, page)
             }
         })
@@ -919,7 +960,7 @@ mod tests {
                 let w = p.window.as_mut().unwrap();
                 assert!(w.detail.ends_with("KB") && w.most().0 > 1000.0 && !w.dirty);
                 let id = w.sheet.id();
-                assert!(p.layer(a, id, Pane::Wheel(-2.0), 0.0) && p.window.as_ref().unwrap().at.0 == 120.0);
+                assert!(p.layer(a, id, Pane::Wheel(-2.0), 0.0) && (p.window.as_ref().unwrap().at.0 - 6.0 * 15.0 * 1.33).abs() < 0.01, "tiga baris sekali putar");
                 p.layer(a, id, Pane::Key(VK_END.0), 0.0);
                 let w = p.window.as_ref().unwrap();
                 assert_eq!(w.at.0, w.most().0);

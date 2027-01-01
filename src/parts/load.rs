@@ -420,8 +420,7 @@ impl Panel {
             }
             BarItem::Temperature => {
                 let gpu = shape.both.then(|| Tile { marked: true, ..Tile::heat("GPU".into(), h.main_heat()) });
-                // Spasinya tidak boleh terputus, supaya angkanya turun baris bersama-sama.
-                let most = joined([s.hottest.map(|c| format!("CPU {c}°")), s.hottest_gpu.filter(|_| shape.both).map(|g| format!("GPU {g}°"))]).replace(' ', "\u{A0}");
+                let most = joined([s.hottest.map(|c| format!("CPU {c}°")), s.hottest_gpu.filter(|_| shape.both).map(|g| format!("GPU {g}°"))]);
                 all.extend([
                     Block::Tiles([Tile { marked: shape.both, ..Tile::heat("CPU".into(), h.temperature) }].into_iter().chain(gpu).collect()),
                     graph(30.0, 100.0, warmth, [&s.temperature_past].into_iter().chain(shape.both.then_some(&s.gpu_temperature_past)).collect()),
@@ -445,11 +444,15 @@ impl Panel {
         all
     }
 
+    /// Tinggi kartunya.
+    fn tall(&self, g: &Gfx, blocks: &[Block]) -> f32 {
+        blocks.iter().map(|b| b.tall(g, &self.theme, self.lines.len())).sum::<f32>() + 2.0 * PAD
+    }
     fn draw(&mut self, a: &App, now: f64) {
         let Some(s) = a.part::<Sensors>() else { return };
         s.want();
         let (blocks, k) = (self.blocks(&a.stats, s), self.monitor.dpi);
-        let tall: f32 = blocks.iter().map(|b| b.tall(a.gfx(), &self.theme, self.lines.len())).sum::<f32>() + 2.0 * (PAD + EDGE);
+        let tall = self.tall(a.gfx(), &blocks) + 2.0 * EDGE;
         self.size = (((WIDTH + 2.0 * EDGE) * k).ceil() as i32, (tall * k).ceil() as i32);
         // Tepat di atas atau di bawah ikonnya, tetapi tidak keluar dari layarnya.
         let ((x, y, w, h), m, (wide, high)) = (self.area, &self.monitor, self.size);
@@ -477,9 +480,8 @@ impl Panel {
         let (g, k, th) = (a.gfx(), self.monitor.dpi, self.theme);
         g.begin(s)?;
         g.place(k, 0.0, 0.0);
-        let card = rect(EDGE, EDGE, WIDTH, s.h as f32 / k - 2.0 * EDGE);
-        g.fill(card, 14.0, th.panel);
-        g.frame(card.inset(0.5, 0.5), 14.0, th.track, 1.0);
+        let card = rect(EDGE, EDGE, WIDTH, self.tall(g, blocks));
+        g.framed(card, 14.0, th.panel, th.track);
         let scrolls = HashMap::new();
         let mut ui = Ui::new(g, th, self.mouse.filter(|_| !self.leaving), self.pressed.clone(), &scrolls);
         let mut room = card.inset(PAD, PAD);
@@ -500,9 +502,9 @@ impl Panel {
                 }
                 Block::Line => g.fill(rect(inner.x, r.y + 5.0, inner.w, 1.0), 0.0, th.track),
                 Block::All => {
-                    ui.row(r, false, act("semua", 0));
-                    ui.glyph("\u{E9D9}", rect(r.x + 4.0, r.y, 26.0, r.h), 14.0, th.fg);
-                    ui.text(&t("Lihat semua"), rect(r.x + 36.0, r.y, r.w - 44.0, r.h), ui.plain(13.5));
+                    let c = th.fg.fade(ui.row(r, false, act("semua", 0)));
+                    ui.glyph("\u{E9D9}", rect(r.x + 4.0, r.y, 14.0, r.h), 14.0, c);
+                    ui.text(&t("Lihat semua"), rect(r.x + 36.0, r.y, r.w - 44.0, r.h), Txt::new(13.5, c));
                 }
             }
         }
@@ -588,18 +590,18 @@ impl Panel {
             }
             // Tempat tombolnya selalu ada, jadi angkanya tetap sebaris.
             let (sure, asked) = (t("Tutup?"), l.asked.is_some() && !l.windows.is_empty());
-            let end = if asked { ui.g.width(&sure, ui.plain(12.0)) + 16.0 } else { 26.0 };
+            let end = if asked { (ui.g.measure(&sure, ui.plain(12.0), 10_000.0).0 + 16.0).max(26.0) } else { 26.0 };
             let side = rect(b.right() - end, b.y, end, b.h);
             if asked {
-                let button = side.center(end, 22.0);
+                let button = side.center(end, line(12.0) + 6.0);
                 ui.soft_button(button, "", act("yakin", i), true);
-                ui.text(&sure, button, Txt::new(12.0, RED).center());
+                ui.text(&sure, button.inset(-2.0, 0.0), Txt::new(12.0, RED).center());
             } else if !l.windows.is_empty() {
                 let fg = ui.th.fg;
                 ui.icon_button(side.center(26.0, 26.0), "\u{E711}", 11.0, fg, &f("Tutup {0}", &[&l.name]), act("tutup", i), true);
             }
-            let value = ui.g.width(&l.value, ui.dim(12.5));
-            ui.text(&l.value, rect(side.x - 6.0 - value, b.y, value + 1.0, b.h), ui.dim(12.5));
+            let value = ui.g.measure(&l.value, ui.dim(12.5).digits(), 10_000.0).0;
+            ui.text(&l.value, rect(side.x - 6.0 - value, b.y, value + 2.0, b.h), ui.dim(12.5).digits());
             let name = rect(b.x + 28.0, b.y, side.x - 14.0 - value - b.x - 28.0, b.h);
             ui.text(&l.name, name, ui.plain(13.0));
             ui.tip(name, &l.name, false);
@@ -666,7 +668,7 @@ fn paint_tiles(ui: &Ui, r: Rect, all: &[Tile]) {
             ui.g.fill(rect(key.x, key.y + 7.3, 10.0, 3.0), 1.5, if i == 0 { ui.th.accent } else { ui.th.dim });
         }
         ui.text(&tile.label, head, ui.dim(12.5));
-        ui.text(tile.value.as_deref().unwrap_or("–"), c.cut_top(line(23.0)), ui.strong(23.0));
+        ui.text(tile.value.as_deref().unwrap_or("–"), c.cut_top(line(23.0)), ui.strong(23.0).digits());
         let tint = match tile.heat {
             Heat::Hot => RED,
             Heat::Warm => ORANGE,
@@ -851,6 +853,42 @@ impl Load {
         p.draw(a, 1000.0);
         p
     }
+}
+
+/// Panel dengan bacaan yang sama dengan `DockSamples` versi C#, untuk foto pembanding. `asked` baris yang sedang bertanya sebelum menutup.
+#[cfg(test)]
+pub fn photo_on(a: &mut App, item: BarItem, m: &Monitor, asked: Option<usize>) -> Surface {
+    open_load(a, item, m, (900, 0, 90, 48), false, 0.0);
+    let windows = std::env::var("WINDIR").unwrap_or_default();
+    let (explorer, notepad) = (format!(r"{windows}\explorer.exe"), format!(r"{windows}\System32\notepad.exe"));
+    let app = |name: &str, path: &str, cpu, memory, gpu| AppUse { name: name.into(), path: path.into(), cpu, memory, gpu };
+    let apps = vec![
+        app("game", r"C:\Contoh\Permainan dengan nama yang panjang sekali.exe", 31.4, 3_900_000_000, 38.0),
+        app("explorer", &explorer, 6.2, 420_000_000, 1.4),
+        app("notepad", &notepad, 2.8, 96_000_000, 0.0),
+        app(AppUse::WINDOWS, "", 2.1, 1_900_000_000, 0.9),
+        app("MsMpEng", "", 1.2, 310_000_000, 0.0),
+        app("kecil", r"C:\Contoh\kecil.exe", 0.6, 24_000_000, 0.0),
+    ];
+    let cores = (0..16).map(|i| 50.0 + 45.0 * (i as f64 * 1.9).sin()).collect();
+    let names = HashMap::from([(notepad.clone(), sensors::describe(&notepad))]);
+    let mut out = None;
+    a.with_part("beban", |p, a| {
+        let l = (p as &mut dyn Any).downcast_mut::<Load>().unwrap();
+        let p = l.panel.as_mut().unwrap();
+        p.theme = a.th;
+        p.take(a.part::<Running>(), Seen { ticket: p.ticket, apps, cores, open: vec![(notepad, 1), (explorer, 2)], names });
+        if let Some(i) = asked {
+            p.lines[i].asked = Some(0.0);
+        }
+        let blocks = p.blocks(&a.stats, a.part::<Sensors>().unwrap());
+        p.draw(a, 1000.0);
+        let s = Surface::new(p.size.0, p.size.1).unwrap();
+        p.paint(a, &s, &blocks).unwrap();
+        out = Some(s);
+        l.panel = None;
+    });
+    out.unwrap()
 }
 
 /// Foto semua panelnya dengan bacaan karangan, dalam tema gelap dan terang.

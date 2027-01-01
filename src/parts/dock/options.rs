@@ -8,7 +8,7 @@ use crate::{
         shelf,
     },
     lang::{f, t},
-    options::{Action, Editor, List, Rows},
+    options::{Action, Editor, List, Rows, Value},
     settings::*,
     win::shell,
 };
@@ -66,7 +66,7 @@ pub fn rows(a: &App, r: &mut Rows) {
     if !s.dock_icon_folder.is_empty() {
         buttons.push(("Hapus", Action::Part(("dock", "paket-hapus", 0))));
     }
-    r.item("Paket ikon", Editor::Buttons(buttons)).value = Some(if s.dock_icon_folder.is_empty() { t("Ikon asli Windows") } else { shelf::name_of(&s.dock_icon_folder).to_owned() });
+    r.item("Paket ikon", Editor::Buttons(buttons)).value = Some(Value::Chosen(if s.dock_icon_folder.is_empty() { t("Ikon asli Windows") } else { shelf::name_of(&s.dock_icon_folder).to_owned() }));
     r.note("Folder berisi gambar SVG atau PNG yang dinamai seperti aplikasinya, misalnya spotify.svg. Aplikasi tanpa gambar tetap memakai ikon aslinya.");
 
     r.head("Isi Dock");

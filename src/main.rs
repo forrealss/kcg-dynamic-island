@@ -129,6 +129,8 @@ pub enum Daya {
 pub enum Act {
     Nav(Page),
     AllPages(bool),
+    /// Pegangan batang gulir sebuah daftar, untuk diseret.
+    Bar(ScrollId),
     /// Perintah untuk sebuah fitur: nama, perintah, dan satu angka.
     Part(&'static str, &'static str, i64),
     /// Penggeser milik sebuah fitur; nilainya dikirim sebagai 0 sampai 10000.

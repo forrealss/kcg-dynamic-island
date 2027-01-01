@@ -428,6 +428,12 @@ pub fn at_mouse() -> isize {
     let (x, y) = cursor();
     unsafe { WindowFromPoint(POINT { x, y }) }.0 as isize
 }
+/// Jeda sebelum anak menu terbuka sesudah ditunjuk, dalam milidetik, menurut pengaturan Windows.
+pub fn menu_delay() -> f64 {
+    let mut ms = 400u32;
+    let _ = unsafe { SystemParametersInfoW(SPI_GETMENUSHOWDELAY, 0, Some((&raw mut ms).cast()), Default::default()) };
+    ms.into()
+}
 pub fn cursor() -> (i32, i32) {
     let mut p = POINT::default();
     let _ = unsafe { GetCursorPos(&mut p) };

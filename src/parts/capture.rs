@@ -92,9 +92,8 @@ pub struct Capture {
 }
 
 /// Tulisan putih di kotak gelap membulat.
-fn pill(g: &Gfx, text: &str, size: f32, (px, py): (f32, f32), radius: f32, k: f32) -> Option<Surface> {
-    let style = Txt::new(size, WHITE);
-    let (w, h) = (g.width(text, style) + px * 2.0, (size * 1.33 + py * 2.0).round());
+fn pill(g: &Gfx, text: &str, style: Txt, (px, py): (f32, f32), radius: f32, k: f32) -> Option<Surface> {
+    let (w, h) = (g.width(text, style) + px * 2.0, (style.tall() + py * 2.0).round());
     let s = Surface::new((w * k).ceil() as i32, (h * k).ceil() as i32).ok()?;
     g.begin(&s).ok()?;
     g.place(k, 0.0, 0.0);
@@ -131,7 +130,7 @@ impl Overlay {
             return;
         }
         let before = self.extent();
-        self.label = if text.is_empty() { None } else { pill(g, text, 12.5, (8.0, 3.7), 12.0, self.k) };
+        self.label = if text.is_empty() { None } else { pill(g, text, Txt::new(12.5, WHITE).small(), (8.0, 3.7), 12.0, self.k) };
         (self.hole, self.hinted) = (hole, hinted);
         let changed = before.with(self.extent()).cross(self.all());
         self.compose(shot, changed);
@@ -351,7 +350,7 @@ fn overlay(g: &Gfx, shot: &Shot, area: Area, k: f32, hint: &str, accent: Color) 
     }
     let sheet = Sheet::new(&t("Pilih area layar"), false, true).ok()?;
     sheet.place(area.left, area.top, area.w, area.h);
-    let mut o = Overlay { sheet, area, k, back: Surface::new(area.w, area.h).ok()?, hint: pill(g, hint, 13.0, (16.0, 9.0), 18.0, k), hinted: true, start: None, hole: None, label: None, accent };
+    let mut o = Overlay { sheet, area, k, back: Surface::new(area.w, area.h).ok()?, hint: pill(g, hint, Txt::new(13.0, WHITE), (16.0, 9.0), 18.0, k), hinted: true, start: None, hole: None, label: None, accent };
     o.compose(shot, o.all());
     Some(o)
 }
@@ -509,6 +508,20 @@ impl Part for Capture {
     }
 }
 
+/// Layar pilihan di atas gambar ini pada skala 1, untuk foto pembanding: saat menunjuk jendela `window`, lalu saat menyeret `drag`.
+#[cfg(test)]
+pub fn photos_on(a: &App, (w, h): (i32, i32), pixels: Vec<u8>, window: Area, drag: [(i32, i32); 2], save: &dyn Fn(&Surface, &str)) {
+    let area = Area { left: 0, top: 0, w, h };
+    let shot = Shot { area, pixels };
+    let hint = t("Seret untuk memilih area, klik untuk satu jendela, Enter untuk seluruh layar, Esc untuk batal.");
+    let o = overlay(a.gfx(), &shot, area, 1.0, &hint, a.th.accent).unwrap();
+    let mut stage = Stage { shot, windows: vec![window], overlays: vec![o], goal: Goal::Picture, previous: HWND::default() };
+    stage.moved(a.gfx(), 0, window.left + 50, window.top + 50);
+    save(&stage.overlays[0].back, "tangkap-jendela");
+    stage.overlays[0].start = Some(drag[0]);
+    stage.moved(a.gfx(), 0, drag[1].0, drag[1].1);
+    save(&stage.overlays[0].back, "tangkap-area");
+}
 /// Layar pilihan di atas gambar buatan; layar pengguna tidak ditangkap.
 #[cfg(test)]
 pub fn photos(a: &App, save: &dyn Fn(&Surface, &str)) {

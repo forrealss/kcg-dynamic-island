@@ -1,22 +1,26 @@
 //! Pengenalan: pilihan awal dalam empat langkah. Notch di bagian atasnya hidup, jadi setiap pilihan langsung terlihat.
 //! Muncul sendiri hanya setelah HanzDeck baru dipasang; selain itu dibuka dari Pengaturan, bagian Umum.
-use super::{Part, coding::{Coding, Connection}};
+use super::{
+    Part,
+    coding::{Coding, Connection},
+    fluent::{self, BUTTON, Fluent, word},
+};
 use crate::{
     Act,
     app::{App, Board, View},
     core::wallpaper::{self, Recipe},
     geom::{Rect, rect},
-    gfx::{Picture, Surface, Txt},
+    gfx::{Line, Picture, Surface, Txt},
     lang::{self, f, t},
     motion::{Anim, Ease},
     notch::{Controller, PANEL_WIDTH},
     options::Rows,
     pages,
     settings::{ACCENTS, AppLanguage, ClockStyle, NotchBackdrop, NotchStyle, NotchTheme, NotchTrigger, PRESETS, Settings, WallpaperKind},
-    theme::{Color, hex, rgb, rgba},
+    theme::{hex, rgb, rgba},
     ui::Ui,
     win::{
-        plain::Plain,
+        plain::{Kind, Plain},
         shell,
         window::{Pane, Shape, cursor_over, held},
     },
@@ -60,27 +64,6 @@ pub fn rows(r: &mut Rows) {
     r.call("Tur singkat di notch", "Mulai", (NAME, "tur", 0));
 }
 
-/// Warna jendela biasa Windows 11.
-#[derive(Clone, Copy)]
-struct Look {
-    back: Color,
-    ink: Color,
-    fill: Color,
-    over: Color,
-    edge: Color,
-    accent: Color,
-    on_accent: Color,
-}
-impl Look {
-    fn of(light: bool) -> Look {
-        let accent = shell::accent(light);
-        if light {
-            Look { back: rgb(0xF3F3F3), ink: rgba(0, 0xE4), fill: rgba(0xFFFFFF, 0xB3), over: rgba(0xF9F9F9, 0x80), edge: rgba(0, 0x1A), accent, on_accent: rgb(0xFFFFFF) }
-        } else {
-            Look { back: rgb(0x202020), ink: rgb(0xFFFFFF), fill: rgba(0xFFFFFF, 0x0F), over: rgba(0xFFFFFF, 0x15), edge: rgba(0xFFFFFF, 0x17), accent, on_accent: rgb(0) }
-        }
-    }
-}
 
 /// Notch di dalam jendela pengenalan. Bentuk, isi, dan cara membukanya sama dengan yang asli.
 struct Demo {
@@ -112,13 +95,11 @@ impl Demo {
         let (w, h) = ((w + (PANEL_WIDTH - w) * p).max(0.0), (h + (Demo::tall(a) - h) * grow).max(0.0));
         (rect(STAGE.cx() - w / 2.0, Demo::top(a), w, h), p)
     }
-    fn hello_style(a: &App) -> Txt {
-        Txt::new(15.0, a.th.fg).bold()
-    }
+
     /// Menyesuaikan diri dengan setelan dan isinya yang terbaru.
     fn refresh(&mut self, a: &mut App, now: f64) {
         let (wide, time) = match self.hello {
-            Some((text, _)) => (a.gfx().width(text, Demo::hello_style(a)) + 60.0, a.ms(260.0)),
+            Some((text, _)) => (a.gfx().width(text, a.hello()) + 60.0, a.ms(260.0)),
             None => (a.as_demo(|a| a.idle_width()), a.ms(260.0)),
         };
         let wide = if self.hello.is_some() { wide.max(204.0) } else { wide }.ceil();
@@ -147,7 +128,7 @@ impl Demo {
             match self.hello {
                 Some((text, since)) => {
                     // Terbuka dari kiri, seperti sedang ditulis.
-                    let (style, share) = (Demo::hello_style(a), if a.ms(1.0) <= 0.0 { 1.0 } else { ((now - since) / WRITE).clamp(0.0, 1.0) as f32 });
+                    let (style, share) = (a.hello(), if a.ms(1.0) <= 0.0 { 1.0 } else { ((now - since) / WRITE).clamp(0.0, 1.0) as f32 });
                     let (wide, eased) = (g.width(text, style), if share < 0.5 { 4.0 * share.powi(3) } else { 1.0 - (2.0 - 2.0 * share).powi(3) / 2.0 });
                     let at = rect(r.cx() - wide / 2.0, r.y, wide + 4.0, self.height.to());
                     g.clip(rect(at.x, at.y, at.w * eased, at.h));
@@ -189,7 +170,7 @@ pub struct Intro {
     /// Pemandangan di panggungnya, dilukis di latar.
     scenery: Option<Picture>,
     starts: bool,
-    look: Option<Look>,
+    look: Option<Fluent>,
     /// Pilihan yang disorot selama memakai keyboard, dan semua pilihan yang terakhir digambar.
     focus: Option<usize>,
     places: RefCell<Vec<(&'static str, i64)>>,
@@ -230,10 +211,11 @@ impl Intro {
         if self.window.is_some() {
             return self.front();
         }
-        let look = Look::of(a.light);
-        let Ok(window) = Plain::new("HanzDeck", SIZE, look.back, !a.light) else { return };
+        let look = Fluent::of(a.light);
+        let Ok(window) = Plain::new(&Kind { title: "HanzDeck", size: SIZE, least: None, dialog: None, back: look.back(), dark: !a.light }) else { return };
         let now = a.now();
         *self = Intro { window: Some(window), first, look: Some(look), ..Default::default() };
+        self.board.set_tip(look.tip());
         self.demo.ctl.by_click = a.set.trigger == NotchTrigger::Click;
         a.background(|| Painted(scenery()), |a, p| a.with::<Intro>(|i, _| (i.scenery, i.stale) = (Some(p.0), true)));
         self.go(a, 0, now);
@@ -326,62 +308,66 @@ impl Intro {
 
     /// Panggung di bagian atas: pemandangan, notch contoh, dan yang ada di sekelilingnya.
     fn draw_stage(&self, a: &App, ui: &mut Ui, now: f64) {
-        let (g, look, s) = (ui.g, self.look.unwrap_or_else(|| Look::of(a.light)), &a.set);
-        g.fill(rect(-1.0, -1.0, SIZE.0 + 2.0, SIZE.1 + 2.0), 0.0, look.back);
-        g.clip(STAGE);
-        match &self.scenery {
-            Some(p) => g.picture(p, STAGE, 14.0),
-            None => g.fill(STAGE, 14.0, hex("#11153A")),
+        let (g, s) = (ui.g, &a.set);
+        // Jendela ini tidak membulatkan letak isinya.
+        g.grid.set(0.0);
+        if !self.window.as_ref().is_some_and(|w| w.glass) || cfg!(test) {
+            g.fill(rect(-1.0, -1.0, SIZE.0 + 2.0, SIZE.1 + 2.0), 0.0, self.look(a).back());
         }
-        // Dock dan bar atas kecil, serta ajakan mencoba, sesuai langkahnya.
-        if s.bar_on {
-            g.fill(rect(STAGE.x, STAGE.y, STAGE.w, 24.0), 0.0, rgba(0x101016, 0x73));
-            for (x, d) in [(STAGE.x, "M0,0 H14 A14,14 0 0 0 0,14 Z"), (STAGE.right() - 14.0, "M14,0 H0 A14,14 0 0 1 14,14 Z")] {
-                g.shape(d, x, STAGE.y, 1.0, look.back);
+        g.layer(STAGE, 14.0, 1.0, |g| {
+            match &self.scenery {
+                Some(p) => g.picture(p, STAGE, 0.0),
+                None => g.fill(STAGE, 0.0, hex("#11153A")),
             }
-        }
-        if s.dock_on && matches!(self.step, 1 | 2) {
-            let dock = rect(STAGE.cx() - 110.0, STAGE.bottom() - 52.0, 220.0, 42.0);
-            g.fill(dock, 16.0, rgba(0x202028, 0x80));
-            g.frame(dock.inset(0.5, 0.5), 15.5, rgba(0xFFFFFF, 0x30), 1.0);
-            for (i, c) in ["#0A84FF", "#34C759", "#FF9F0A", "#FF6482", "#BF5AF2", "#64D2FF"].iter().enumerate() {
-                g.fill(rect(dock.x + 12.0 + i as f32 * 34.0, dock.y + 8.0, 26.0, 26.0), 7.0, hex(c));
+            // Dock dan bar atas kecil, serta ajakan mencoba, sesuai langkahnya.
+            if s.bar_on {
+                g.fill(rect(STAGE.x, STAGE.y, STAGE.w, 24.0), 0.0, rgba(0x101016, 0x73));
             }
-        }
-        self.demo.draw(a, ui, now);
-        if self.step == 3 {
-            let text = t(if s.trigger == NotchTrigger::Hover { "Coba arahkan mouse ke notch di atas" } else { "Coba klik notch di atas" });
-            let style = Txt::new(13.0, rgb(0xF5F5F7)).center();
-            let wide = g.width(&text, style) + 28.0;
-            let tip = rect(STAGE.cx() - wide / 2.0, STAGE.bottom() - 49.0, wide, 31.0);
-            g.fill(tip, 15.5, rgba(0x101016, 0xB3));
-            ui.text(&text, tip, style);
-        }
-        g.unclip();
+            if s.dock_on && matches!(self.step, 1 | 2) {
+                let dock = rect(STAGE.cx() - 110.0, STAGE.bottom() - 52.0, 220.0, 42.0);
+                g.framed(dock, 16.0, rgba(0x202028, 0x80), rgba(0xFFFFFF, 0x30));
+                for (i, c) in ["#0A84FF", "#34C759", "#FF9F0A", "#FF6482", "#BF5AF2", "#64D2FF"].iter().enumerate() {
+                    g.fill(rect(dock.x + 12.0 + i as f32 * 34.0, dock.y + 8.0, 26.0, 26.0), 7.0, hex(c));
+                }
+            }
+            self.demo.draw(a, ui, now);
+            if self.step == 3 {
+                let text = t(if s.trigger == NotchTrigger::Hover { "Coba arahkan mouse ke notch di atas" } else { "Coba klik notch di atas" });
+                let style = word(13.0, rgb(0xF5F5F7)).center();
+                let (wide, tall) = (g.measure(&text, style, 10_000.0).0 + 28.0, style.tall() + 14.0);
+                let tip = rect(STAGE.cx() - wide / 2.0, STAGE.bottom() - 18.0 - tall, wide, tall);
+                g.fill(tip, tall / 2.0, rgba(0x101016, 0xB3));
+                g.text(&text, tip, style);
+            }
+        });
+    }
+    fn look(&self, a: &App) -> Fluent {
+        self.look.unwrap_or_else(|| Fluent::of(a.light))
     }
     fn draw(&self, a: &App, ui: &mut Ui, now: f64) {
         self.draw_stage(a, ui, now);
-        let (g, look) = (ui.g, self.look.unwrap_or_else(|| Look::of(a.light)));
+        let (g, look) = (ui.g, self.look(a));
         self.places.borrow_mut().clear();
         let (title, body) = STEPS[self.step];
-        let head = Txt::new(26.0, look.ink).bold().wrap().top();
+        let head = word(26.0, look.ink()).bold().wrap().top();
         let tall = g.measure(&t(title), head, 268.0).1;
         ui.text(&t(title), rect(28.0, 328.0, 268.0, tall + 2.0), head);
-        lines(ui, &t(body), rect(28.0, 328.0 + tall + 10.0, 268.0, 200.0), Txt::new(14.0, look.ink.fade(0.78)), 21.0);
+        ui.text(&t(body), rect(28.0, 328.0 + tall + 10.0, 268.0, 200.0), word(14.0, look.ink().fade(0.78)).wrap().top().line(Line::Least(21.0)));
         match self.step {
             0 => self.draw_language(a, ui, &look),
             1 => self.draw_presets(ui, &look),
             2 => self.draw_look(a, ui, &look),
             _ => self.draw_rest(a, ui, &look),
         }
-        let y = SIZE.1 - 52.0;
-        ui.text(&f("Langkah {0} dari {1}", &[&(self.step + 1), &STEPS.len()]), rect(28.0, y, 300.0, 32.0), Txt::new(14.0, look.ink.fade(0.72)));
+        let y = SIZE.1 - 20.0 - BUTTON;
+        ui.text(&f("Langkah {0} dari {1}", &[&(self.step + 1), &STEPS.len()]), rect(28.0, y, 300.0, BUTTON), word(12.0, look.ink().fade(0.72)));
         let next = t(if self.step + 1 == STEPS.len() { "Mulai pakai HanzDeck" } else { "Lanjut" });
-        let b = rect(844.0 - self.button_width(ui, &next).max(120.0), y, self.button_width(ui, &next).max(120.0), 32.0);
+        let w = Fluent::button_width(g, &next).max(120.0);
+        let b = rect(SIZE.0 - 20.0 - w, y, w, BUTTON);
         if self.step > 0 {
             let back = t("Kembali");
-            let w = self.button_width(ui, &back).max(96.0);
-            self.button(ui, &look, rect(b.x - GAP - w, y, w, 32.0), &back, ("kembali", 0), true, false);
+            let w = Fluent::button_width(g, &back).max(96.0);
+            self.button(ui, &look, rect(b.x - GAP - w, y, w, BUTTON), &back, ("kembali", 0), true, false);
         }
         self.button(ui, &look, b, &next, ("lanjut", 0), true, true);
     }
@@ -390,50 +376,38 @@ impl Intro {
         Act::Part(NAME, what, n)
     }
     /// Mencatat tempat yang bisa dipilih, juga dengan keyboard; yang sedang disorot diberi garis tepi.
-    fn place(&self, ui: &mut Ui, look: &Look, r: Rect, radius: f32, call: (&'static str, i64)) {
+    fn place(&self, ui: &mut Ui, look: &Fluent, r: Rect, call: (&'static str, i64)) {
         ui.hit(r, Intro::act(call.0, call.1));
         let mut all = self.places.borrow_mut();
         if self.focus == Some(all.len()) {
-            ui.g.frame(r.inset(-2.0, -2.0), radius + 2.0, look.ink, 2.0);
+            look.ring(ui.g, r);
         }
         all.push(call);
     }
-    fn button_width(&self, ui: &Ui, label: &str) -> f32 {
-        ui.g.width(label, Txt::new(14.0, rgb(0))) + 24.0
-    }
     #[allow(clippy::too_many_arguments)]
-    fn button(&self, ui: &mut Ui, look: &Look, r: Rect, label: &str, call: (&'static str, i64), on: bool, main: bool) {
-        let down = ui.pressed == Some(Intro::act(call.0, call.1)) && ui.over(r);
-        let ink = if main {
-            ui.g.fill(r, 4.0, look.accent.fade(if down { 0.8 } else if ui.over(r) { 0.9 } else { 1.0 }));
-            look.on_accent
-        } else {
-            ui.g.fill(r, 4.0, if on && ui.over(r) { look.over } else { look.fill });
-            ui.g.frame(r.inset(0.5, 0.5), 3.5, look.edge, 1.0);
-            look.ink
-        };
-        ui.text(label, r, Txt::new(14.0, ink.fade(if !on { 0.36 } else if down { 0.72 } else { 1.0 })).center());
+    fn button(&self, ui: &mut Ui, look: &Fluent, r: Rect, label: &str, call: (&'static str, i64), on: bool, main: bool) {
+        look.button(ui, r, label, Intro::act(call.0, call.1), on, main);
         if on {
-            self.place(ui, look, r, 4.0, call);
+            self.place(ui, look, r, call);
         }
     }
     /// Pilihan berbentuk ubin dengan tulisan sejauh `pad` dari tepinya; garis tepi aksen menandai yang dipakai.
     #[allow(clippy::too_many_arguments)]
-    fn tile(&self, ui: &mut Ui, look: &Look, r: Rect, label: &str, pad: f32, chosen: bool, call: (&'static str, i64)) {
-        ui.g.fill(r, 8.0, if ui.over(r) { look.over } else { look.fill });
-        ui.g.frame(r.inset(0.5, 0.5), 7.5, look.edge, 1.0);
+    fn tile(&self, ui: &mut Ui, look: &Fluent, r: Rect, label: &str, pad: f32, chosen: bool, call: (&'static str, i64)) {
+        ui.g.framed(r, 8.0, look.fill(ui.over(r)), look.edge());
         if chosen {
-            ui.g.frame(r.inset(1.0, 1.0), 7.0, look.accent, 2.0);
+            ui.g.frame(r.inset(1.0, 1.0), 8.0, look.accent, 2.0);
         }
-        let style = Txt { weight: if chosen { 600 } else { 400 }, ..Txt::new(14.0, look.ink) };
-        ui.text(label, r.inset(pad, 4.0), style.wrap().center());
-        self.place(ui, look, r, 8.0, call);
+        ui.text(label, r.inset(pad, 0.0), Intro::tile_text(look, chosen).wrap().center());
+        self.place(ui, look, r, call);
+    }
+    fn tile_text(look: &Fluent, chosen: bool) -> Txt {
+        Txt { weight: if chosen { 600 } else { 400 }, ..word(12.0, look.ink()) }
     }
     /// Ubin dalam tiga kolom yang sama lebar; mengembalikan tepi bawahnya.
-    fn grid(&self, ui: &mut Ui, look: &Look, all: &[(String, bool)], what: &'static str) -> f32 {
+    fn grid(&self, ui: &mut Ui, look: &Fluent, all: &[(String, bool)], what: &'static str) -> f32 {
         let cell = CHOICES.w / 3.0;
-        let style = Txt::new(14.0, look.ink).bold().wrap();
-        let tall = all.iter().map(|x| ui.g.measure(&x.0, style, cell - GAP - 2.0 * PAD).1 + 16.0).fold(TILE, f32::max).ceil();
+        let tall = all.iter().map(|x| ui.g.measure(&x.0, Intro::tile_text(look, x.1).wrap(), cell - GAP - 2.0 * PAD).1 + 16.0).fold(TILE, f32::max);
         for (i, (label, chosen)) in all.iter().enumerate() {
             let r = rect(CHOICES.x + (i % 3) as f32 * cell, CHOICES.y + (i / 3) as f32 * (tall + GAP), cell - GAP, tall);
             self.tile(ui, look, r, label, PAD, *chosen, (what, i as i64));
@@ -441,19 +415,18 @@ impl Intro {
         CHOICES.y + all.len().div_ceil(3) as f32 * (tall + GAP)
     }
     /// Label di kiri, pilihannya di kanan. Mengembalikan tepi bawahnya dan letak pilihannya, yang setinggi `tall`.
-    fn line(&self, ui: &Ui, look: &Look, y: f32, label: &str, tall: f32) -> (f32, Rect) {
-        let style = Txt::new(14.0, look.ink).wrap();
+    fn line(&self, ui: &Ui, look: &Fluent, y: f32, label: &str, tall: f32) -> (f32, Rect) {
+        let style = word(12.0, look.ink()).wrap();
         let words = t(label);
         let text = if label.is_empty() { 0.0 } else { ui.g.measure(&words, style, LABEL - 12.0).1 };
-        let high = (text + GAP).max(tall + GAP).max(LINE).ceil();
+        let high = (text + GAP).max(tall + GAP).max(LINE);
         ui.text(&words, rect(CHOICES.x, y, LABEL - 12.0, high - GAP), style);
         (y + high, rect(CHOICES.x + LABEL, y + (high - GAP - tall) / 2.0, CHOICES.w - LABEL, tall))
     }
     /// Satu baris ubin selebar tulisannya. Bila barisnya tidak muat, jarak di dalam ubinnya yang dirapatkan, bukan tulisannya.
-    fn tiles(&self, ui: &mut Ui, look: &Look, y: f32, label: &str, all: &[(&str, bool)], what: &'static str) -> f32 {
+    fn tiles(&self, ui: &mut Ui, look: &Fluent, y: f32, label: &str, all: &[(&str, bool)], what: &'static str) -> f32 {
         let (next, r) = self.line(ui, look, y, label, TILE);
-        let style = Txt::new(14.0, look.ink).bold();
-        let wide: Vec<(String, f32)> = all.iter().map(|x| (t(x.0), ui.g.width(&t(x.0), style) + 2.0 * PAD)).collect();
+        let wide: Vec<(String, f32)> = all.iter().map(|x| (t(x.0), ui.g.width(&t(x.0), Intro::tile_text(look, x.1)) + 2.0 * PAD)).collect();
         let whole = wide.iter().map(|w| w.1 + GAP).sum::<f32>() - GAP;
         let less = ((whole - r.w) / all.len() as f32).clamp(0.0, 2.0 * PAD - 6.0);
         let mut x = r.x;
@@ -464,19 +437,19 @@ impl Intro {
         next
     }
 
-    fn draw_language(&self, a: &App, ui: &mut Ui, look: &Look) {
+    fn draw_language(&self, a: &App, ui: &mut Ui, look: &Fluent) {
         let all: Vec<(String, bool)> = languages().map(|l| (l.2.to_owned(), l.1 == lang::code())).collect();
         let y = self.grid(ui, look, &all, "bahasa");
         self.tiles(ui, look, y, "Format jam", &CLOCKS.map(|c| (c.0, c.1 == a.set.clock)), "jam");
     }
-    fn draw_presets(&self, ui: &mut Ui, look: &Look) {
+    fn draw_presets(&self, ui: &mut Ui, look: &Fluent) {
         let keep = if self.first { ("Biasa", "Notch lengkap saja. Dock dan bar atas bisa dinyalakan kapan saja.") } else { ("Seperti sekarang", "Semua pengaturan tetap seperti sekarang.") };
         let (now, names): (usize, Vec<(&str, &str)>) = (self.preset.unwrap_or(0), [keep].into_iter().chain(PRESETS.iter().map(|p| (p.name, p.note))).collect());
         let all: Vec<(String, bool)> = names.iter().enumerate().map(|(i, n)| (t(n.0), i == now)).collect();
         let y = self.grid(ui, look, &all, "susunan");
-        ui.text(&t(names[now].1), rect(CHOICES.x + 2.0, y + 6.0, CHOICES.w - 10.0, 60.0), Txt::new(13.0, look.ink.fade(0.78)).wrap().top());
+        ui.text(&t(names[now].1), rect(CHOICES.x + 2.0, y + 6.0, CHOICES.w - 10.0, 60.0), word(13.0, look.ink().fade(0.78)).wrap().top());
     }
-    fn draw_look(&self, a: &App, ui: &mut Ui, look: &Look) {
+    fn draw_look(&self, a: &App, ui: &mut Ui, look: &Fluent) {
         let s = &a.set;
         let y = self.tiles(ui, look, CHOICES.y, "Tema", &THEMES.map(|c| (c.0, c.1 == s.theme)), "tema");
         let (y, r) = self.line(ui, look, y, "Warna aksen", 34.0);
@@ -484,43 +457,34 @@ impl Intro {
             let b = rect(r.x + i as f32 * 48.0, r.y, 42.0, 34.0);
             let chosen = s.accent.eq_ignore_ascii_case(color);
             if chosen || ui.over(b) {
-                ui.g.frame(b.inset(1.0, 1.0), 10.0, if chosen { look.accent } else { look.ink.fade(0.55) }, 2.0);
+                ui.g.frame(b.inset(1.0, 1.0), 11.0, if chosen { look.accent } else { look.strong_edge() }, 2.0);
             }
-            ui.g.fill(b.inset(4.0, 4.0), 7.0, hex(color));
-            ui.g.frame(b.inset(4.5, 4.5), 6.5, rgba(0x808080, 0x60), 1.0);
+            ui.g.fill(b.inset(4.5, 4.5), 7.0, hex(color));
+            ui.g.frame(b.inset(4.5, 4.5), 7.0, rgba(0x808080, 0x60), 1.0);
             ui.tip(b, t(name), false);
-            self.place(ui, look, b, 11.0, ("aksen", i as i64));
+            self.place(ui, look, b, ("aksen", i as i64));
         }
         self.tiles(ui, look, y, "Gaya", &STYLES.map(|c| (c.0, (c.1, c.2) == (s.style, s.backdrop))), "gaya");
     }
-    fn draw_rest(&self, a: &App, ui: &mut Ui, look: &Look) {
+    fn draw_rest(&self, a: &App, ui: &mut Ui, look: &Fluent) {
         let s = &a.set;
         let y = self.tiles(ui, look, CHOICES.y, "Buka dengan", &TRIGGERS.map(|c| (c.0, c.1 == s.trigger)), "buka");
-        let (y, r) = self.line(ui, look, y, "", 32.0);
-        let (on, label) = (own_data(a), t("Mulai saat masuk Windows"));
-        let (b, share) = (rect(r.x, r.cy() - 10.0, 20.0, 20.0), if on { 1.0 } else { 0.36 });
-        if self.starts {
-            ui.g.fill(b, 4.0, look.accent.fade(share));
-            ui.glyph("\u{E73E}", b, 12.0, look.on_accent);
-        } else {
-            ui.g.fill(b, 4.0, if on && ui.over(r) { look.over } else { look.fill });
-            ui.g.frame(b.inset(0.5, 0.5), 3.5, look.ink.fade(0.55 * share), 1.0);
-        }
-        let whole = rect(r.x, r.y, 28.0 + ui.g.width(&label, Txt::new(14.0, look.ink)) + 4.0, 32.0);
-        ui.text(&label, rect(r.x + 28.0, r.y, whole.w, 32.0), Txt::new(14.0, look.ink.fade(share)));
+        let (y, r) = self.line(ui, look, y, "", fluent::CHECK);
+        let (on, call) = (own_data(a), ("mulai", 0));
+        let whole = look.check(ui, r.x, r.y, &t("Mulai saat masuk Windows"), self.starts, Intro::act(call.0, call.1), on);
         if on {
-            self.place(ui, look, whole, 4.0, ("mulai", 0));
+            self.place(ui, look, whole, call);
         }
 
-        let (y, r) = self.line(ui, look, y, "Kota untuk cuaca dan jadwal salat", 32.0);
+        let (y, r) = self.line(ui, look, y, "Kota untuk cuaca dan jadwal salat", BUTTON);
         let city = s.place.as_ref().map_or_else(|| t("Pilih kota"), |p| p.name.clone());
-        let w = self.button_width(ui, &city).min(r.w);
+        let w = Fluent::button_width(ui.g, &city).min(r.w);
         self.button(ui, look, Rect { w, ..r }, &city, ("kota", 0), true, false);
 
-        let (_, r) = self.line(ui, look, y, "Status Claude Code di notch", 32.0);
+        let (_, r) = self.line(ui, look, y, "Status Claude Code di notch", BUTTON);
         let off = a.part::<Coding>().is_none_or(|c| c.connection() == Connection::Off);
         let label = t(if off { "Hubungkan" } else { "Terhubung" });
-        let w = self.button_width(ui, &label);
+        let w = Fluent::button_width(ui.g, &label);
         self.button(ui, look, Rect { w, ..r }, &label, ("ai", 0), off, false);
     }
 }
@@ -528,14 +492,6 @@ impl Intro {
 /// Salinan uji dengan folder data sendiri tidak boleh ikut berjalan saat Windows dimulai.
 fn own_data(a: &App) -> bool {
     a.store().0 == crate::default_folder()
-}
-/// Paragraf dengan jarak baris sendiri.
-fn lines(ui: &Ui, text: &str, r: Rect, style: Txt, tall: f32) {
-    use windows::Win32::Graphics::DirectWrite::DWRITE_LINE_SPACING_METHOD_UNIFORM;
-    if let Ok(l) = ui.g.layout(text, &style.wrap().top(), r.w, r.h) {
-        let _ = unsafe { l.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, tall, tall * 0.76) };
-        ui.g.draw(&l, r.x, r.y, style.color);
-    }
 }
 
 impl Part for Intro {
@@ -687,9 +643,10 @@ impl Part for Intro {
         }
     }
     fn display(&mut self, a: &mut App, _now: f64) {
-        if let Some(w) = &self.window {
-            let look = Look::of(a.light);
-            w.dress(look.back, !a.light);
+        if let Some(w) = &mut self.window {
+            let look = Fluent::of(a.light);
+            w.dress(look.back(), !a.light);
+            self.board.set_tip(look.tip());
             (self.look, self.stale) = (Some(look), true);
         }
     }
@@ -701,6 +658,25 @@ impl Part for Intro {
     }
 }
 
+/// Satu langkah pengenalan setelah semua gerakannya selesai, pada skala 1, untuk foto pembanding.
+#[cfg(test)]
+pub fn photo_on(a: &mut App, step: usize) -> Surface {
+    if !a.part::<Intro>().is_some_and(Intro::is_open) {
+        a.with::<Intro>(|i, a| i.open(a, true));
+    }
+    let s = Surface::new(SIZE.0 as i32, SIZE.1 as i32).unwrap();
+    a.with::<Intro>(|i, a| {
+        i.scenery.get_or_insert_with(scenery);
+        i.go(a, step, 0.0);
+        i.demo.step(a, 0.0);
+        i.demo.hello = i.demo.hello.map(|h| (h.0, -1e9));
+        for x in [&mut i.demo.progress, &mut i.demo.width, &mut i.demo.height] {
+            *x = Anim::still(x.to());
+        }
+        i.render(a, &s, (1.0, 0.0, 0.0), 9e9);
+    });
+    s
+}
 #[cfg(test)]
 pub fn photos(a: &mut App, save: &dyn Fn(&Surface, &str)) {
     let (set, light, stats, song) = (a.set.clone(), a.light, a.stats, (a.track.take(), a.cover.take()));

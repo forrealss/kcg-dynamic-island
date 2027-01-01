@@ -125,7 +125,7 @@ impl Tour {
         // Berdenyut tiga kali, lalu diam.
         let beat = (waited / 620.0) as f32;
         let share = if beat >= 6.0 || a.ms(1.0) <= 0.0 { 1.0 } else { 1.0 - 0.65 * if beat as i32 % 2 == 0 { beat.fract() } else { 1.0 - beat.fract() } };
-        ui.g.frame(r.inset(-3.0, -3.0), 11.0, ui.th.accent.fade(share), 2.0);
+        ui.g.frame(r.inset(-3.0, -3.0), 12.0, ui.th.accent.fade(share), 2.0);
     }
 
     fn height(&self, a: &App) -> f32 {
@@ -143,8 +143,7 @@ impl Tour {
         let Some(step) = self.steps.get(self.at) else { return };
         let (g, th, last) = (ui.g, ui.th, self.at + 1 == self.steps.len());
         let card = rect(EDGE, ARROW, WIDE, self.height(a));
-        g.fill(card, 16.0, th.panel);
-        g.frame(card.inset(0.5, 0.5), 15.5, th.track, 1.0);
+        g.framed(card, 16.0, th.panel, th.track);
         g.shape("M0,9 L9,0 L18,9 Z", card.x + self.arrow, 0.0, 1.0, th.panel);
         let inner = rect(card.x + 19.0, card.y + 16.0, WIDE - 34.0, card.h);
         ui.text(&step.title, rect(inner.x, inner.y, inner.w, 21.0), ui.strong(16.0));
@@ -160,7 +159,7 @@ impl Tour {
             ui.text_button(s, &skip, act("tutup"), true);
         }
         if let Some(r) = self.focus.map(|f| if f == 0 { b } else { s }) {
-            g.frame(r.inset(-1.0, -1.0), 11.0, th.accent, 2.0);
+            g.frame(r.inset(-1.0, -1.0), 10.0, th.accent, 2.0);
         }
         ui.text(&f("{0} dari {1}", &[&(self.at + 1), &self.steps.len()]), rect(inner.x, y, 100.0, 31.0), ui.dim(12.5));
     }
@@ -293,6 +292,24 @@ impl Part for Tour {
     }
 }
 
+/// Kartu langkah ini pada skala 1 dengan panah di tengahnya, untuk foto pembanding. Notch-nya dipotret `shot`.
+#[cfg(test)]
+pub fn photo_on(a: &mut App, step: usize) -> crate::gfx::Surface {
+    if a.part::<Tour>().is_some_and(|t| t.layer.is_none()) {
+        a.with::<Tour>(|t, a| t.open(a, 0.0));
+    }
+    let mut out = None;
+    a.with::<Tour>(|t, a| {
+        t.go(a, step, 0.0);
+        (t.lit, t.k, t.arrow) = (-1e9, 1.0, WIDE / 2.0 - 9.0);
+        let (w, h) = t.pixels(a);
+        let s = crate::gfx::Surface::new(w, h).unwrap();
+        let (mut board, th) = (std::mem::take(&mut t.board), a.th);
+        a.draw_board(&mut board, t.view(), &s, th, |a, ui| t.draw(a, ui));
+        out = Some(s);
+    });
+    out.unwrap()
+}
 /// Kartu tiap langkah, dan notch dengan bagian yang sedang dijelaskan.
 #[cfg(test)]
 pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str), save: &dyn Fn(&crate::gfx::Surface, &str)) {

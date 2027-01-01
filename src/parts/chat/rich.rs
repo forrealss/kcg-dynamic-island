@@ -6,7 +6,7 @@ use crate::{
         markdown::{self, Block, Kind, Span},
     },
     geom::{Rect, rect},
-    gfx::{Gfx, Txt},
+    gfx::{Gfx, Line, Txt},
     parts::kit,
     theme::{Color, WHITE},
     ui::Ui,
@@ -17,7 +17,6 @@ use windows::{
 };
 
 const LINE: f32 = 21.0;
-const CODE_LINE: f32 = 18.0;
 const CODE_HEAD: f32 = 32.0;
 
 /// Teks yang sudah ditata dengan tinggi baris tetap.
@@ -42,13 +41,21 @@ fn mono(l: &IDWriteTextLayout) -> HSTRING {
     HSTRING::from(if found.as_bool() { "Cascadia Mono" } else { "Consolas" })
 }
 
-/// Menata potongan-potongan teks selebar `w` dengan baris setinggi `line`; `most` tinggi terbanyaknya, sisanya elipsis.
-pub fn lay(g: &Gfx, spans: &[Span], t: Txt, line: f32, w: f32, most: Option<f32>, rtl: bool) -> Option<Laid> {
+/// Tinggi baris dan letak garis dasar hurufnya sendiri, sebelum jarak barisnya diatur.
+fn natural(l: &IDWriteTextLayout) -> Option<(f32, f32)> {
+    let (mut m, mut n) = (DWRITE_TEXT_METRICS::default(), 0);
+    unsafe { l.GetMetrics(&mut m) }.ok()?;
+    let mut all = vec![DWRITE_LINE_METRICS::default(); m.lineCount.max(1) as usize];
+    unsafe { l.GetLineMetrics(Some(&mut all), &mut n) }.ok()?;
+    all.first().map(|f| (f.height, f.baseline))
+}
+
+/// Menata potongan-potongan teks selebar `w`; `most` tinggi terbanyaknya, sisanya elipsis.
+pub fn lay(g: &Gfx, spans: &[Span], t: Txt, line: Line, w: f32, most: Option<f32>, rtl: bool) -> Option<Laid> {
     let text: String = spans.iter().map(|s| s.text.as_str()).collect();
     let layout = g.layout(&text, &t.wrap().top(), w, most.unwrap_or(1e6)).ok()?;
     let (mut from, mut marked, mut linked, mut font) = (0, vec![], vec![], None);
     unsafe {
-        layout.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, line, line * 0.8).ok()?;
         if rtl {
             layout.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT).ok()?;
         }
@@ -71,6 +78,13 @@ pub fn lay(g: &Gfx, spans: &[Span], t: Txt, line: f32, w: f32, most: Option<f32>
                 linked.push((r, to));
             }
         }
+        let (tall, rise) = natural(&layout)?;
+        let (line, rise) = match line {
+            Line::Natural => (tall, rise),
+            Line::Block(line) => (line, line * rise / tall),
+            Line::Least(line) => (line.max(tall), rise),
+        };
+        layout.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, line, rise).ok()?;
         let mut m = DWRITE_TEXT_METRICS::default();
         layout.GetMetrics(&mut m).ok()?;
         let h = m.lineCount.max(1) as f32 * line;
@@ -80,9 +94,9 @@ pub fn lay(g: &Gfx, spans: &[Span], t: Txt, line: f32, w: f32, most: Option<f32>
             let _ = layout.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() }, g.ellipsis(&t).as_ref());
         }
         // Latar kodenya setinggi hurufnya, bukan setinggi barisnya.
-        let code = marked.iter().flat_map(|r| places(&layout, *r)).map(|r| rect(r.x, r.y + line * 0.8 - 12.3, r.w, 15.6)).collect();
+        let code = marked.iter().flat_map(|r| places(&layout, *r)).map(|r| rect(r.x, r.y + rise - 12.1, r.w, 15.1)).collect();
         let links = linked.iter().flat_map(|(r, to)| places(&layout, *r).into_iter().map(|p| (p, (*to).clone()))).collect();
-        Some(Laid { w: m.width.ceil(), h, code, links, layout })
+        Some(Laid { w: m.width, h, code, links, layout })
     }
 }
 
@@ -132,6 +146,9 @@ pub struct Rich {
 }
 
 impl Rich {
+    pub fn wide(&self) -> f32 {
+        self.w
+    }
     pub fn update(&mut self, g: &Gfx, text: &str, w: f32) {
         let (next, rtl) = (markdown::parse(text), from_right(text));
         if (self.w, self.rtl) != (w, rtl) {
@@ -146,14 +163,14 @@ impl Rich {
             let y = self.tall + if self.blocks.is_empty() { 0.0 } else if list { 4.0 } else { 10.0 };
             let body = |size: f32, bold: bool, x: f32| {
                 let t = Txt::new(size, WHITE);
-                lay(g, &markdown::inline(&block.text), if bold { t.bold() } else { t }, LINE, w - x, None, rtl)
+                lay(g, &markdown::inline(&block.text), if bold { t.bold() } else { t }, Line::Block(LINE), w - x, None, rtl)
             };
-            let sign = |text: &str| lay(g, &plain(text), Txt::new(14.0, WHITE), LINE, 60.0, None, rtl);
+            let sign = |text: &str| lay(g, &plain(text), Txt::new(14.0, WHITE), Line::Block(LINE), 60.0, None, rtl);
             let (mark, x, body) = match block.kind {
                 Kind::Rule => (None, 0.0, None),
                 Kind::Code => {
                     let span = [Span { code: true, ..plain(&block.text)[0].clone() }];
-                    (None, 12.0, lay(g, &span, Txt::new(12.5 * 14.0 / 13.0, WHITE), CODE_LINE, w - 24.0, None, false))
+                    (None, 12.0, lay(g, &span, Txt::new(12.5 * 14.0 / 13.0, WHITE), Line::Least(18.0), w - 24.0, None, false))
                 }
                 Kind::Bullet(level) => {
                     let x = 20.0 + level as f32 * 18.0;

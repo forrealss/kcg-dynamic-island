@@ -13,6 +13,7 @@ pub mod color;
 pub mod desk;
 pub mod dock;
 pub mod dock_icons;
+pub mod fluent;
 pub mod flyout;
 pub mod glass;
 pub mod hotkeys;
@@ -310,6 +311,9 @@ impl App {
         if name == "app" {
             self.general(what, n, now);
             return self.refresh();
+        }
+        if name == flyout::EDIT {
+            return self.edit_menu_closed();
         }
         // Fitur yang sedang menjalankan sesuatu menerima perintahnya setelah selesai.
         if self.part_named(name) {

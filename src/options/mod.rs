@@ -1,6 +1,11 @@
 //! Jendela Pengaturan. Susunan, nama, dan perilakunya mengikuti HanzDeck versi C#.
 mod keyboard;
+mod look;
+mod paint;
+#[cfg(test)]
+mod photos;
 mod sections;
+mod sort;
 mod window;
 
 use crate::{
@@ -10,14 +15,18 @@ use crate::{
     geom::{Rect, rect},
     lang::t,
     gfx::{Gfx, Surface, Txt},
-    parts::{Call, flyout::{Asked, TIP_WAIT}},
+    motion::{Anim, Ease},
+    parts::{Call, flyout::{Asked, TIP_WAIT, TipLook}},
     settings::Settings,
-    theme::{Color, ORANGE, WHITE, hex, rgb, rgba},
+    theme::{BLACK, Color, ORANGE, Theme, WHITE, hex, rgb, rgba},
     win::{shell, window::{self as keys, Pane}},
 };
-pub use sections::{Rows, SECTIONS, filled};
-use std::{borrow::Cow, cell::RefCell, rc::Rc};
-use window::Frame;
+pub use look::{Paper, SMALL, SWITCH, TALL, word};
+use look::{Look, thumb};
+pub use sections::{Rows, SECTIONS, filled, least};
+use sort::Sort;
+use std::{borrow::Cow, cell::{Cell, RefCell}, rc::Rc};
+use window::{Frame, Popup};
 pub use window::recording;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
@@ -53,7 +62,8 @@ pub enum Editor {
     Turn { on: bool, enabled: bool, call: Call },
     Startup(bool),
     Choice { options: Vec<(String, Set)>, now: Option<usize> },
-    Range { min: i32, max: i32, step: i32, value: i32, show: fn(i32) -> String, set: SetNumber, enabled: bool },
+    /// `least` lebar paling sedikit untuk nilainya, dan `stride` langkah tombol panahnya.
+    Range { min: i32, max: i32, step: i32, value: i32, show: fn(i32) -> String, set: SetNumber, enabled: bool, least: f32, stride: i32 },
     Buttons(Vec<(&'static str, Action)>),
     /// Satu tombol yang namanya berubah-ubah, dan mati selama pekerjaannya berjalan. Namanya sudah diterjemahkan.
     Press { label: String, on: bool, call: Call },
@@ -69,10 +79,10 @@ pub enum Editor {
     /// Kolom rahasia: isinya tertutup, tidak bisa disalin, dan tidak pernah masuk setelan. Yang diketik disimpan di
     /// `App::fields`; Enter sama dengan menekan tombol pertamanya. `long` panjang isinya sekarang.
     Secret { id: FieldId, long: usize, enabled: bool, buttons: Vec<(&'static str, Action)> },
-    /// Kolom selebar barisnya dengan tombol di ujungnya. Yang diketik disimpan di `App::fields`; Enter sama dengan tombolnya.
-    Ask { id: FieldId, now: String, enabled: bool, button: (&'static str, Call) },
+    /// Kolom selebar barisnya dengan tombol di ujungnya dan kabar di bawahnya. Yang diketik disimpan di `App::fields`; Enter sama dengan tombolnya.
+    Ask { id: FieldId, now: String, enabled: bool, button: (&'static str, Call), said: String },
     /// Digambar sendiri oleh fiturnya lewat `Part::drawn`. Lebar 0 berarti selebar barisnya, tanpa nama; tingginya menurut lebar itu.
-    Drawn { part: &'static str, what: &'static str, wide: f32, tall: fn(f32) -> f32 },
+    Drawn { part: &'static str, what: &'static str, wide: f32, tall: fn(&Paper, f32) -> f32 },
     /// Isi daftar yang bisa dimatikan dan dihapus.
     Listed { on: bool, switch: Call, remove: Call },
     None,
@@ -97,11 +107,18 @@ pub enum List {
     Dock,
 }
 
+/// Keterangan redup di kiri tombol.
+pub enum Value {
+    /// Yang sedang dipilih, misalnya nama folder.
+    Chosen(String),
+    /// Keadaan terakhirnya, ditulis lebih kecil.
+    State(String),
+}
+
 pub struct Item {
     pub label: String,
     pub note: Option<&'static str>,
-    /// Keterangan redup di kiri tombolnya, misalnya nama folder yang dipilih.
-    pub value: Option<String>,
+    pub value: Option<Value>,
     /// Keterangan yang isinya berubah-ubah, ditulis di tempat `note`.
     pub status: String,
     /// Titik berwarna di depan namanya.
@@ -112,9 +129,15 @@ pub struct Item {
     pub editor: Editor,
     /// Petunjuk tombol ke sekian; `VALUE` untuk keterangan di kirinya.
     pub tips: Vec<(usize, String)>,
+    /// Ruang kosong di atas dan di bawah barisnya.
+    pub gap: f32,
+    /// Isi daftar pendek tanpa garis pemisah.
+    pub plain: bool,
 }
 /// Nomor petunjuk untuk `Item::value` dan tulisan `Editor::Said`.
 pub const VALUE: usize = usize::MAX;
+/// Tombol hapus di daftar.
+pub const TRASH: &str = "\u{E74D}";
 
 impl Item {
     /// Keterangan di bawah namanya.
@@ -129,6 +152,10 @@ pub enum Row {
     Note(Cow<'static, str>),
     /// Masalah pada baris di atasnya; sudah diterjemahkan.
     Warn(String),
+    /// Kabar tentang baris di atasnya; sudah diterjemahkan, dan kosong bila belum ada.
+    Reply(String),
+    /// Pengganti daftar yang masih kosong.
+    Plain(&'static str),
     Item(Item),
 }
 
@@ -151,8 +178,20 @@ enum Hit {
     Swatch(usize, usize),
     Type(usize),
     Grip(usize),
-    /// Latar di belakang menu.
+    /// Sela di baris yang bisa diurutkan, yang juga bisa dipegang.
+    Row(usize),
+    Bar(Bar),
+    /// Latar di belakang menu, yang menutupnya, dan tepi menunya sendiri, yang tidak berbuat apa-apa.
     Away,
+    Lid,
+}
+
+/// Batang gulir: halaman, daftar kiri, atau menu pilihan.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Bar {
+    Page,
+    Rail,
+    Menu,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -161,167 +200,136 @@ enum Typing {
     Row(usize),
 }
 
+/// Kolom ketik yang tampil: nomor barisnya, atau None untuk pencarian, dan letak tulisannya.
+struct Entry {
+    row: Option<usize>,
+    at: Rect,
+    lines: bool,
+}
+
+/// Menu pilihan yang terbuka. Jendelanya sendiri, jadi boleh melewati tepi jendela Pengaturan.
+#[derive(Default)]
+struct Menu {
+    row: usize,
+    scroll: f32,
+    most: f32,
+    /// Yang disorot: terakhir ditunjuk mouse, atau yang terpilih saat baru dibuka.
+    lit: Option<usize>,
+    now: Option<usize>,
+    /// Sudah tampil, jadi gulirannya milik pengguna.
+    settled: bool,
+    /// Kotaknya dan tiap pilihannya, dihitung dari sudut isi jendela Pengaturan.
+    at: Rect,
+    items: Vec<(String, Rect)>,
+    layer: Option<Popup>,
+}
+impl Menu {
+    fn new(row: usize) -> Menu {
+        Menu { row, ..Default::default() }
+    }
+}
+
+/// Baris yang baru dituju dari pencarian, dan kapan sorotnya hilang.
+struct Mark {
+    row: String,
+    until: f64,
+    /// Halamannya sudah digulir ke sana.
+    reached: bool,
+}
+impl Mark {
+    const LONG: f64 = 1700.0;
+    /// Sorotnya bertahan sejenak, lalu memudar.
+    fn share(&self, now: f64) -> f32 {
+        ((self.until - now) / 1150.0).clamp(0.0, 1.0) as f32
+    }
+}
+
+/// Sakelar yang sudah pernah digambar, supaya bolanya bergeser saat keadaannya berubah.
+struct Flip {
+    row: usize,
+    label: String,
+    ball: Anim,
+    light: Anim,
+}
 
 pub struct Options {
     frame: Frame,
     surface: Option<Surface>,
     dirty: bool,
+    /// Lebar isinya saat terakhir digambar.
+    wide: f32,
+    /// Batas layarnya dilihat dari sudut isi jendela; None saat memotret, yang menunya digambar di jendelanya sendiri.
+    bounds: Option<Rect>,
     section: usize,
-    /// Hasil pencarian: nomor bagian dan barisnya.
+    /// Hasil pencarian: nomor bagian dan barisnya, dan yang terakhir dipilih.
     found: Option<Vec<(usize, Option<String>)>>,
+    picked: Option<usize>,
     find: Field,
     field: Field,
     /// Baris yang terakhir diketik rahasia, jadi hanya tampak sebagai titik-titik.
     hidden: bool,
     /// Enter di kolom ini sama dengan menekan tombolnya.
     sends: bool,
+    /// Panjang isi terbanyak kolom yang sedang diketik.
+    limit: usize,
     typing: Option<Typing>,
     typed: f64,
     scroll: f32,
     most: f32,
     rail: f32,
     rail_most: f32,
-    /// Menu pilihan yang terbuka: nomor baris dan gulirannya.
-    menu: Option<(usize, f32, f32)>,
+    /// Daftar kirinya perlu digulir sampai bagian yang terbuka terlihat.
+    reveal: bool,
+    menu: Option<Menu>,
     mouse: Option<(f32, f32)>,
     pressed: Option<Hit>,
+    /// Tempat mouse mulai ditekan.
+    down: (f32, f32),
+    /// Jarak mouse dari tengah pegangan penggeser yang ditahan, atau letak awal bola sakelarnya.
+    held: f32,
     hits: Vec<(Rect, Hit)>,
-    /// Baris yang sedang digeser urutannya, dan letak mouse-nya.
-    sorting: Option<(usize, f32)>,
+    /// Tempat yang sama di halamannya, tetapi utuh, juga yang tergulir keluar.
+    whole: Vec<(Rect, Hit)>,
+    /// Batang gulir yang sedang ditarik, dan bagian pegangannya yang dipegang.
+    pulled: Option<(Bar, f32)>,
+    /// Baris yang sedang dipindah urutannya.
+    sort: Option<Sort>,
+    /// Bola sakelar sedang digeser dengan mouse.
+    tugging: bool,
+    flips: Vec<Flip>,
+    /// Sakelar atau pegangan penggeser yang ditekan, dan besarnya.
+    grown: Option<(Hit, Anim, Anim)>,
+    /// Geseran isi halaman saat bagiannya berganti.
+    slide: Anim,
+    moved: bool,
+    /// Kapan jam dan lirik di pratinjau notch perlu digambar lagi.
+    again: f64,
     /// Kotak tiap baris saat terakhir digambar.
     rows_at: Vec<Rect>,
-    /// Kolom ketik tiap baris, juga bagian yang terpotong tepi jendela.
-    entries: Vec<(usize, Rect)>,
+    /// Kolom ketik yang tampil, juga yang terpotong tepi jendela.
+    entries: Vec<Entry>,
     /// Bagian jendela tempat barisnya terlihat, dari atas ke bawah.
     room: (f32, f32),
     /// Petunjuk untuk yang sedang ditunjuk mouse, dan yang terakhir diminta.
     tip: Option<(Rect, String)>,
     asked: Asked,
-    /// Tempat yang dituju dengan keyboard, letaknya saat terakhir digambar, dan apakah masih harus digulir ke sana.
+    /// Tempat yang dituju dengan keyboard atau terakhir ditekan, letaknya saat terakhir digambar, dan apakah masih harus digulir ke sana.
     at: Option<Hit>,
     at_rect: Option<Rect>,
     seek: bool,
+    /// Yang dituju dengan mouse tidak diberi tanda.
+    quiet: bool,
     undo: Option<Settings>,
+    /// Setelan saat tombol Urungkan muncul; perubahan lain sesudahnya menghilangkan tombolnya.
+    offered: Option<Settings>,
     said: Option<(String, f64)>,
-    /// Baris yang baru dituju dari pencarian, dan kapan sorotnya hilang.
-    mark: Option<(String, f64)>,
-}
-
-/// Warna jendela, dengan kepekatan yang selalu cukup untuk dibaca.
-pub struct Look {
-    pub ink: Color,
-    pub muted: Color,
-    pub mark: Color,
-    pub accent: Color,
-    hair: Color,
-    pub off: Color,
-    pub field: Color,
-    menu: Color,
-    wash: Color,
-    rim: Color,
-    sheet: (Color, Color),
-    button: (Color, Color),
-    desk: (Color, Color),
-    side: (Color, Color),
-    chosen: Color,
-    edge: Color,
-}
-
-impl Look {
-    fn of(light: bool, accent: Color) -> Look {
-        let pick = |dark: Color, pale: Color| if light { pale } else { dark };
-        let ground = pick(rgb(0x30343C), rgb(0xECF0F5));
-        let goal = pick(WHITE, rgb(0));
-        let mut mark = accent;
-        while mark.contrast(ground) < 4.5 {
-            mark = mark.mix(goal, 0.1);
-        }
-        Look {
-            ink: pick(rgb(0xF6F7FA), rgb(0x181C24)),
-            muted: pick(rgb(0xB9BFCB), rgb(0x535D6D)),
-            mark,
-            accent,
-            hair: pick(rgba(0xFFFFFF, 0x1B), rgba(0x15223B, 0x1C)),
-            off: pick(rgb(0x696E79), rgb(0xA1A8B5)),
-            field: pick(rgba(0x06070E, 0x58), rgba(0xFFFFFF, 0xB3)),
-            menu: pick(rgb(0x30343D), rgb(0xFEFEFF)),
-            wash: pick(rgba(0xFFFFFF, 0x15), rgba(0x091C38, 0x10)),
-            rim: pick(rgba(0xFFFFFF, 0x26), rgba(0x162440, 0x25)),
-            sheet: (pick(rgba(0xFFFFFF, 0x14), rgba(0xFFFFFF, 0xFC)), pick(rgba(0xFFFFFF, 0x0D), rgba(0xFFFFFF, 0xCF))),
-            button: (pick(rgba(0xFFFFFF, 0x20), rgb(0xFFFFFF)), pick(rgba(0xFFFFFF, 0x15), rgba(0xF2F4F9, 0xEB))),
-            desk: (pick(rgb(0x1D222B), rgb(0xE9EFF7)), pick(rgb(0x131418), rgb(0xF5F6F9))),
-            side: (Color { a: 0.14, ..accent }, pick(rgba(0x3F4659, 0x46), rgba(0xE5EAF3, 0xB7))),
-            chosen: Color { a: 0.2, ..accent },
-            edge: Color { a: if light { 0.55 } else { 0.33 }, ..accent },
-        }
-    }
-}
-
-/// Alat untuk fitur yang menggambar barisnya sendiri.
-pub struct Paper<'a> {
-    pub g: &'a Gfx,
-    pub look: &'a Look,
-    mouse: Option<(f32, f32)>,
-    pressed: Option<Hit>,
-    /// Bagian jendela yang terlihat, dari atas ke bawah.
-    room: (f32, f32),
-    tip: RefCell<Option<(Rect, String)>>,
-}
-impl Paper<'_> {
-    /// Petunjuk yang muncul bila mouse diam di daerah ini.
-    pub fn tip(&self, r: Rect, text: impl Into<String>) {
-        if self.over(r) {
-            *self.tip.borrow_mut() = Some((r, text.into()));
-        }
-    }
-    /// Salah bila daerah ini tergulir keluar, jadi tidak perlu digambar.
-    pub fn seen(&self, r: Rect) -> bool {
-        r.bottom() > self.room.0 && r.y < self.room.1
-    }
-    pub fn over(&self, r: Rect) -> bool {
-        self.mouse.is_some_and(|m| r.has(m))
-    }
-    /// Lebar tombol dengan tulisan ini.
-    pub fn wide(&self, label: &str) -> f32 {
-        button_width(self.g, label)
-    }
-    /// Menggambar sakelar.
-    pub fn switch(&self, r: Rect, on: bool, enabled: bool) {
-        draw_switch(self.g, self.look, r, on, enabled);
-    }
-    /// Menggambar tombol; `call` perintahnya, supaya yang sedang ditekan tampak tertekan. `main` untuk tombol utama.
-    pub fn button(&self, r: Rect, label: &str, on: bool, main: bool, call: Call) {
-        let down = on && self.pressed == Some(Hit::Call(call)) && self.over(r);
-        draw_button(self.g, self.look, r, label, on, down, on && self.over(r), main);
-    }
-}
-fn draw_switch(g: &Gfx, look: &Look, r: Rect, on: bool, enabled: bool) {
-    let share = if enabled { 1.0 } else { 0.4 };
-    g.fill(r, 13.0, if on { look.accent } else { look.off }.fade(share));
-    g.dot(if on { r.right() - 13.0 } else { r.x + 13.0 }, r.cy(), 11.0, WHITE.fade(share));
-}
-/// Tombol di jendela Pengaturan.
-#[allow(clippy::too_many_arguments)]
-fn draw_button(g: &Gfx, look: &Look, r: Rect, label: &str, on: bool, down: bool, over: bool, main: bool) {
-    let label = &t(label);
-    let share = if !on { 0.45 } else if down { 0.75 } else { 1.0 };
-    let ink = if main {
-        g.fill(r, 8.0, look.accent.fade(share));
-        if look.accent.contrast(WHITE) >= 3.0 { WHITE } else { rgb(0x181C24) }
-    } else {
-        g.fade_fill(r, 8.0, look.button.0.fade(share), look.button.1.fade(share));
-        g.frame(r.inset(0.5, 0.5), 8.0, look.rim, 1.0);
-        look.ink
-    };
-    if over {
-        g.fill(r, 8.0, look.wash);
-    }
-    g.text(label, r, if is_icon(label) { Txt::icon(12.0, ink.fade(share)) } else { Txt::new(13.0, ink.fade(share)).center() });
+    mark: Option<Mark>,
 }
 
 const BACK: [(&str, &str); 8] = [("Biru malam", "#16213A"), ("Arang", "#1E1F24"), ("Hutan", "#12291F"), ("Anggur", "#3A1626"), ("Kopi", "#2B1D14"), ("Ungu tua", "#2A1C4A"), ("Krem", "#F3E9D8"), ("Kabut", "#DDE3EA")];
-const MENU_ROW: f32 = 33.0;
 const MENU_MOST: f32 = 335.0;
+/// Jauhnya gulir tiap langkah roda mouse.
+const STEP: f32 = 48.0;
 
 impl App {
     /// Jendela Pengaturan, sebagai pemilik dialog.
@@ -334,51 +342,68 @@ impl App {
     pub fn open_options(&mut self, section: Option<&str>) {
         let at = section.and_then(|s| SECTIONS.iter().position(|x| x.title == s));
         self.close_notch();
+        let (now, length) = (self.now(), self.ms(245.0));
         if let Some(o) = &mut self.options {
             if let Some(at) = at {
-                (o.section, o.scroll, o.found) = (at, 0.0, None);
+                o.find.set("");
+                o.found = None;
+                o.show(at, now, length);
             }
             o.dirty = true;
             return o.frame.front();
         }
-        let Ok(frame) = Frame::new(self.k_options()) else { return };
+        let look = Look::of(&self.th, hex(&self.set.accent));
+        let Ok(frame) = Frame::new(!self.th.light, look.title(true)) else { return };
         self.options = Some(Options {
             frame,
             surface: None,
             dirty: true,
+            wide: 0.0,
+            bounds: None,
             section: at.unwrap_or(0),
             found: None,
+            picked: None,
             find: Field::default(),
             field: Field::default(),
             hidden: false,
             sends: false,
+            limit: 2000,
             typing: None,
             typed: 0.0,
             scroll: 0.0,
             most: 0.0,
             rail: 0.0,
             rail_most: 0.0,
+            reveal: true,
             menu: None,
+            down: (0.0, 0.0),
+            held: 0.0,
+            pulled: None,
+            sort: None,
+            tugging: false,
+            flips: vec![],
+            grown: None,
+            slide: Anim::still(0.0),
+            moved: false,
+            again: f64::MAX,
             tip: None,
             asked: Asked::default(),
             at: None,
             at_rect: None,
             seek: false,
+            quiet: false,
             mouse: None,
             pressed: None,
             hits: vec![],
-            sorting: None,
+            whole: vec![],
             rows_at: vec![],
             entries: vec![],
             room: (0.0, 0.0),
             undo: None,
+            offered: None,
             said: None,
             mark: None,
         });
-    }
-
-    fn k_options(&self) -> (i32, i32, i32, i32) {
-        keys::monitor("").work
     }
 
     fn option_rows(&self) -> Vec<Row> {
@@ -400,38 +425,86 @@ impl App {
             o.dirty = true;
         }
     }
+    /// Kabar di kaki jendela. Yang bisa diurungkan tetap tampil bersama tombolnya sampai ada perubahan lain.
     pub fn say(&mut self, text: impl Into<String>, undo: Option<Settings>) {
         let now = self.now();
         if let Some(o) = &mut self.options {
-            // Kabar yang bisa diurungkan tetap tampil sampai ada perubahan lain.
             let until = now + if undo.is_some() { 1e12 } else { 4000.0 };
-            (o.said, o.undo, o.dirty) = (Some((t(&text.into()), until)), undo, true);
+            if undo.is_some() {
+                (o.undo, o.offered) = (undo, Some(self.set.clone()));
+            } else if o.offered.as_ref().is_some_and(|s| *s != self.set) {
+                (o.undo, o.offered) = (None, None);
+            }
+            (o.said, o.dirty) = (Some((t(&text.into()), until)), true);
         }
     }
 
     pub fn paint_options(&mut self) {
         let now = self.now();
+        // Baris yang dipindah baru disimpan setelah sampai di tempatnya.
+        if let Some(s) = self.options.as_mut().and_then(|o| o.sort.take_if(|s| s.landed(now))) {
+            if s.to != s.from { self.move_row(s.list, s.from, s.to) } else { self.repaint_options() }
+        }
         let Some(mut o) = self.options.take() else { return };
-        o.tick(now);
+        if o.offered.as_ref().is_some_and(|s| *s != self.set) {
+            (o.offered, o.undo, o.said, o.dirty) = (None, None, None, true);
+        }
+        o.tick(now, |length| self.ms(length));
         if o.dirty {
             o.dirty = false;
+            o.frame.dress(!self.th.light, || Look::of(&self.th, hex(&self.set.accent)).title(o.frame.active()));
             let (w, h) = o.frame.size();
+            // Selama diperkecil tidak ada yang perlu digambar lagi sampai jendelanya kembali.
+            o.again = f64::MAX;
             if w > 0 && h > 0 {
                 if o.surface.as_ref().is_none_or(|s| (s.w, s.h) != (w, h)) {
                     o.surface = None;
                     o.surface = Surface::new(w, h).ok();
                 }
                 if let Some(s) = o.surface.take() {
-                    if o.draw(self, &s, now).is_ok() {
+                    let k = o.frame.scale();
+                    o.bounds = Some(o.frame.bounds(k));
+                    if self.draw_options(&mut o, &s, k, now) {
                         o.frame.present(&s);
                     }
-                    let tip = o.tip.take().filter(|_| o.pressed.is_none() && o.menu.is_none());
-                    o.asked.tell(self, tip.map(|(r, text)| (r, text, TIP_WAIT)), self.th);
+                    o.show_menu(self, k);
+                    let tip = o.tip.take().filter(|_| o.pressed.is_none());
+                    let look = Look::of(&self.th, hex(&self.set.accent)).tip(self.th.light);
+                    o.asked.tell(self, tip.map(|(r, text)| (r, text, TIP_WAIT)), look);
                     o.surface = Some(s);
                 }
             }
         }
         self.options = Some(o);
+    }
+
+    /// Pratinjaunya selalu memakai bentuk notch biasa, juga selagi notch aslinya tipis atau bersembunyi.
+    fn draw_options(&mut self, o: &mut Options, s: &Surface, k: f32, now: f64) -> bool {
+        let plain = if self.set.notch_minimal { crate::app::Look::Minimal } else { crate::app::Look::Full };
+        let look = std::mem::replace(&mut self.look, plain);
+        let done = o.draw(self, s, k, now).is_ok();
+        self.look = look;
+        done
+    }
+
+    /// Masukan dari menu pilihan yang terbuka, dengan letak menurut jendelanya sendiri. Salah bila `id` bukan menunya.
+    pub fn menu_input(&mut self, id: isize, p: Pane) -> bool {
+        let Some(o) = &self.options else { return false };
+        let Some((layer, at)) = o.menu.as_ref().and_then(|m| Some((m.layer.as_ref().map(|l| &l.0).filter(|l| l.id() == id)?, m.at))) else { return false };
+        let k = o.frame.scale();
+        let (x0, y0) = ((at.x * k).round() as i32, (at.y * k).round() as i32);
+        let p = match p {
+            Pane::Move(x, y) => {
+                layer.track();
+                Pane::Move(x + x0, y + y0)
+            }
+            Pane::Down(x, y) | Pane::Double(x, y) => Pane::Down(x + x0, y + y0),
+            Pane::Up(x, y) => Pane::Up(x + x0, y + y0),
+            Pane::Leave | Pane::Wheel(_) => p,
+            _ => return true,
+        };
+        self.options_input(p);
+        true
     }
 
     pub fn options_input(&mut self, p: Pane) {
@@ -442,9 +515,14 @@ impl App {
             return;
         }
         if matches!(p, Pane::Blur) {
+            if self.edit_menu_open() {
+                return;
+            }
             self.stop_recording();
         }
         let now = self.now();
+        let (long, short) = (self.ms(1000.0) / 1000.0, self.ms(105.0));
+        let ms = |length: f64| length * long;
         let Some(o) = &mut self.options else { return };
         let k = o.frame.scale();
         let at = |x: i32, y: i32| (x as f32 / k, y as f32 / k);
@@ -455,24 +533,56 @@ impl App {
                 self.renew_gfx();
             }
             Pane::Paint => o.dirty = true,
-            Pane::Double(..) | Pane::Right(..) | Pane::Middle(..) | Pane::Moved => {}
+            Pane::Double(..) | Pane::Middle(..) => {}
+            Pane::Right(x, y) => {
+                let m = at(x, y);
+                let Some(hit @ (Hit::Type(_) | Hit::Find)) = o.hit(m) else { return };
+                let same = o.typing == Some(if let Hit::Type(row) = hit { Typing::Row(row) } else { Typing::Find });
+                let marks = o.active().filter(|_| same).map(|f| f.marks());
+                if !same {
+                    self.commit();
+                }
+                self.type_in(Some(hit), m, now);
+                let Some(o) = &mut self.options else { return };
+                let covered = o.covered();
+                let Some(f) = o.active() else { return };
+                f.keep(marks.unwrap_or_default());
+                let copies = !covered && !f.chosen().is_empty();
+                self.open_edit_menu(crate::parts::glass::theme(&self.set, self.light), copies, |a, k| a.clip_option(k, a.now()));
+            }
             Pane::Leave => (o.mouse, o.dirty) = (None, true),
-            Pane::Blur => self.commit(),
+            // Jendelanya dipegang untuk dipindah.
+            Pane::Moved => o.dirty |= o.menu.take().is_some(),
+            Pane::Blur => {
+                (o.menu, o.dirty) = (None, true);
+                if let Some(s) = &mut o.sort {
+                    s.release(false, now, ms);
+                }
+                (o.pressed, o.pulled, o.tugging) = (None, None, false);
+                self.commit();
+            }
             Pane::Move(x, y) => {
                 o.frame.track();
                 let m = at(x, y);
                 (o.mouse, o.dirty) = (Some(m), true);
+                let lifted = o.sort.as_ref().is_some_and(Sort::held);
                 keys::cursor_over(o.frame.hwnd, match o.hit(m) {
-                    _ if o.sorting.is_some() => keys::Shape::UpDown,
+                    _ if lifted => keys::Shape::UpDown,
+                    _ if o.sort.is_some() || o.pulled.is_some() => keys::Shape::Arrow,
                     Some(Hit::Grip(_)) => keys::Shape::UpDown,
                     Some(Hit::Type(_) | Hit::Find) => keys::Shape::Text,
                     Some(Hit::Swatch(..) | Hit::Call(("wallpaper", "palet", _))) => keys::Shape::Hand,
                     _ => keys::Shape::Arrow,
                 });
-                if let Some(Hit::Slide(row)) = o.pressed {
-                    self.slide_option(row, m.0);
-                } else if let Some((_, y)) = &mut o.sorting {
-                    *y = m.1;
+                if let Some((bar, grab)) = o.pulled {
+                    o.pull(bar, m.1 - grab);
+                } else if let Some(s) = &mut o.sort {
+                    s.drag(m.1 + o.scroll, now, ms);
+                } else if let Some(Hit::Slide(row)) = o.pressed {
+                    let x = m.0 - o.held;
+                    self.slide_option(row, x);
+                } else if let Some(Hit::Switch(row)) = o.pressed {
+                    o.tug(row, m.0);
                 } else if let (Some(Hit::Type(_) | Hit::Find), Some(_)) = (o.pressed, o.typing) {
                     self.point_option(m, true);
                 }
@@ -480,17 +590,35 @@ impl App {
             Pane::Down(x, y) => {
                 let m = at(x, y);
                 let hit = o.hit(m);
-                (o.mouse, o.pressed, o.dirty, o.at) = (Some(m), hit, true, None);
+                (o.mouse, o.pressed, o.down, o.dirty, o.quiet) = (Some(m), hit, m, true, true);
+                // Yang ditekan juga menjadi tujuan keyboard berikutnya; sela di antaranya tidak.
+                if let Some(h) = hit.filter(|h| !matches!(h, Hit::Away | Hit::Lid | Hit::Pick(..) | Hit::Bar(_) | Hit::Row(_) | Hit::ClearFind)) {
+                    o.at = Some(h);
+                }
                 let keep = matches!((hit, o.typing), (Some(Hit::Find), Some(Typing::Find))) || matches!((hit, o.typing), (Some(Hit::Type(a)), Some(Typing::Row(b))) if a == b);
+                if let Some(hit @ (Hit::Switch(_) | Hit::Slide(_))) = hit {
+                    let big = if matches!(hit, Hit::Switch(_)) { (1.13, 0.94) } else { (1.24, 1.14) };
+                    let grow = |to: f32| Anim::from_to(now, 1.0, to, short);
+                    o.grown = Some((hit, grow(big.0), grow(big.1)));
+                }
                 if !keep {
                     self.commit();
                 }
+                let rows = self.option_rows();
+                let Some(o) = &mut self.options else { return };
                 match hit {
-                    Some(Hit::Slide(row)) => self.slide_option(row, m.0),
-                    Some(Hit::Grip(row)) => {
-                        if let Some(o) = &mut self.options {
-                            o.sorting = Some((row, m.1));
-                        }
+                    Some(Hit::Slide(row)) => {
+                        // Pegangannya ikut dari titik yang dipegang; menekan jalurnya memindahkannya ke sana.
+                        o.held = o.knob(row, &rows).map(|x| m.0 - x).filter(|x| x.abs() <= 12.0).unwrap_or(0.0);
+                        let x = m.0 - o.held;
+                        self.slide_option(row, x);
+                    }
+                    Some(Hit::Grip(row) | Hit::Row(row)) => o.sort = Sort::hold(&rows, &o.rows_at, row, m.1 + o.scroll, 1.0),
+                    Some(Hit::Bar(bar)) => o.grab(bar, m.1),
+                    // Menu pilihan terbuka begitu ditekan, dan tertutup begitu tempat lain ditekan.
+                    Some(hit @ (Hit::Open(_) | Hit::Away)) => {
+                        o.pressed = None;
+                        self.run_option(hit, now);
                     }
                     Some(Hit::Type(_) | Hit::Find) => self.type_in(hit, m, now),
                     _ => {}
@@ -499,11 +627,28 @@ impl App {
             Pane::Up(x, y) => {
                 let m = at(x, y);
                 let (hit, pressed) = (o.hit(m), o.pressed.take());
-                o.dirty = true;
-                if let Some((row, y)) = o.sorting.take() {
-                    return self.drop_row(row, y);
+                (o.dirty, o.pulled) = (true, None);
+                if let Some((_, w, h)) = &mut o.grown {
+                    w.go(now, 1.0, ms(315.0), Ease::Spring);
+                    h.go(now, 1.0, ms(315.0), Ease::Spring);
                 }
-                if let (Some(a), Some(b)) = (pressed, hit)
+                if let Some(s) = &mut o.sort {
+                    if s.lifted { s.release(true, now, ms) } else { o.sort = None }
+                    return;
+                }
+                if std::mem::take(&mut o.tugging) {
+                    // Bolanya dilepas di sisi yang lain berarti berubah; selain itu kembali ke tempatnya.
+                    if let Some(Hit::Switch(row)) = pressed
+                        && let Some(f) = o.flips.iter().find(|f| f.row == row)
+                        && (f.ball.to() >= 0.5) != (o.held >= 0.5)
+                    {
+                        self.run_option(Hit::Switch(row), now);
+                    }
+                    return;
+                }
+                // Mouse yang ditahan dari kotaknya lalu dilepas di menunya juga memilih.
+                let dragged = pressed.is_none() && matches!(hit, Some(Hit::Pick(..))) && (m.0 - o.down.0).hypot(m.1 - o.down.1) > 6.0;
+                if let (Some(a), Some(b)) = (pressed.or(hit.filter(|_| dragged)), hit)
                     && a == b
                 {
                     self.run_option(a, now);
@@ -513,8 +658,8 @@ impl App {
             Pane::Key(key) => self.option_key(VIRTUAL_KEY(key), now),
             Pane::Char(c) => {
                 if c >= 32 && c != 127 && !keys::held(VK_CONTROL) {
-                    let text = String::from_utf16_lossy(&[c]);
-                    self.edit_option(|f| f.insert(&text, 2000), now);
+                    let (text, limit) = (String::from_utf16_lossy(&[c]), o.limit);
+                    self.edit_option(|f| f.insert(&text, limit), now);
                 }
             }
         }
@@ -525,7 +670,7 @@ impl App {
         let Some(Row::Item(Item { editor: Editor::Range { min, max, step, value, set, .. }, .. })) = rows.get(row) else { return };
         let Some(o) = &self.options else { return };
         let Some((r, _)) = o.hits.iter().find(|h| h.1 == Hit::Slide(row)) else { return };
-        let share = ((x - r.x - 9.0) / (r.w - 18.0)).clamp(0.0, 1.0);
+        let share = ((x - r.x - look::SLIDER.1 / 2.0) / (r.w - look::SLIDER.1)).clamp(0.0, 1.0);
         let n = *min + (((max - min) as f32 * share / *step as f32).round() as i32) * step;
         let n = n.clamp(*min, *max);
         if n != *value {
@@ -543,7 +688,13 @@ impl App {
             _ => return,
         };
         if o.typing != Some(to) {
-            if let (Typing::Row(row), true) = (to, true) {
+            o.limit = 2000;
+            if let Typing::Row(row) = to {
+                match rows.get(row) {
+                    Some(Row::Item(Item { editor: Editor::Color { .. }, .. })) => o.limit = 7,
+                    Some(Row::Item(Item { editor: Editor::Secret { .. }, .. })) => o.limit = 1000,
+                    _ => {}
+                }
                 let text = match rows.get(row) {
                     Some(Row::Item(Item { editor: Editor::Entry { now, .. } | Editor::Lines { now, .. } | Editor::Text { now, .. } | Editor::Color { now, .. } | Editor::Ask { now, .. }, .. })) => now.clone(),
                     Some(Row::Item(Item { editor: Editor::Secret { id, .. }, .. })) => self.fields.get(id).map_or(String::new(), |f| f.text.clone()),
@@ -564,10 +715,10 @@ impl App {
         if let Some((r, lines)) = o.typing_box() {
             let hidden = o.covered();
             let text = o.active().map(|f| shown(&f.text, hidden).into_owned()).unwrap_or_default();
-            if let Ok(l) = self.gfx().layout(&text, &entry_text(WHITE, lines), if lines { r.w - 20.0 } else { 100_000.0 }, 100_000.0)
+            if let Ok(l) = self.gfx().layout(&text, &o.typing_text(lines), if lines { r.w } else { 100_000.0 }, 100_000.0)
                 && let Some(f) = o.active()
             {
-                let (x, y) = if lines { (m.0 - r.x - 10.0, m.1 - r.y - 8.0 + f.shift) } else { (m.0 - r.x - 10.0 + f.shift, 5.0) };
+                let (x, y) = if lines { (m.0 - r.x, m.1 - r.y + f.shift) } else { (m.0 - r.x + f.shift, 5.0) };
                 f.point(&l, x, y, extend);
             }
         }
@@ -576,29 +727,38 @@ impl App {
 
     fn edit_option(&mut self, f: impl FnOnce(&mut Field), now: f64) {
         let Some(mut o) = self.options.take() else { return };
-        let (place, hidden) = (o.typing_box(), o.covered());
+        let (place, hidden, before) = (o.typing_box(), o.covered(), o.find.text.clone());
+        let style = place.map(|(_, lines)| o.typing_text(lines));
         if let Some(field) = o.active() {
             f(field);
-            if let Some((r, lines)) = place
-                && let Ok(l) = self.gfx().layout(&shown(&field.text, hidden), &entry_text(WHITE, lines), if lines { r.w - 20.0 } else { 100_000.0 }, 100_000.0)
+            if let (Some((r, lines)), Some(style)) = (place, style)
+                && let Ok(l) = self.gfx().layout(&shown(&field.text, hidden), &style, if lines { r.w } else { 100_000.0 }, 100_000.0)
             {
-                field.follow(&l, r.w - 20.0, r.h - 16.0, lines);
+                field.follow(&l, r.w, r.h, lines);
             }
         }
         (o.typed, o.dirty) = (now, true);
-        match o.typing {
-            Some(Typing::Find) => {
-                let words: Vec<String> = o.find.text.to_lowercase().split_whitespace().map(str::to_owned).collect();
-                self.options = Some(o);
-                let found = (!words.is_empty()).then(|| self.search(&words));
-                if let Some(o) = &mut self.options {
-                    (o.found, o.rail) = (found, 0.0);
-                }
-                return;
-            }
-            _ => {}
-        }
+        // Yang dicari berubah; memindahkan kursor saja tidak mengubah hasilnya.
+        let words = (o.typing == Some(Typing::Find) && o.find.text != before).then(|| o.find.text.to_lowercase());
         self.options = Some(o);
+        if let Some(words) = words {
+            let words: Vec<String> = words.split_whitespace().map(str::to_owned).collect();
+            let found = (!words.is_empty()).then(|| self.search(&words));
+            if let Some(o) = &mut self.options {
+                if found.is_none() {
+                    o.clear_find();
+                }
+                (o.found, o.picked, o.rail) = (found, None, 0.0);
+            }
+        }
+    }
+
+    /// Kursor naik atau turun satu baris.
+    fn move_line(&mut self, down: bool, extend: bool, now: f64) {
+        let Some((o, (r, _))) = self.options.as_ref().and_then(|o| Some((o, o.typing_box()?))) else { return };
+        if let Ok(l) = self.gfx().layout(&o.field.text, &o.typing_text(true), r.w, 100_000.0) {
+            self.edit_option(|f| f.vertical(&l, down, extend), now);
+        }
     }
 
     /// Semua baris di semua bagian yang memuat kata-katanya.
@@ -614,8 +774,8 @@ impl App {
             }
             for r in sections::build(self, i) {
                 let label = match r {
-                    Row::Header(h) if h != s.title => h.to_owned(),
-                    Row::Item(x) if !x.label.is_empty() => x.label,
+                    Row::Header(h) if h != s.title => t(h),
+                    Row::Item(x) if !x.label.is_empty() && !x.plain && !matches!(x.editor, Editor::Text { .. } | Editor::Lines { .. }) => x.label,
                     _ => continue,
                 };
                 if fits(&label) && !all.contains(&(i, Some(label.clone()))) {
@@ -663,36 +823,45 @@ impl App {
         if self.focus_key(k, now) {
             return;
         }
-        let (ctrl, shift) = (keys::held(VK_CONTROL), keys::held(VK_SHIFT));
+        let (ctrl, shift, length) = (keys::held(VK_CONTROL), keys::held(VK_SHIFT), self.ms(170.0));
         let Some(o) = &mut self.options else { return };
         o.dirty = true;
         if ctrl && k == VK_F {
             self.commit();
             if let Some(o) = &mut self.options {
-                (o.typing, o.typed) = (Some(Typing::Find), now);
+                (o.typing, o.typed, o.limit) = (Some(Typing::Find), now, 2000);
                 o.find.all();
             }
             return;
         }
         if k == VK_ESCAPE {
-            if o.menu.take().is_some() {
+            if let Some(s) = o.sort.as_mut().filter(|s| s.held()) {
+                s.release(false, now, |_| length);
+            } else if o.menu.take().is_some() {
                 o.typing = None;
             } else if o.typing == Some(Typing::Find) && !o.find.text.is_empty() {
-                o.find.set("");
-                o.found = None;
+                o.clear_find();
             } else {
                 o.typing = None;
             }
             return;
         }
+        let limit = o.limit;
         let lines = matches!(o.typing_box(), Some((_, true)));
-        let hwnd = o.frame.hwnd;
         match k {
-            VK_RETURN if o.typing == Some(Typing::Find) => {
-                if o.found.as_ref().is_some_and(|f| !f.is_empty()) {
-                    self.run_option(Hit::Found(0), now);
+            // Membuka yang teratas di daftarnya; panah bawah sekaligus pindah ke sana.
+            VK_RETURN | VK_DOWN if o.typing == Some(Typing::Find) => {
+                let first = match &o.found {
+                    Some(f) if f.is_empty() => return,
+                    Some(_) => Hit::Found(0),
+                    None => Hit::Section(0),
+                };
+                if k == VK_DOWN {
+                    (o.typing, o.at, o.seek, o.quiet) = (None, Some(first), true, false);
                 }
+                self.run_option(first, now);
             }
+            VK_UP | VK_DOWN if lines => self.move_line(k == VK_DOWN, shift, now),
             VK_RETURN if !lines => {
                 let pressed = o.typing.filter(|_| o.covered() || o.sends);
                 self.commit();
@@ -700,22 +869,9 @@ impl App {
                     self.run_option(Hit::Button(row, 0), now);
                 }
             }
-            VK_RETURN => self.edit_option(|f| f.insert("\n", 2000), now),
+            VK_RETURN => self.edit_option(|f| f.insert("\n", limit), now),
             VK_A if ctrl => self.edit_option(Field::all, now),
-            VK_C | VK_X if ctrl && o.covered() => {}
-            VK_C | VK_X if ctrl => {
-                if let Some(f) = o.active().filter(|f| !f.chosen().is_empty()) {
-                    shell::copy(hwnd, f.chosen());
-                    if k == VK_X {
-                        self.edit_option(|f| f.insert("", 2000), now);
-                    }
-                }
-            }
-            VK_V if ctrl => {
-                let text = shell::paste(hwnd);
-                let text = if lines { text } else { text.replace('\n', " ") };
-                self.edit_option(|f| f.insert(&text, 2000), now);
-            }
+            VK_C | VK_X | VK_V if ctrl => self.clip_option(k, now),
             VK_BACK => self.edit_option(|f| f.erase(if ctrl { Go::WordLeft } else { Go::Left }), now),
             VK_DELETE => self.edit_option(|f| f.erase(if ctrl { Go::WordRight } else { Go::Right }), now),
             VK_LEFT => self.edit_option(|f| f.go(if ctrl { Go::WordLeft } else { Go::Left }, shift), now),
@@ -726,21 +882,42 @@ impl App {
         }
     }
 
+    /// Menyalin, memotong, atau menempel di kolom yang sedang diketik.
+    fn clip_option(&mut self, k: VIRTUAL_KEY, now: f64) {
+        let Some(o) = &mut self.options else { return };
+        let (hwnd, limit, lines, covered) = (o.frame.hwnd, o.limit, matches!(o.typing_box(), Some((_, true))), o.covered());
+        if k == VK_V {
+            let text = shell::paste(hwnd);
+            let text = if lines { text } else { text.replace('\n', " ") };
+            return self.edit_option(|f| f.insert(&text, limit), now);
+        }
+        if let Some(f) = o.active().filter(|f| !covered && !f.chosen().is_empty()) {
+            shell::copy(hwnd, f.chosen());
+            if k == VK_X {
+                self.edit_option(|f| f.insert("", limit), now);
+            }
+        }
+    }
+
     fn run_option(&mut self, hit: Hit, now: f64) {
-        let rows = self.option_rows();
+        let (rows, length) = (self.option_rows(), self.ms(245.0));
         let Some(o) = &mut self.options else { return };
         o.dirty = true;
         let item = |row: usize| rows.get(row).and_then(|r| if let Row::Item(i) = r { Some(i) } else { None });
         match hit {
-            Hit::Section(i) => (o.section, o.scroll, o.menu) = (i, 0.0, None),
+            // Bagian yang sudah terbuka tidak dibuka lagi, jadi gulirannya tetap.
+            Hit::Section(i) if i != o.section => o.show(i, now, length),
+            Hit::Section(_) => {}
             Hit::Found(i) => {
                 let Some((section, row)) = o.found.as_ref().and_then(|f| f.get(i)).cloned() else { return };
-                (o.section, o.scroll, o.menu) = (section, 0.0, None);
-                o.mark = row.map(|r| (r, now + 1700.0));
+                if o.picked.replace(i) != Some(i) {
+                    o.show(section, now, length);
+                    o.mark = row.map(|row| Mark { row, until: now + Mark::LONG, reached: false });
+                }
             }
             Hit::ClearFind => {
-                o.find.set("");
-                o.found = None;
+                o.clear_find();
+                (o.typing, o.typed) = (Some(Typing::Find), now);
             }
             Hit::Away => (o.menu, o.typing) = (None, None),
             Hit::Undo => {
@@ -764,7 +941,7 @@ impl App {
                 Some(Editor::Listed { switch, .. }) => self.order(*switch),
                 _ => {}
             },
-            Hit::Open(row) => o.menu = if o.menu.is_some_and(|m| m.0 == row) { None } else { Some((row, 0.0, 0.0)) },
+            Hit::Open(row) => o.menu = if o.menu.as_ref().is_some_and(|m| m.row == row) { None } else { Some(Menu::new(row)) },
             Hit::Pick(row, n) => {
                 o.menu = None;
                 if let Some(Editor::Choice { options, .. }) = item(row).map(|i| &i.editor)
@@ -805,24 +982,11 @@ impl App {
                 }
             }
             Hit::Call(c) => self.order(c),
-            Hit::Find | Hit::Type(_) | Hit::Slide(_) | Hit::Grip(_) => {}
+            Hit::Find | Hit::Type(_) | Hit::Slide(_) | Hit::Grip(_) | Hit::Row(_) | Hit::Bar(_) | Hit::Lid => {}
         }
     }
 
-    /// Baris dilepas di tempat baru.
-    fn drop_row(&mut self, row: usize, y: f32) {
-        let rows = self.option_rows();
-        let grip = |r: &Row| if let Row::Item(Item { grip: Some((l, Some(i))), .. }) = r { Some((*l, *i)) } else { None };
-        let Some((list, from)) = rows.get(row).and_then(grip) else { return };
-        let Some(o) = &self.options else { return };
-        // Tempat barunya adalah baris terakhir yang titik tengahnya sudah dilewati.
-        let to = rows.iter().zip(&o.rows_at).filter_map(|(r, at)| grip(r).filter(|g| g.0 == list).map(|g| (g.1, at.cy()))).filter(|(i, mid)| if *i < from { y < *mid } else { y > *mid }).map(|(i, _)| i);
-        let to: Vec<usize> = to.collect();
-        let to = to.iter().copied().filter(|i| *i < from).min().or_else(|| to.iter().copied().filter(|i| *i > from).max()).unwrap_or(from);
-        if to != from {
-            self.move_row(list, from, to);
-        }
-    }
+    /// Memindah isi daftarnya ke urutan baru.
     fn move_row(&mut self, list: List, from: usize, to: usize) {
         fn shift<T>(v: &mut Vec<T>, from: usize, to: usize) {
             let x = v.remove(from);
@@ -840,666 +1004,190 @@ impl App {
     }
 }
 
-pub fn entry_text(c: Color, lines: bool) -> Txt {
-    let t = Txt::new(13.5, c).wrap().top();
-    if lines { t } else { Txt { wrap: true, ..t } }
+/// Tulisan di kolom ketik.
+fn entry_text(c: Color, lines: bool) -> Txt {
+    let t = word(13.5, c).top();
+    if lines { t.wrap() } else { t }
 }
-
-impl Options {
-    pub fn wake(&self, now: f64) -> Option<f64> {
-        let caret = self.typing.map(|_| now + 530.0 - (now - self.typed) % 530.0);
-        [caret, self.said.as_ref().map(|s| s.1), self.mark.as_ref().map(|m| m.1)].into_iter().flatten().reduce(f64::min)
-    }
-    fn tick(&mut self, now: f64) {
-        if self.said.as_ref().is_some_and(|s| now >= s.1) {
-            (self.said, self.dirty) = (None, true);
-        }
-        if self.mark.as_ref().is_some_and(|m| now >= m.1) {
-            (self.mark, self.dirty) = (None, true);
-        }
-        self.dirty |= self.typing.is_some();
-    }
-    /// Setelan berubah dari tempat lain, misalnya notch yang digeser.
-    pub fn stale(&mut self) {
-        self.dirty = true;
-    }
-    fn hit(&self, m: (f32, f32)) -> Option<Hit> {
-        self.hits.iter().rev().find(|h| h.0.has(m)).map(|h| h.1)
-    }
-    fn over(&self, r: Rect) -> bool {
-        self.mouse.is_some_and(|m| r.has(m)) && self.menu.is_none()
-    }
-    fn active(&mut self) -> Option<&mut Field> {
-        Some(if self.typing? == Typing::Find { &mut self.find } else { &mut self.field })
-    }
-    /// Yang sedang diketik rahasia.
-    fn covered(&self) -> bool {
-        self.hidden && matches!(self.typing, Some(Typing::Row(_)))
-    }
-    fn typing_box(&self) -> Option<(Rect, bool)> {
-        let r = match self.typing? {
-            Typing::Find => self.hits.iter().find(|h| h.1 == Hit::Find)?.0,
-            Typing::Row(r) => self.entries.iter().find(|e| e.0 == r)?.1,
-        };
-        Some((r, r.h > 60.0))
-    }
-    fn wheel(&mut self, by: f32) {
-        self.dirty = true;
-        if let Some((_, at, most)) = &mut self.menu {
-            *at = (*at - by * 66.0).clamp(0.0, *most);
-        } else if self.mouse.is_some_and(|m| m.0 < self.rail_width()) {
-            self.rail = (self.rail - by * 60.0).clamp(0.0, self.rail_most);
-        } else {
-            self.scroll = (self.scroll - by * 72.0).clamp(0.0, self.most);
-        }
-    }
-    fn rail_width(&self) -> f32 {
-        if self.frame.size().0 as f32 / self.frame.scale() < 840.0 { 213.0 } else { 252.0 }
-    }
-
-    // ---------------------------------------------------------------- menggambar
-
-    fn draw(&mut self, app: &App, s: &Surface, now: f64) -> windows::core::Result<()> {
-        let (g, k) = (app.gfx(), self.frame.scale());
-        let look = Look::of(app.th.light, hex(&app.set.accent));
-        g.begin(s)?;
-        g.place(k, 0.0, 0.0);
-        self.hits.clear();
-        self.entries.clear();
-        let all = rect(0.0, 0.0, s.w as f32 / k, s.h as f32 / k);
-        g.fill(all, 0.0, look.desk.1);
-        g.fade_fill(all, 0.0, look.desk.0, look.desk.1);
-        let mut main = all;
-        let side = main.cut_left(self.rail_width());
-        self.draw_side(app, &look, side, now);
-
-        let status = main.cut_bottom(56.0);
-        let inner = main.w.min(888.0);
-        let x = main.x + (main.w - inner) / 2.0;
-        g.text(&t(SECTIONS[self.section].title), rect(x + 29.0, 15.0, inner - 55.0, 38.0), Txt::new(27.0, look.ink).bold());
-        main.cut_top(68.0);
-        let rows = sections::build(app, self.section);
-        let width = (main.w - 52.0).min(836.0);
-        let sheet = rect(main.x + (main.w - width) / 2.0, main.y, width, main.h);
-        g.clip(main);
-        let before = self.hits.len();
-        self.room = (main.y, main.bottom());
-        let tall = self.draw_rows(app, &look, &rows, rect(sheet.x, sheet.y - self.scroll, sheet.w, sheet.h), now);
-        self.ring(g, &look, before);
-        // Yang tergulir keluar tidak bisa diklik.
-        for h in &mut self.hits[before..] {
-            h.0 = h.0.cross(&main);
-        }
-        g.unclip();
-        self.most = (tall + 24.0 - main.h).max(0.0);
-        if self.scroll > self.most {
-            (self.scroll, self.dirty) = (self.most, true);
-        }
-        self.follow(main);
-        if let Some((label, _)) = &self.mark
-            && let Some(at) = rows.iter().position(|r| matches!(r, Row::Item(i) if i.label == *label) || matches!(r, Row::Header(h) if h == label))
-        {
-            let r = self.rows_at[at];
-            let want = (r.y + self.scroll - main.y - 32.0).clamp(0.0, self.most);
-            if (want - self.scroll).abs() > 1.0 && (r.y < main.y || r.bottom() > main.bottom()) {
-                (self.scroll, self.dirty) = (want, true);
-            }
-        }
-        if self.most > 0.0 {
-            let bar = (main.h * main.h / (main.h + self.most)).max(30.0);
-            g.fill(rect(main.right() - 7.0, main.y + (main.h - bar) * self.scroll / self.most, 4.0, bar), 2.0, look.muted.fade(0.55));
-        }
-        let before = self.hits.len();
-        self.draw_status(app, &look, status);
-        self.ring(g, &look, before);
-        self.draw_menu(g, &look, &rows, all);
-        g.end()
-    }
-
-    fn draw_side(&mut self, app: &App, look: &Look, r: Rect, now: f64) {
-        let g = app.gfx();
-        g.fade_fill(r, 0.0, look.side.0, look.side.1);
-        g.fill(rect(r.right() - 1.0, 0.0, 1.0, r.h), 0.0, look.hair);
-        let icon = rect(20.0, 16.0, 36.0, 36.0);
-        g.fade_fill(icon, 10.0, rgb(0x2A2D35), rgb(0x0E0F12));
-        g.logo(icon.x + 7.0, icon.y + 7.0, 22.0, look.accent);
-        g.text("HanzDeck", rect(67.0, 16.0, r.w - 70.0, 36.0), Txt::new(23.0, look.ink).bold());
-
-        let find = rect(15.0, 68.0, r.w - 30.0, 36.0);
-        let typing = self.typing == Some(Typing::Find);
-        g.fill(find, 10.0, look.field);
-        g.frame(find.inset(0.5, 0.5), 10.0, if typing { look.mark } else { look.rim }, 1.0);
-        g.text("\u{E721}", rect(find.x + 10.0, find.y, 16.0, find.h), Txt::icon(14.0, look.muted));
-        let inner = rect(find.x + 33.0, find.y, find.w - 66.0, find.h);
-        self.hits.push((find, Hit::Find));
-        if self.find.text.is_empty() {
-            g.text(&t("Cari pengaturan"), inner, Txt::new(13.0, look.muted));
-            if r.w > 220.0 && !typing {
-                g.text("Ctrl+F", rect(find.right() - 50.0, find.y, 40.0, find.h), Txt::new(11.0, look.muted).right());
-            }
-        } else {
-            let clear = rect(find.right() - 32.0, find.y + 3.0, 28.0, 30.0);
-            g.text("\u{E711}", clear, Txt::icon(12.0, look.ink));
-            self.hits.push((clear, Hit::ClearFind));
-            self.tell(clear, || t("Bersihkan"));
-        }
-        let caret = typing.then_some(now - self.typed);
-        draw_field(g, look, &self.find, inner, false, false, caret);
-
-        let mut list = rect(12.0, 116.0, r.w - 21.0, r.h - 126.0);
-        g.clip(list);
-        let (top, view) = (list.y, list);
-        list.y -= self.rail;
-        let item = |this: &mut Options, y: f32, title: &str, hint: Option<&str>, icon: (&str, &str), chosen: bool, hit: Hit| -> f32 {
-            let h = if hint.is_some() { 50.0 } else { 35.0 };
-            let b = rect(list.x, y + 1.0, list.w - 9.0, h);
-            if chosen {
-                g.fill(b, 10.0, look.chosen);
-                g.frame(b.inset(0.5, 0.5), 10.0, look.edge, 1.0);
-            } else if this.over(b) {
-                g.fill(b, 10.0, look.wash);
-            }
-            tile(g, rect(b.x + 10.0, b.cy() - 11.5, 23.0, 23.0), icon);
-            let text = rect(b.x + 43.0, b.y, b.w - 50.0, b.h);
-            match hint {
-                Some(h) => {
-                    g.text(title, rect(text.x, b.cy() - 19.0, text.w, 20.0), Txt::new(13.5, look.ink));
-                    g.text(h, rect(text.x, b.cy() + 1.0, text.w, 17.0), Txt::new(12.0, look.muted));
-                }
-                None => g.text(title, text, Txt::new(13.5, look.ink)),
-            }
-            this.hits.push((b.cross(&view), hit));
-            if this.at == Some(hit) && std::mem::take(&mut this.seek) && (b.y < view.y || b.bottom() > view.bottom()) {
-                let to = if b.y < view.y { this.rail - (view.y + 8.0 - b.y) } else { this.rail + b.bottom() - view.bottom() + 8.0 };
-                (this.rail, this.dirty) = (to.max(0.0), true);
-            }
-            y + h + 2.0
-        };
-        let mut y = list.y;
-        match self.found.clone() {
-            Some(found) => {
-                if found.is_empty() {
-                    g.text(&t("Tidak ada yang cocok."), rect(list.x + 10.0, y, list.w, 30.0), Txt::new(12.0, look.muted).bold());
-                }
-                for (i, (section, row)) in found.iter().enumerate() {
-                    let s = &SECTIONS[*section];
-                    let chosen = *section == self.section && self.mark.as_ref().map(|m| &m.0) == row.as_ref();
-                    let title = t(s.title);
-                    y = item(self, y, row.as_deref().unwrap_or(&title), row.as_ref().map(|_| title.as_str()), s.icon, chosen, Hit::Found(i));
-                }
-            }
-            None => {
-                let mut group = "";
-                for (i, s) in SECTIONS.iter().enumerate().filter(|s| sections::filled(app, s.1.title)) {
-                    if s.group != group {
-                        group = s.group;
-                        g.text(&t(group), rect(list.x + 11.0, y + 11.0, list.w - 20.0, 18.0), Txt::new(12.0, look.ink.fade(0.75)).bold());
-                        y += 34.0;
-                    }
-                    y = item(self, y, &t(s.title), None, s.icon, i == self.section, Hit::Section(i));
-                }
-            }
-        }
-        self.rail_most = (y + self.rail - top - view.h).max(0.0);
-        self.ring(g, look, 0);
-        g.unclip();
-    }
-
-    fn draw_status(&mut self, app: &App, look: &Look, r: Rect) {
-        let g = app.gfx();
-        g.fill(rect(r.x, r.y, r.w, 1.0), 0.0, look.hair);
-        let w = (r.w - 48.0).min(840.0);
-        let mut line = rect(r.x + (r.w - w) / 2.0, r.y + 1.0, w, r.h - 1.0);
-        let reset = line.cut_right(button_width(g, "Pulihkan bawaan")).center(button_width(g, "Pulihkan bawaan"), 31.0);
-        self.button(g, look, reset, "Pulihkan bawaan", Hit::Reset, true);
-        if self.undo.is_some() {
-            line.cut_right(8.0);
-            let w = button_width(g, "Urungkan");
-            let b = line.cut_right(w).center(w, 31.0);
-            self.button(g, look, b, "Urungkan", Hit::Undo, true);
-        }
-        let failed = app.unsaved;
-        g.text(if failed { "\u{E7BA}" } else { "\u{E73E}" }, line.cut_left(18.0), Txt::icon(15.0, if failed { look.ink } else { look.mark }));
-        line.cut_left(9.0);
-        let text = match &self.said {
-            _ if failed => t("Pengaturan berlaku, tetapi gagal disimpan. Periksa ruang disk atau izin folder."),
-            Some((s, _)) => s.clone(),
-            None => t("Perubahan langsung berlaku dan tersimpan otomatis."),
-        };
-        g.text(&text, line, Txt::new(12.5, look.muted).wrap());
-    }
-
-    fn button(&mut self, g: &Gfx, look: &Look, r: Rect, label: &str, hit: Hit, on: bool) {
-        draw_button(g, look, r, label, on, on && self.pressed == Some(hit), on && self.over(r), false);
-        if on {
-            self.hits.push((r, hit));
-        }
-    }
-
-    /// Menggambar semua baris dan mengembalikan tinggi isinya.
-    fn draw_rows(&mut self, app: &App, look: &Look, rows: &[Row], r: Rect, now: f64) -> f32 {
-        let g = app.gfx();
-        let mut y = r.y;
-        self.rows_at.clear();
-        // Tinggi tiap lembar dihitung dulu, karena latarnya digambar sebelum isinya.
-        let live = |i: usize| (self.typing == Some(Typing::Row(i))).then_some(self.field.text.as_str());
-        let heights: Vec<f32> = rows.iter().enumerate().map(|(i, x)| row_height(g, x, r.w, live(i))).collect();
-        let mut first = true;
-        for (i, row) in rows.iter().enumerate() {
-            match row {
-                Row::Preview => {
-                    self.draw_preview(app, rect(r.x, y, r.w, 106.0), now);
-                    self.rows_at.push(rect(r.x, y, r.w, 106.0));
-                    y += 122.0;
-                }
-                Row::Header(title) => {
-                    // Judul pertama yang sama dengan judul halamannya tidak perlu diulang.
-                    let shown = !first || *title != SECTIONS[self.section].title;
-                    let at = y;
-                    if !first {
-                        y += 4.0;
-                    }
-                    if shown {
-                        y += if first { 0.0 } else { 22.0 };
-                        g.text(&t(title), rect(r.x + 3.0, y, r.w, 22.0), Txt::new(16.0, look.ink).bold());
-                        y += 31.0;
-                    } else if !first {
-                        y += 12.0;
-                    }
-                    self.rows_at.push(rect(r.x, at, r.w, y - at));
-                    first = false;
-                    let tall: f32 = rows[i + 1..].iter().zip(&heights[i + 1..]).take_while(|(x, _)| !matches!(x, Row::Header(_))).map(|x| x.1).sum();
-                    let sheet = rect(r.x, y, r.w, tall + 8.0);
-                    g.fade_fill(sheet, 15.0, look.sheet.0, look.sheet.1);
-                    g.frame(sheet.inset(0.5, 0.5), 15.0, look.rim, 1.0);
-                    y += 4.0;
-                }
-                Row::Note(text) => {
-                    let top = if matches!(rows.get(i.wrapping_sub(1)), Some(Row::Header(_))) { 9.0 } else { 0.0 };
-                    g.text(text, rect(r.x + 17.0, y + top, (r.w - 34.0).min(620.0), heights[i]), Txt::new(12.5, look.muted).wrap().top());
-                    self.rows_at.push(rect(r.x, y, r.w, heights[i]));
-                    y += heights[i];
-                }
-                Row::Warn(text) => {
-                    g.text(text, rect(r.x + 17.0, y - 6.0, r.w - 34.0, heights[i]), Txt::new(12.5, ORANGE).wrap().top());
-                    self.rows_at.push(rect(r.x, y, r.w, heights[i]));
-                    y += heights[i];
-                }
-                Row::Item(item) => {
-                    let mut at = rect(r.x + 17.0, y, r.w - 34.0, heights[i]);
-                    self.rows_at.push(at);
-                    y += heights[i];
-                    if at.bottom() < 0.0 || at.y > 4000.0 {
-                        continue;
-                    }
-                    if let Some((_, y)) = self.sorting.filter(|s| s.0 == i) {
-                        at.y = y - at.h / 2.0;
-                        g.fill(at.inset(-8.0, 1.0), 10.0, look.menu);
-                    } else if !matches!(rows.get(i.wrapping_sub(1)), Some(Row::Header(_))) && !matches!(item.editor, Editor::Text { .. }) {
-                        g.fill(rect(at.x, at.y, at.w, 1.0), 0.0, look.hair);
-                    }
-                    if self.mark.as_ref().is_some_and(|m| m.0 == item.label) {
-                        let left = ((self.mark.as_ref().map_or(0.0, |m| m.1) - now) / 1150.0).clamp(0.0, 1.0) as f32;
-                        g.fill(at.inset(-8.0, 1.0), 10.0, look.accent.fade(0.25 * left));
-                        self.dirty = true;
-                    }
-                    self.draw_item(app, look, i, item, at, now);
-                }
-            }
-        }
-        y - r.y + 4.0
-    }
-
-    fn draw_item(&mut self, app: &App, look: &Look, i: usize, item: &Item, mut at: Rect, now: f64) {
-        let g = app.gfx();
-        if let Editor::Drawn { part, what, wide, tall } = &item.editor {
-            let b = if *wide > 0.0 { rect(at.right() - wide, at.y + 10.0, *wide, tall(*wide)) } else { at };
-            let paper = Paper { g, look, mouse: self.mouse.filter(|_| self.menu.is_none()), pressed: self.pressed, room: self.room, tip: RefCell::default() };
-            let spots = app.parts.iter().flatten().find(|p| p.name() == *part).map_or(vec![], |p| p.drawn(app, &paper, what, b));
-            self.hits.extend(spots.into_iter().map(|(r, call)| (r, Hit::Call(call))));
-            self.tip = paper.tip.into_inner().or(self.tip.take());
-            at.w -= wide + 16.0;
-            return g.text(&item.label, at, Txt::new(14.0, look.ink).wrap());
-        }
-        if let Editor::Lines { now: text, .. } = &item.editor {
-            let b = at.inset(0.0, 8.0);
-            return self.draw_entry(g, look, i, text, "", b, now);
-        }
-        if let Editor::Text { now: text, .. } = &item.editor {
-            g.text(&item.label, at.cut_top(TITLE), Txt::new(14.0, look.ink));
-            at.cut_bottom(10.0);
-            return self.draw_entry(g, look, i, text, "", at, now);
-        }
-        if let Editor::Ask { now: text, enabled, button, .. } = &item.editor {
-            let b = rect(at.x, at.y + 10.0, at.w, 33.0);
-            let wide = button_width(g, button.0);
-            self.draw_entry(g, look, i, text, "", rect(b.x, b.y, b.w - wide - 8.0, b.h), now);
-            if !enabled {
-                self.hits.pop();
-            }
-            return self.button(g, look, rect(b.right() - wide, b.y + 1.0, wide, 31.0), button.0, Hit::Button(i, 0), *enabled);
-        }
-        let side = editor_width(g, &item.editor, at.w);
-        let editor = at.cut_right(side);
-        if let Some(value) = &item.value {
-            let w = g.width(value, Txt::new(13.0, look.muted)).min(200.0) + 1.0;
-            at.cut_right(10.0);
-            let b = at.cut_right(w);
-            g.text(value, b, Txt::new(13.0, look.muted));
-            self.tell_of(item, VALUE, b);
-        }
-        at.cut_right(16.0);
-        if let Some((_, index)) = item.grip {
-            let b = at.cut_left(26.0);
-            if index.is_some() {
-                g.text("\u{E76F}", rect(b.x - 2.0, b.y, 20.0, b.h), Txt::icon(13.0, look.muted));
-                self.hits.push((b, Hit::Grip(i)));
-                self.tell(b, || t("Tahan lalu geser untuk mengurutkan. Dengan keyboard, tekan panah atas atau bawah."));
-            }
-        }
-        if let Some(icon) = item.icon {
-            let b = at.cut_left(42.0);
-            tile(g, rect(b.x, b.cy() - 16.0, 32.0, 32.0), icon);
-        }
-        if let Some(c) = item.dot {
-            g.dot(at.x + 5.0, at.cy(), 5.0, c);
-            at.cut_left(20.0);
-        }
-        let label = Txt::new(14.0, look.ink).wrap();
-        match item.about() {
-            None => g.text(&item.label, at, label),
-            Some(note) => {
-                let (a, b) = (g.measure(&item.label, label.bold(), at.w).1, g.measure(note, Txt::new(12.5, look.muted).wrap(), at.w).1);
-                let top = at.cy() - (a + b + 2.0) / 2.0;
-                g.text(&item.label, rect(at.x, top, at.w, a), label.bold().top());
-                g.text(note, rect(at.x, top + a + 2.0, at.w, b), Txt::new(12.5, look.muted).wrap().top());
-            }
-        }
-        let mid = editor.cy();
-        match &item.editor {
-            Editor::Switch { on, enabled, .. } | Editor::Turn { on, enabled, .. } => self.draw_switch(g, look, rect(editor.right() - 46.0, mid - 13.0, 46.0, 26.0), *on, *enabled, i),
-            Editor::Startup(on) => self.draw_switch(g, look, rect(editor.right() - 46.0, mid - 13.0, 46.0, 26.0), *on, true, i),
-            Editor::Listed { on, .. } => {
-                let b = rect(editor.x, mid - 14.0, 30.0, 28.0);
-                self.button(g, look, b, "", Hit::Button(i, 0), true);
-                g.text("\u{E74D}", b, Txt::icon(12.0, look.ink));
-                self.tell(b, || t("Hapus"));
-                self.draw_switch(g, look, rect(editor.right() - 46.0, mid - 13.0, 46.0, 26.0), *on, true, i);
-            }
-            Editor::Choice { options, now } => {
-                let b = rect(editor.x, mid - 16.5, editor.w, 33.0);
-                g.fade_fill(b, 8.0, look.button.0, look.button.1);
-                g.frame(b.inset(0.5, 0.5), 8.0, if self.menu.is_some_and(|m| m.0 == i) { look.mark } else { look.rim }, 1.0);
-                if self.over(b) {
-                    g.fill(b, 8.0, look.wash);
-                }
-                let text = now.and_then(|n| options.get(n)).map_or("", |o| &o.0);
-                g.text(text, rect(b.x + 11.0, b.y, b.w - 40.0, b.h), Txt::new(13.5, look.ink));
-                g.text("\u{E70D}", rect(b.right() - 28.0, b.y, 18.0, b.h), Txt::icon(10.0, look.muted));
-                self.hits.push((b, Hit::Open(i)));
-            }
-            Editor::Range { min, max, value, show, enabled, .. } => {
-                let share = if *enabled { 1.0 } else { 0.4 };
-                let b = rect(editor.x, mid - 16.0, 160.0, 32.0);
-                let line = b.inset(4.0, 13.5);
-                let at = b.x + 9.0 + (b.w - 18.0) * (*value - min) as f32 / (max - min).max(1) as f32;
-                g.fill(line, 2.5, look.off.fade(share));
-                g.fill(rect(line.x, line.y, at - line.x, line.h), 2.5, look.accent.fade(share));
-                let knob = if self.pressed == Some(Hit::Slide(i)) { 10.5 } else { 9.0 };
-                g.dot(at, mid, knob, WHITE.mix(look.desk.1, 1.0 - share));
-                g.circle(at, mid, knob, rgba(0, 0x38), 1.0);
-                g.text(&show(*value), rect(b.right() + 6.0, b.y, editor.right() - b.right() - 6.0, b.h), Txt::new(13.0, look.ink.fade(share)).bold().right());
-                if *enabled {
-                    self.hits.push((b, Hit::Slide(i)));
-                }
-            }
-            Editor::Press { label, on, .. } => self.button(g, look, rect(editor.x, mid - 15.5, editor.w, 31.0), label, Hit::Button(i, 0), *on),
-            Editor::Buttons(all) => {
-                let mut x = editor.x;
-                for (n, (label, _)) in all.iter().enumerate() {
-                    let w = button_width(g, label);
-                    let b = rect(x, mid - 15.5, w, 31.0);
-                    self.button(g, look, b, label, Hit::Button(i, n), true);
-                    self.tell_of(item, n, b);
-                    if *label == "\u{E74D}" {
-                        self.tell(b, || t("Hapus"));
-                    }
-                    x += w + 8.0;
-                }
-            }
-            Editor::Accent(now) => {
-                for (n, (c, name)) in crate::settings::ACCENTS.iter().enumerate() {
-                    let b = rect(editor.x + n as f32 * 40.0 + 6.0, mid - 17.0, 34.0, 34.0);
-                    g.dot(b.cx(), b.cy(), 12.5, hex(c));
-                    if n == *now {
-                        g.circle(b.cx(), b.cy(), 15.5, look.ink, 2.0);
-                    }
-                    self.hits.push((b, Hit::Accent(i, n)));
-                    self.tell(b, || t(name));
-                }
-            }
-            Editor::Color { now: text, .. } => {
-                for (n, (name, c)) in BACK.iter().enumerate() {
-                    let b = rect(editor.x + n as f32 * 36.0, editor.y + 10.0, 32.0, 32.0);
-                    g.fill(b, 9.0, hex(c));
-                    g.frame(b.inset(0.5, 0.5), 9.0, look.rim, 1.0);
-                    if c.eq_ignore_ascii_case(text) {
-                        g.frame(b.inset(-2.0, -2.0), 11.0, look.mark, 2.0);
-                    }
-                    self.hits.push((b, Hit::Swatch(i, n)));
-                    self.tell(b, || t(name));
-                }
-                let b = rect(editor.x, editor.y + 50.0, 96.0, 33.0);
-                self.draw_entry(g, look, i, text, "", b, now);
-                self.tell(b, || t("Kode warna, misalnya #16213A"));
-            }
-            Editor::Entry { now: text, hint, .. } => self.draw_entry(g, look, i, text, hint, rect(editor.x, mid - 16.5, editor.w, 33.0), now),
-            Editor::Said(text, all) => {
-                let mut x = editor.right() - all.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>() + 8.0;
-                let b = rect(editor.x, editor.y, x - 8.0 - editor.x, editor.h);
-                g.text(text, b, Txt::new(13.5, look.ink.fade(0.72)));
-                self.tell_of(item, VALUE, b);
-                for (n, (label, _)) in all.iter().enumerate() {
-                    let w = button_width(g, label);
-                    let b = rect(x, mid - 15.5, w, 31.0);
-                    self.tell_of(item, n, b);
-                    self.button(g, look, b, label, Hit::Button(i, n), true);
-                    x += w + 8.0;
-                }
-            }
-            Editor::Secret { long, enabled, buttons, .. } => {
-                let filled = if self.typing == Some(Typing::Row(i)) { !self.field.text.is_empty() } else { *long > 0 };
-                self.draw_entry(g, look, i, &"●".repeat(*long), "", rect(editor.x, mid - 16.5, SECRET, 33.0), now);
-                if !enabled {
-                    self.hits.pop();
-                }
-                let mut x = editor.x + SECRET + 8.0;
-                for (n, (label, _)) in buttons.iter().enumerate() {
-                    let w = button_width(g, label);
-                    let b = rect(x, mid - 15.5, w, 31.0);
-                    self.tell_of(item, n, b);
-                    self.button(g, look, b, label, Hit::Button(i, n), *enabled && (n > 0 || filled));
-                    x += w + 8.0;
-                }
-            }
-            Editor::Lines { .. } | Editor::Text { .. } | Editor::Ask { .. } | Editor::Drawn { .. } | Editor::None => {}
-        }
-    }
-
-    /// Petunjuk yang muncul bila mouse diam di daerah ini.
-    fn tell(&mut self, r: Rect, text: impl FnOnce() -> String) {
-        let m = self.mouse.filter(|m| r.has(*m) && (r.x < self.rail_width() || m.1 > self.room.0 && m.1 < self.room.1));
-        if m.is_some() {
-            self.tip = Some((r, text()));
-        }
-    }
-    fn tell_of(&mut self, item: &Item, n: usize, r: Rect) {
-        if let Some((_, text)) = item.tips.iter().find(|x| x.0 == n).filter(|x| !x.1.is_empty()) {
-            self.tell(r, || text.clone());
-        }
-    }
-    fn draw_switch(&mut self, g: &Gfx, look: &Look, r: Rect, on: bool, enabled: bool, i: usize) {
-        draw_switch(g, look, r, on, enabled);
-        if enabled {
-            self.hits.push((r.inset(-6.0, -4.0), Hit::Switch(i)));
-        }
-    }
-
-    fn draw_entry(&mut self, g: &Gfx, look: &Look, i: usize, text: &str, hint: &str, r: Rect, now: f64) {
-        let typing = self.typing == Some(Typing::Row(i));
-        g.fill(r, 8.0, look.field);
-        g.frame(r.inset(0.5, 0.5), 8.0, if typing { look.mark } else { look.rim }, 1.0);
-        self.hits.push((r, Hit::Type(i)));
-        self.entries.push((i, r));
-        let lines = r.h > 60.0;
-        let inner = if lines { r.inset(10.0, 8.0) } else { r.inset(10.0, 0.0) };
-        let caret = typing.then_some(now - self.typed);
-        let mut shown = Field::default();
-        if !typing {
-            shown.set(text);
-        }
-        let (f, hidden) = if typing { (&self.field, self.hidden) } else { (&shown, false) };
-        if f.text.is_empty() {
-            g.text(hint, inner, Txt::new(13.5, look.muted));
-        }
-        draw_field(g, look, f, inner, lines, hidden, caret);
-    }
-
-    fn draw_menu(&mut self, g: &Gfx, look: &Look, rows: &[Row], all: Rect) {
-        let Some((row, at, _)) = self.menu else { return };
-        let Some(Row::Item(Item { editor: Editor::Choice { options, now }, .. })) = rows.get(row) else {
-            self.menu = None;
-            return;
-        };
-        let Some(from) = self.hits.iter().find(|h| h.1 == Hit::Open(row)).map(|h| h.0) else { return };
-        let whole = options.len() as f32 * MENU_ROW;
-        let tall = whole.min(MENU_MOST) + 10.0;
-        let w = options.iter().map(|o| g.width(&o.0, Txt::new(13.5, WHITE)) + 38.0).fold(from.w, f32::max).min(400.0);
-        let y = if from.bottom() + 4.0 + tall > all.h { (from.y - 4.0 - tall).max(4.0) } else { from.bottom() + 4.0 };
-        let b = rect((from.right() - w).max(4.0), y, w, tall);
-        self.hits.push((all, Hit::Away));
-        g.fill(b.moved(0.0, 3.0).inset(-3.0, -3.0), 14.0, rgba(0, 40));
-        g.fill(b, 11.0, look.menu);
-        g.frame(b.inset(0.5, 0.5), 11.0, look.rim, 1.0);
-        let view = b.inset(5.0, 5.0);
-        g.clip(view);
-        for (n, (label, _)) in options.iter().enumerate() {
-            let r = rect(view.x, view.y + n as f32 * MENU_ROW - at, view.w, MENU_ROW);
-            if *now == Some(n) {
-                g.fill(r.inset(0.0, 1.0), 6.0, look.chosen);
-            }
-            if self.mouse.is_some_and(|m| r.has(m) && view.has(m)) {
-                g.fill(r.inset(0.0, 1.0), 6.0, look.wash);
-            }
-            g.text(label, rect(r.x + 10.0, r.y, r.w - 16.0, r.h), Txt::new(13.5, look.ink));
-            self.hits.push((r.cross(&view), Hit::Pick(row, n)));
-        }
-        g.unclip();
-        self.menu = Some((row, at.min((whole - view.h).max(0.0)), (whole - view.h).max(0.0)));
-    }
-
-    /// Bentuk dan isi notch tertutup yang sebenarnya, di atas langit kecil.
-    fn draw_preview(&mut self, app: &App, r: Rect, now: f64) {
-        let g = app.gfx();
-        g.fade_fill(r, 15.0, rgb(0x31569C), rgb(0x8A6BB5));
-        let k = self.frame.scale();
-        let (w, h) = app.closed_size();
-        let z = app.k() / app.dpi();
-        let fit = (r.w - 28.0).min(w * z + 18.0) / (w * z + 18.0);
-        let top = if app.floating() { app.set.top_margin as f32 * z } else { 0.0 };
-        g.clip(r);
-        g.place(k * z * fit, r.cx() * k, (r.y + top) * k);
-        let shape = rect(-w / 2.0, 0.0, w, h);
-        let mut skin = app.skin(None);
-        skin.glass = skin.glass.map(|(p, _)| (p, rect(-r.w / 2.0 / z, 0.0, r.w / z, r.w * 0.6 / z)));
-        g.notch(shape, 0.0, &skin);
-        app.paint_closed(g, shape, now);
-        g.place(k, 0.0, 0.0);
-        g.unclip();
-    }
-}
-
-fn tile(g: &Gfx, r: Rect, (glyph, color): (&str, &str)) {
-    let c = hex(color);
-    g.fade_fill(r, r.w * 0.28, c.mix(WHITE, 0.23), c);
-    g.text(glyph, r, Txt::icon(r.w * 0.58, WHITE));
-}
-
 /// Isi kolom seperti yang terlihat. Yang tertutup sama banyak hurufnya, jadi letak kursornya tetap tepat.
 fn shown(text: &str, hidden: bool) -> Cow<'_, str> {
     if hidden { "●".repeat(text.encode_utf16().count()).into() } else { text.into() }
 }
 
-fn draw_field(g: &Gfx, look: &Look, f: &Field, r: Rect, lines: bool, hidden: bool, caret: Option<f64>) {
-    let t = entry_text(look.ink, lines);
-    let Ok(l) = g.layout(&shown(&f.text, hidden), &t, if lines { r.w } else { 100_000.0 }, 100_000.0) else { return };
-    let (x, y) = if lines { (r.x, r.y - f.shift) } else { (r.x - f.shift, r.cy() - 9.0) };
-    g.clip(r.inset(-2.0, 0.0));
-    if caret.is_some() {
-        for s in f.selected(&l) {
-            g.fill(s.moved(x, y), 2.0, look.accent.fade(0.4));
+impl Options {
+    pub fn wake(&self, now: f64) -> Option<f64> {
+        let caret = self.typing.map(|_| now + 530.0 - (now - self.typed) % 530.0);
+        // Batas FPS-nya sama dengan layar biasa; gerakannya pendek dan kecil.
+        let frame = (self.moving(now) || self.moved).then_some(now + 1000.0 / 60.0);
+        [caret, frame, Some(self.again), self.said.as_ref().map(|s| s.1), self.mark.as_ref().map(|m| m.until)].into_iter().flatten().reduce(f64::min)
+    }
+    fn moving(&self, now: f64) -> bool {
+        self.slide.moving(now)
+            || self.mark.as_ref().is_some_and(|m| (0.0..1.0).contains(&m.share(now)))
+            || self.grown.as_ref().is_some_and(|(_, x, y)| x.moving(now) || y.moving(now))
+            || self.flips.iter().any(|f| f.ball.moving(now) || f.light.moving(now))
+            || self.sort.as_ref().is_some_and(|s| s.lifted)
+    }
+    /// `ms` mengubah lama gerakan menurut pengaturan.
+    fn tick(&mut self, now: f64, ms: impl Fn(f64) -> f64) {
+        if self.said.as_ref().is_some_and(|s| now >= s.1) {
+            (self.said, self.dirty) = (None, true);
+        }
+        if self.mark.as_ref().is_some_and(|m| now >= m.until) {
+            (self.mark, self.dirty) = (None, true);
+        }
+        // Mendekati tepi jendela menggulir daftarnya, supaya baris bisa dibawa ke bagian yang belum terlihat.
+        if let (Some(s), Some((_, y))) = (self.sort.as_mut().filter(|s| s.held()), self.mouse) {
+            let pull = (y - self.room.0 - 56.0).min(0.0) + (y - self.room.1 + 56.0).max(0.0);
+            self.scroll = (self.scroll + (pull / 6.0).clamp(-12.0, 12.0)).clamp(0.0, self.most);
+            s.drag(y + self.scroll, now, ms);
+        }
+        // Keadaan akhir setelah gerakannya selesai juga harus digambar.
+        let moving = self.moving(now);
+        self.dirty |= self.typing.is_some() || moving || self.moved || now >= self.again;
+        self.moved = moving;
+    }
+    /// Setelan berubah dari tempat lain, misalnya notch yang digeser.
+    pub fn stale(&mut self) {
+        self.dirty = true;
+    }
+    /// Membuka bagian ini dari atas. Isinya bergeser sedikit dari arah datangnya.
+    fn show(&mut self, section: usize, now: f64, length: f64) {
+        self.slide = Anim::still(match section.cmp(&self.section) {
+            _ if length <= 0.0 => 0.0,
+            std::cmp::Ordering::Less => -10.0,
+            std::cmp::Ordering::Equal => 0.0,
+            std::cmp::Ordering::Greater => 10.0,
+        });
+        self.slide.go(now, 0.0, length, Ease::Spring);
+        (self.section, self.scroll, self.menu, self.mark, self.sort) = (section, 0.0, None, None, None);
+        (self.reveal, self.dirty) = (true, true);
+        self.flips.clear();
+    }
+    /// Mengosongkan pencarian; daftar bagiannya kembali, dan halamannya mulai dari atas lagi.
+    fn clear_find(&mut self) {
+        self.find.set("");
+        (self.found, self.picked, self.scroll, self.reveal, self.dirty) = (None, None, 0.0, true, true);
+    }
+    fn hit(&self, m: (f32, f32)) -> Option<Hit> {
+        self.hits.iter().rev().find(|h| h.0.has(m)).map(|h| h.1)
+    }
+    fn active(&mut self) -> Option<&mut Field> {
+        Some(if self.typing? == Typing::Find { &mut self.find } else { &mut self.field })
+    }
+    /// Ada yang sedang diketik, tetapi jendela ini bukan lagi yang dipakai.
+    pub fn left(&self, front: windows::Win32::Foundation::HWND) -> bool {
+        self.typing.is_some() && front != self.frame.hwnd
+    }
+    /// Yang sedang diketik rahasia.
+    fn covered(&self) -> bool {
+        self.hidden && matches!(self.typing, Some(Typing::Row(_)))
+    }
+    /// Letak tulisan yang sedang diketik, dan apakah kolomnya berbaris banyak.
+    fn typing_box(&self) -> Option<(Rect, bool)> {
+        let row = if let Typing::Row(r) = self.typing? { Some(r) } else { None };
+        self.entries.iter().find(|e| e.row == row).map(|e| (e.at, e.lines))
+    }
+    fn typing_text(&self, lines: bool) -> Txt {
+        if self.typing == Some(Typing::Find) { word(13.0, WHITE).top() } else { entry_text(WHITE, lines) }
+    }
+
+    // ---------------------------------------------------------------- menggulir
+
+    /// Guliran sekarang, dan sejauh apa bisa digulir.
+    fn rolled(&self, which: Bar) -> (f32, f32) {
+        match which {
+            Bar::Page => (self.scroll, self.most),
+            Bar::Rail => (self.rail, self.rail_most),
+            Bar::Menu => self.menu.as_ref().map_or((0.0, 0.0), |m| (m.scroll, m.most)),
         }
     }
-    g.draw(&l, x, y, look.ink);
-    if caret.is_some_and(|t| (t / 530.0) as i64 % 2 == 0) {
-        let c = f.caret_box(&l);
-        g.fill(rect(x + c.x, y + c.y, 1.5, c.h), 0.5, look.mark);
-    }
-    g.unclip();
-}
-
-/// Tombol berisi huruf ikon Windows, bukan tulisan.
-fn is_icon(label: &str) -> bool {
-    label.starts_with(|c| ('\u{E000}'..='\u{F8FF}').contains(&c))
-}
-fn button_width(g: &Gfx, label: &str) -> f32 {
-    let label = &t(label);
-    if is_icon(label) { 32.0 } else { g.width(label, Txt::new(13.0, WHITE)) + 30.0 }
-}
-
-fn editor_width(g: &Gfx, e: &Editor, room: f32) -> f32 {
-    match e {
-        Editor::Switch { .. } | Editor::Startup(_) => 46.0,
-        Editor::Listed { .. } => 88.0,
-        Editor::Choice { options, .. } => options.iter().map(|o| g.width(&o.0, Txt::new(13.5, WHITE)) + 52.0).fold(222.0, f32::max).min(320.0).min(room * 0.6),
-        Editor::Range { min, max, value, show, .. } => 166.0 + [*min, *max, *value].iter().map(|v| g.width(&show(*v), Txt::new(13.0, WHITE).bold())).fold(62.0, f32::max),
-        Editor::Press { label, .. } => button_width(g, label),
-        Editor::Buttons(all) => all.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>() - 8.0,
-        Editor::Accent(_) => 206.0,
-        Editor::Turn { .. } => 46.0,
-        Editor::Color { .. } => 284.0,
-        Editor::Entry { .. } => 260.0,
-        Editor::Drawn { wide, .. } => *wide,
-        Editor::Said(text, all) => g.width(text, Txt::new(13.5, WHITE)).min(SAID) + 10.0 + all.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>() - 8.0,
-        Editor::Secret { buttons, .. } => SECRET + buttons.iter().map(|b| button_width(g, b.0) + 8.0).sum::<f32>(),
-        Editor::Lines { .. } | Editor::Text { .. } | Editor::Ask { .. } | Editor::None => 0.0,
-    }
-}
-
-/// Tinggi judul di atas kolom `Editor::Text`, lebar kolom rahasia, dan lebar terbanyak keterangan di depan tombol.
-const TITLE: f32 = 34.0;
-const SECRET: f32 = 196.0;
-const SAID: f32 = 190.0;
-
-/// `live` isi kolomnya selagi diketik.
-fn row_height(g: &Gfx, r: &Row, w: f32, live: Option<&str>) -> f32 {
-    match r {
-        Row::Preview => 106.0,
-        Row::Header(_) => 0.0,
-        Row::Note(text) if text.is_empty() => 0.0,
-        Row::Note(text) => g.measure(text, Txt::new(12.5, WHITE).wrap(), (w - 34.0).min(620.0)).1 + 15.0,
-        Row::Warn(text) => g.measure(text, Txt::new(12.5, WHITE).wrap(), w - 34.0).1 + 4.0,
-        Row::Item(Item { editor: Editor::Lines { .. }, .. }) => 150.0,
-        Row::Item(Item { editor: Editor::Ask { .. }, .. }) => 50.0,
-        Row::Item(Item { editor: Editor::Drawn { wide, tall, .. }, .. }) => if *wide > 0.0 { tall(*wide) + 20.0 } else { tall(w - 34.0) },
-        Row::Item(Item { editor: Editor::Text { now, .. }, .. }) => TITLE + (g.measure(live.unwrap_or(now), entry_text(WHITE, true), w - 54.0).1 + 18.0).clamp(74.0, 160.0).ceil() + 10.0,
-        Row::Item(i) => {
-            let lead = if i.grip.is_some() { 26.0 } else { 0.0 } + if i.icon.is_some() { 42.0 } else { 0.0 } + if i.dot.is_some() { 20.0 } else { 0.0 };
-            let room = w - 34.0 - editor_width(g, &i.editor, w - 34.0) - 16.0 - lead;
-            let label = g.measure(&i.label, Txt::new(14.0, WHITE).wrap(), room).1 + i.about().map_or(0.0, |n| g.measure(n, Txt::new(12.5, WHITE).wrap(), room).1 + 2.0);
-            let least = if matches!(i.editor, Editor::Color { .. }) { 92.0 } else { 47.0 };
-            (label + 20.0).max(least).ceil()
+    fn roll(&mut self, which: Bar, to: f32) {
+        let to = to.clamp(0.0, self.rolled(which).1);
+        match which {
+            Bar::Page => self.scroll = to,
+            Bar::Rail => self.rail = to,
+            Bar::Menu => self.menu.iter_mut().for_each(|m| m.scroll = to),
         }
+        self.dirty = true;
+    }
+    fn wheel(&mut self, by: f32) {
+        let which = if self.menu.is_some() { Bar::Menu } else if self.mouse.is_some_and(|m| m.0 < self.rail_width()) { Bar::Rail } else { Bar::Page };
+        self.roll(which, self.rolled(which).0 - by * STEP);
+    }
+    fn track(&self, which: Bar) -> Option<Rect> {
+        self.hits.iter().find(|h| h.1 == Hit::Bar(which)).map(|h| h.0)
+    }
+    /// Menekan batang gulir: pegangannya dipegang, sedangkan jalurnya menggulir satu layar.
+    fn grab(&mut self, which: Bar, y: f32) {
+        let Some(r) = self.track(which) else { return };
+        let (scroll, most) = self.rolled(which);
+        let (at, tall) = thumb(r.h, scroll, most);
+        let y = y - r.y;
+        if y < at {
+            self.roll(which, scroll - r.h);
+        } else if y > at + tall {
+            self.roll(which, scroll + r.h);
+        } else {
+            self.pulled = Some((which, y - at));
+        }
+    }
+    /// Menarik pegangannya ke titik ini.
+    fn pull(&mut self, which: Bar, y: f32) {
+        let Some(r) = self.track(which) else { return };
+        let most = self.rolled(which).1;
+        let room = (r.h - thumb(r.h, 0.0, most).1).max(1.0);
+        self.roll(which, (y - r.y) / room * most);
+    }
+
+    // ---------------------------------------------------------------- sakelar dan penggeser
+
+    /// Letak bola sakelar dan terang warnanya; keduanya bergerak bila keadaannya baru berubah.
+    fn flip(&mut self, app: &App, row: usize, label: &str, on: bool, now: f64) -> (f32, f32) {
+        let goal = if on { 1.0 } else { 0.0 };
+        let held = self.tugging && self.pressed == Some(Hit::Switch(row));
+        match self.flips.iter_mut().find(|f| f.row == row && f.label == label) {
+            Some(f) => {
+                if !held && f.ball.to() != goal {
+                    f.ball.go(now, goal, app.ms(300.0), Ease::Spring);
+                    f.light.go(now, goal, app.ms(145.0), Ease::Steady);
+                }
+                (f.ball.at(now), f.light.at(now))
+            }
+            None => {
+                self.flips.retain(|f| f.row != row);
+                self.flips.push(Flip { row, label: label.to_owned(), ball: Anim::still(goal), light: Anim::still(goal) });
+                (goal, goal)
+            }
+        }
+    }
+    /// Menyeret bola sakelar mengikuti mouse.
+    fn tug(&mut self, row: usize, x: f32) {
+        let Some(f) = self.flips.iter_mut().find(|f| f.row == row) else { return };
+        let by = x - self.down.0;
+        if !self.tugging {
+            if by.abs() < keys::drag_distance() {
+                return;
+            }
+            (self.tugging, self.held) = (true, f.ball.to());
+        }
+        let at = (self.held + by / 20.0).clamp(0.0, 1.0);
+        (f.ball, f.light) = (Anim::still(at), Anim::still(at));
+    }
+    /// Besar bola atau pegangan yang sedang ditekan.
+    fn grown(&self, hit: Hit, now: f64) -> (f32, f32) {
+        self.grown.as_ref().filter(|g| g.0 == hit).map_or((1.0, 1.0), |(_, x, y)| (x.at(now), y.at(now)))
+    }
+    /// Letak tengah pegangan penggeser di baris ini.
+    fn knob(&self, row: usize, rows: &[Row]) -> Option<f32> {
+        let Some(Row::Item(Item { editor: Editor::Range { min, max, value, .. }, .. })) = rows.get(row) else { return None };
+        let (r, _) = self.hits.iter().find(|h| h.1 == Hit::Slide(row))?;
+        Some(r.x + look::SLIDER.1 / 2.0 + (r.w - look::SLIDER.1) * (value - min) as f32 / (max - min).max(1) as f32)
+    }
+
+    /// Lebar daftar kiri. Jendela yang sempit menyempitkannya; lebarnya dihitung dengan bingkainya.
+    fn rail_width(&self) -> f32 {
+        if self.wide + 16.0 < 840.0 { 213.0 } else { 252.0 }
     }
 }
 
@@ -1523,19 +1211,23 @@ impl App {
         if self.options.is_none() {
             self.open_options(None);
         }
-        let mut o = self.options.take()?;
-        (o.section, o.scroll) = (section, scroll);
-        let (w, h) = o.frame.size();
-        let s = Surface::new(w, h).ok()?;
-        self.options = Some(o);
-        // Barisnya disusun menurut bagian yang sedang dibuka, jadi keadaannya harus ada selagi digambar.
-        let mut o = self.options.take()?;
-        o.draw(self, &s, 0.0).ok()?;
-        if scroll > 0.0 {
-            o.draw(self, &s, 0.0).ok()?;
+        let o = self.options.as_ref()?;
+        let (size, k) = (o.frame.size(), o.frame.scale());
+        self.option_photo_of(section, scroll, size, k)
+    }
+    /// Sama, untuk isi jendela seukuran ini dengan skala layar `k`. Yang sedang bergerak dianggap sudah sampai.
+    pub fn option_photo_of(&mut self, section: usize, scroll: f32, (w, h): (i32, i32), k: f32) -> Option<Surface> {
+        if self.options.is_none() {
+            self.open_options(None);
         }
+        let mut o = self.options.take()?;
+        o.reveal |= o.section != section;
+        (o.section, o.scroll, o.slide, o.grown) = (section, scroll, Anim::still(0.0), None);
+        o.flips.clear();
+        let s = Surface::new(w, h).ok()?;
+        let done = self.draw_options(&mut o, &s, k, 0.0);
         self.options = Some(o);
-        Some(s)
+        done.then_some(s)
     }
 }
 
@@ -1590,9 +1282,9 @@ mod tests {
 
         // Enter sama dengan Simpan. Kuncinya ditolak, tetapi tetap ada di kolomnya untuk diperbaiki.
         a.options_input(Pane::Key(VK_RETURN.0));
-        assert!(a.options.as_ref().unwrap().field.text.is_empty() && matches!(&rows(&a)[row + 1], Row::Note(t) if t.contains("OpenAI")));
+        assert!(a.options.as_ref().unwrap().field.text.is_empty() && matches!(&rows(&a)[row + 1], Row::Reply(t) if t.contains("OpenAI")));
         assert_eq!(rows(&a).len(), count, "baris lain tidak bergeser selagi diketik");
-        a.until("ditolak", |a| matches!(&rows(a)[row + 1], Row::Note(t) if t.contains("ditolak")));
+        a.until("ditolak", |a| matches!(&rows(a)[row + 1], Row::Reply(t) if t.contains("ditolak")));
         assert_eq!(rows(&a).len(), count);
 
         // Lalu dengan tombolnya, dan kali ini diterima.
@@ -1605,6 +1297,150 @@ mod tests {
         let sent = seen.lock().unwrap().last().unwrap().0.clone();
         assert!(sent.contains(&format!("Bearer {KEY}-lagi")), "ketikan kedua melanjutkan yang pertama");
         assert!(!serde_json::to_string(&a.set).unwrap().contains(KEY));
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn klik_kanan_di_kolom_teks() {
+        let (server, _) = serve(|_, _, s| answer(s, 200, "", "{}"));
+        let mut a = app("klik-kanan", server);
+        a.open_options(Some("Umum"));
+        press(&mut a, Hit::Find);
+        write(&mut a, "dock");
+        a.options.as_mut().unwrap().find.all();
+        a.option_photo_at(0, 0.0).unwrap();
+        let at = spot(&a, |h| h == Hit::Find);
+        a.options_input(Pane::Right(at.0, at.1));
+        assert!(a.edit_menu_open());
+        assert_eq!(a.flyout_labels(), ["Potong", "Salin", "Tempel"]);
+        a.options_input(Pane::Blur);
+        let o = a.options.as_ref().unwrap();
+        assert!(o.typing == Some(Typing::Find) && o.find.chosen() == "dock", "kolomnya tetap dipakai dan pilihannya bertahan");
+        a.close_flyout(true);
+        assert!(!a.edit_menu_open());
+        a.options_input(Pane::Blur);
+        assert!(a.options.as_ref().unwrap().typing.is_none());
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    fn spot(a: &App, want: impl Fn(Hit) -> bool) -> (i32, i32) {
+        let o = a.options.as_ref().unwrap();
+        let (r, k) = (o.hits.iter().find(|h| want(h.1)).expect("tempatnya tidak tampil").0, o.frame.scale());
+        ((r.cx() * k) as i32, (r.cy() * k) as i32)
+    }
+    fn mouse(a: &mut App, from: (i32, i32), path: &[(i32, i32)]) {
+        a.options_input(Pane::Move(from.0, from.1));
+        a.options_input(Pane::Down(from.0, from.1));
+        let mut last = from;
+        for (x, y) in path {
+            last = (*x, *y);
+            a.options_input(Pane::Move(*x, *y));
+            a.paint_options();
+        }
+        a.options_input(Pane::Up(last.0, last.1));
+        a.paint_options();
+    }
+
+    #[test]
+    fn menu_pilihan_punya_jendelanya_sendiri() {
+        let mut a = App::trial("atur-menu");
+        a.open_options(Some("Umum"));
+        a.paint_options();
+        let row = rows(&a).iter().position(|r| is(r, "Format jam")).unwrap();
+        let at = spot(&a, |h| h == Hit::Open(row));
+        // Terbuka begitu ditekan, dengan yang terpilih tersorot.
+        a.options_input(Pane::Down(at.0, at.1));
+        a.options_input(Pane::Up(at.0, at.1));
+        a.paint_options();
+        let (o, before) = (a.options.as_ref().unwrap(), a.set.clock);
+        let (menu, k) = (o.menu.as_ref().unwrap(), o.frame.scale());
+        let (id, item) = (menu.layer.as_ref().unwrap().0.id(), menu.items[2].1.moved(-menu.at.x, -menu.at.y));
+        assert_eq!((menu.lit, menu.items.len()), (Some(0), 3));
+        let at = ((item.cx() * k) as i32, (item.cy() * k) as i32);
+        assert!(!a.menu_input(id + 1, Pane::Move(at.0, at.1)), "jendela lain bukan urusannya");
+        assert!(a.menu_input(id, Pane::Move(at.0, at.1)));
+        a.paint_options();
+        assert_eq!(a.options.as_ref().unwrap().menu.as_ref().unwrap().lit, Some(2));
+        a.menu_input(id, Pane::Down(at.0, at.1));
+        a.menu_input(id, Pane::Up(at.0, at.1));
+        assert!(a.options.as_ref().unwrap().menu.is_none() && a.set.clock != before);
+        // Menekan tempat lain hanya menutupnya.
+        a.change(|s| s.clock = before);
+        a.paint_options();
+        let (combo, toggle) = (spot(&a, |h| h == Hit::Open(row)), spot(&a, |h| matches!(h, Hit::Switch(_))));
+        a.options_input(Pane::Down(combo.0, combo.1));
+        a.options_input(Pane::Up(combo.0, combo.1));
+        a.paint_options();
+        let set = a.set.clone();
+        a.options_input(Pane::Down(toggle.0, toggle.1));
+        a.options_input(Pane::Up(toggle.0, toggle.1));
+        assert!(a.options.as_ref().unwrap().menu.is_none() && a.set == set);
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn digeser_dengan_mouse() {
+        let mut a = App::trial("atur-geser");
+        // Barisnya disimpan setelah gerakannya selesai.
+        let settle = |a: &mut App| {
+            std::thread::sleep(std::time::Duration::from_millis(220));
+            a.paint_options();
+        };
+        a.open_options(Some("Halaman"));
+        a.paint_options();
+        // Baris pertama ditarik melewati tengah baris ketiga; selanya juga bisa dipegang, bukan hanya pegangannya.
+        let (first, k) = (a.set.pages[0], a.options.as_ref().unwrap().frame.scale());
+        let row = rows(&a).iter().position(|r| matches!(r, Row::Item(_))).unwrap();
+        let (x, y) = spot(&a, |h| h == Hit::Row(row));
+        mouse(&mut a, (x, y), &[(x, y + (20.0 * k) as i32), (x, y + (100.0 * k) as i32)]);
+        settle(&mut a);
+        assert_eq!(a.set.pages[2], first);
+        // Esc membatalkannya.
+        let pages = a.set.pages.clone();
+        a.options_input(Pane::Down(x, y));
+        a.options_input(Pane::Move(x, y + (125.0 * k) as i32));
+        a.options_input(Pane::Key(VK_ESCAPE.0));
+        settle(&mut a);
+        assert!(a.options.as_ref().unwrap().sort.is_none() && a.set.pages == pages);
+        a.options_input(Pane::Up(x, y + (125.0 * k) as i32));
+
+        // Sakelar yang bolanya digeser ke sisi lain berubah, dan yang dikembalikan tetap.
+        let (x, y) = spot(&a, |h| matches!(h, Hit::Switch(_)));
+        mouse(&mut a, (x, y), &[(x - (16.0 * k) as i32, y), (x, y)]);
+        assert_eq!(a.set.pages, pages);
+        mouse(&mut a, (x, y), &[(x - (16.0 * k) as i32, y)]);
+        assert_eq!(a.set.pages.len() + 1, pages.len());
+
+        // Batang gulir: menarik pegangannya, lalu menekan jalurnya untuk kembali satu layar.
+        let (x, _) = spot(&a, |h| h == Hit::Bar(Bar::Page));
+        let o = a.options.as_ref().unwrap();
+        let (track, most) = (o.track(Bar::Page).unwrap(), o.most);
+        let top = (track.y * k) as i32 + 12;
+        mouse(&mut a, (x, top), &[(x, top + 40), (x, top + 4000)]);
+        assert_eq!(a.options.as_ref().unwrap().scroll, most);
+        mouse(&mut a, (x, top), &[]);
+        let o = a.options.as_ref().unwrap();
+        assert!((o.scroll - (most - track.h).max(0.0)).abs() < 1.0 && o.pulled.is_none());
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn urungkan_hilang_setelah_perubahan_lain() {
+        let mut a = App::trial("atur-urung");
+        a.open_options(Some("Umum"));
+        a.paint_options();
+        let (now, before) = (a.now(), a.set.clone());
+        a.run_option(Hit::Reset, now);
+        a.command(Cmd::Preset(1), now);
+        a.paint_options();
+        assert!(a.options_said().is_some_and(|s| s.1) && a.set != before);
+        // Kabar lain tidak menghilangkan tombolnya, sedangkan perubahan setelan menghilangkannya.
+        a.say("Kode disalin.", None);
+        a.paint_options();
+        assert_eq!(a.options_said(), Some(("Kode disalin.", true)));
+        a.change(|s| s.keep_open = !s.keep_open);
+        a.paint_options();
+        assert_eq!(a.options_said(), None);
         let _ = std::fs::remove_dir_all(a.folder());
     }
 

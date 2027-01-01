@@ -10,6 +10,7 @@ use crate::{
     settings::{ControlModule, ControlSize},
     theme::DEEP_RED,
     ui::Ui,
+    win::radio::Change,
 };
 
 const GAP: f32 = 8.0;
@@ -95,7 +96,7 @@ pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
         return l.paint_list(a, ui, r, side);
     }
     if a.set.control_modules.is_empty() {
-        return ui.text(&tr("Semua modul disembunyikan. Pilih yang ingin ditampilkan di Pengaturan, bagian Pusat Kontrol."), rect(side, r.y + 4.0, r.w - 2.0 * side, 40.0), ui.plain(13.0).wrap().top());
+        return ui.text(&tr("Semua modul disembunyikan. Pilih yang ingin ditampilkan di Pengaturan, bagian Pusat Kontrol."), rect(side, r.y + 4.0, r.w - 2.0 * side, 60.0), ui.dim(13.0).wrap().top());
     }
     // Ubinnya memakai kepekatan pilihan pengguna.
     let soft = ui.th.soft;
@@ -125,13 +126,33 @@ fn about(m: ControlModule) -> &'static str {
     }
 }
 
+/// Ukuran ikon, ukuran huruf, jarak di antaranya, dan lebar namanya untuk ubin sebesar pilihan pengguna.
+fn face(a: &App) -> [f32; 4] {
+    let (size, text, gap) = match a.set.control_size {
+        ControlSize::Small => (18.0, 12.0, 5.0),
+        ControlSize::Medium => (18.0, 12.0, 7.0),
+        ControlSize::Large => (21.0, 13.0, 7.0),
+    };
+    [size, text, gap, grid(a).1 - 8.0]
+}
+/// Ubin yang mengubah radio ini.
+pub fn turned_by(c: Change) -> ControlModule {
+    match c {
+        Change::Wifi(_) => ControlModule::Wifi,
+        Change::Bluetooth(_) => ControlModule::Bluetooth,
+        Change::Airplane { .. } => ControlModule::Airplane,
+        Change::Hotspot(_) => ControlModule::Hotspot,
+    }
+}
+
 fn module(a: &App, ui: &mut Ui, m: ControlModule, r: Rect) {
     use ControlModule::*;
+    let flying = (a.wifi.is_some() || a.bluetooth.is_some()).then_some(a.wifi != Some(true) && a.bluetooth != Some(true));
     let missing = match m {
         Wifi => a.wifi.is_none(),
         Bluetooth => a.bluetooth.is_none(),
         Hotspot => a.hotspot.is_none(),
-        Airplane => a.wifi.is_none() && a.bluetooth.is_none(),
+        Airplane => flying.is_none(),
         Mute => a.volume.is_none(),
         _ => false,
     };
@@ -139,100 +160,118 @@ fn module(a: &App, ui: &mut Ui, m: ControlModule, r: Rect) {
     if !about.is_empty() {
         ui.tip(r, tr(about), false);
     }
-    let (name, none) = (&tr(module_name(m)), tr("Tidak tersambung"));
-    let on = ui.th.accent;
+    // Selama perangkatnya sedang diubah, ubinnya redup.
+    let alpha = ui.g.alpha.get();
+    if a.turning.contains(&m) {
+        ui.g.alpha.set(alpha * 0.6);
+    }
+    let (name, none, face) = (&tr(module_name(m)), tr("Tidak tersambung"), face(a));
+    let mut tile = |icon, on: Option<bool>, act| {
+        let lit = (on == Some(true)).then_some(ui.th.accent);
+        ui.tile(r, icon, name, lit, act, !missing, face);
+    };
     match m {
         Wifi => wide(ui, r, "\u{E701}", name, a.wifi, if a.network.is_empty() { &none } else { &a.network }, Act::Wifi(a.wifi != Some(true)), "wifi"),
         Bluetooth => wide(ui, r, "\u{E702}", name, a.bluetooth, &tr("Aktif"), Act::Bluetooth(a.bluetooth != Some(true)), "bluetooth"),
-        Hotspot => ui.tile(r, "\u{E88A}", name, (a.hotspot == Some(true)).then_some(on), Act::Hotspot(a.hotspot != Some(true)), a.hotspot.is_some()),
-        Airplane => {
-            let none = a.wifi.is_none() && a.bluetooth.is_none();
-            let flying = !none && a.wifi != Some(true) && a.bluetooth != Some(true);
-            ui.tile(r, "\u{E709}", name, flying.then_some(on), Act::Airplane(!flying), !none);
-        }
-        Mute => ui.tile(r, "\u{E74F}", name, a.muted.then_some(on), Act::Mute, a.volume.is_some()),
-        Quiet => ui.tile(r, "\u{E708}", name, a.set.quiet_mode.then_some(on), Act::Quiet(!a.set.quiet_mode), true),
-        DarkMode => ui.tile(r, "\u{E793}", name, (!a.light).then_some(on), Act::Light(!a.light), true),
-        Lock => ui.tile(r, "\u{E72E}", name, None, Act::Power(Daya::Lock), true),
-        Capture => ui.tile(r, "\u{E722}", name, None, Act::Part("tangkap", "pilih", 0), true),
-        Power => ui.tile(r, "\u{E7E8}", name, None, Act::PowerMenu(true), true),
-        Cast => ui.tile(r, "\u{EC15}", name, None, Act::WinKey(0x4B), true),
-        Project => ui.tile(r, "\u{EBC6}", name, None, Act::Part("daftar", "proyeksi-pilih", 0), true),
+        Hotspot => tile("\u{E88A}", a.hotspot, Act::Hotspot(a.hotspot != Some(true))),
+        Airplane => tile("\u{E709}", flying, Act::Airplane(flying != Some(true))),
+        Mute => tile("\u{E74F}", Some(a.muted), Act::Mute),
+        Quiet => tile("\u{E708}", Some(a.set.quiet_mode), Act::Quiet(!a.set.quiet_mode)),
+        DarkMode => tile("\u{E793}", Some(!a.light), Act::Light(!a.light)),
+        Lock => tile("\u{E72E}", None, Act::Power(Daya::Lock)),
+        Capture => tile("\u{E722}", None, Act::Part("tangkap", "pilih", 0)),
+        Power => tile("\u{E7E8}", None, Act::PowerMenu(true)),
+        Cast => tile("\u{EC15}", None, Act::WinKey(0x4B)),
+        Project => tile("\u{EBC6}", None, Act::Part("daftar", "proyeksi-pilih", 0)),
         Display => slider(ui, r, "\u{E706}", a.brightness.map(|b| b as f32 / 100.0), Act::Brightness, Act::Open("ms-settings:display"), None),
         Sound => slider(ui, r, if a.muted { "\u{E74F}" } else { volume_icon(a.volume.unwrap_or(0.0)) }, a.volume, Act::Volume, Act::Part("daftar", "suara-pilih", 0), Some(a.muted)),
         Music => music(a, ui, r),
     }
+    ui.g.alpha.set(alpha);
 }
 
 fn music(a: &App, ui: &mut Ui, mut c: Rect) {
     ui.card(c);
     let side = c.h - 20.0;
-    let cover = c.cut_left(side + 20.0).center(side, side);
     match &a.cover {
-        Some((pic, _)) => ui.g.picture(pic, cover, 8.0),
-        None => ui.glyph("\u{E8D6}", cover, 19.0, ui.th.fg),
+        Some((pic, _)) => {
+            ui.g.picture(pic, rect(c.x + 10.0, c.y + 10.0, side, side), 8.0);
+            c.cut_left(side + 22.0);
+        }
+        None => {
+            ui.glyph("\u{E8D6}", rect(c.x + 16.0, c.y, 19.0, c.h), 19.0, ui.th.fg);
+            c.cut_left(49.0);
+        }
     }
-    let Some(t) = &a.track else { return ui.text(&tr("Tidak ada lagu"), c, ui.strong(13.5)) };
+    let Some(t) = &a.track else { return ui.text(&tr("Tidak ada lagu"), rect(c.x, c.y, c.w - 6.0, c.h), ui.strong(13.5)) };
     c.cut_right(8.0);
     let (icon, tip) = if t.playing { ("\u{E769}", "Jeda") } else { ("\u{E768}", "Putar") };
     for (icon, tip, act, on) in [("\u{E893}", "Lagu berikutnya", Act::Next, t.can_next), (icon, tip, Act::Toggle, true), ("\u{E892}", "Lagu sebelumnya", Act::Previous, t.can_previous)] {
         let b = c.cut_right(34.0).center(34.0, 30.0);
         ui.icon_button(b, icon, 15.0, ui.th.fg, &tr(tip), act, on);
     }
-    ui.text(&t.title, rect(c.x, c.cy() - 19.0, c.w - 8.0, 20.0), ui.strong(13.5));
-    ui.text(&t.artist, rect(c.x, c.cy() + 1.0, c.w - 8.0, 17.0), ui.dim(12.0));
+    let (w, both) = (c.w - 6.0, !t.artist.is_empty());
+    let top = c.cy() - if both { 17.0 } else { 9.0 };
+    ui.text(&t.title, rect(c.x, top, w, 18.0), ui.strong(13.5));
+    if both {
+        ui.text(&t.artist, rect(c.x, top + 18.0, w, 16.0), ui.dim(12.0));
+    }
 }
 
 fn wide(ui: &mut Ui, r: Rect, icon: &str, name: &str, state: Option<bool>, detail: &str, act: Act, more: &'static str) {
-    let on = state == Some(true);
-    ui.g.fill(r, 10.0, if on { ui.th.accent } else { ui.th.soft.fade(if state.is_none() { 0.5 } else { 1.0 }) });
-    let c = if on { ui.th.on_accent } else { ui.th.fg }.fade(if state.is_none() { 0.5 } else { 1.0 });
+    let (on, share) = (state == Some(true), if state.is_none() { 0.35 } else { 1.0 });
+    let down = state.is_some() && ui.pressed.as_ref() == Some(&act) && ui.over(r);
+    let share = if down { 0.7 } else { share };
+    ui.g.fill(r, 10.0, if on { ui.th.accent } else { ui.th.soft }.fade(share));
+    let plain = if on { ui.th.on_accent } else { ui.th.fg };
+    let c = plain.fade(share);
     if state.is_some() {
         if ui.over(r) {
             ui.g.fill(r, 10.0, ui.th.hover);
         }
         ui.hit(r, act);
     }
-    ui.glyph(icon, rect(r.x + 14.0, r.y, 24.0, r.h), 19.0, c);
-    ui.icon_button(rect(r.right() - 38.0, r.cy() - 17.0, 34.0, 34.0), "\u{E76C}", 11.0, c, &f("Pilih {0}", &[&name]), Act::Part("daftar", more, 0), true);
-    let text = rect(r.x + 50.0, r.y, r.w - 88.0, r.h);
-    ui.text(name, rect(text.x, r.cy() - 19.0, text.w, 20.0), Txt::new(13.5, c).bold());
+    let size = if r.h > 70.0 { 22.0 } else { 19.0 };
+    ui.glyph(icon, rect(r.x + 16.0, r.y, size, r.h), size, c);
+    ui.icon_button(rect(r.right() - 38.0, r.cy() - 15.0, 34.0, 30.0), "\u{E76C}", 11.0, plain, &f("Pilih {0}", &[&name]), Act::Part("daftar", more, 0), true);
+    let text = rect(r.x + size + 28.0, r.y, r.w - size - 66.0, r.h);
+    ui.text(name, rect(text.x, r.cy() - 17.0, text.w, 18.0), Txt::new(13.5, c).bold());
     let status = match state {
         None => tr("Tidak tersedia"),
         Some(false) => tr("Mati"),
         _ => detail.to_owned(),
     };
-    ui.text(&status, rect(text.x, r.cy() + 1.0, text.w, 17.0), Txt::new(12.0, c.fade(0.8)));
+    ui.text(&status, rect(text.x, r.cy() + 1.0, text.w, 16.0), Txt::new(12.0, c.fade(0.8)));
 }
 
 /// `muted` untuk volume: di sebelah angkanya ada tombol senyap.
-fn slider(ui: &mut Ui, mut r: Rect, icon: &str, value: Option<f32>, act: Act, click: Act, muted: Option<bool>) {
+fn slider(ui: &mut Ui, r: Rect, icon: &str, value: Option<f32>, act: Act, click: Act, muted: Option<bool>) {
     ui.card(r);
-    r.cut_left(6.0);
-    let b = r.cut_left(38.0).center(34.0, 30.0);
-    ui.icon_button(b, icon, 15.0, ui.th.fg, &tr(if muted.is_some() { "Pilih perangkat suara" } else { "Kecerahan layar" }), click, value.is_some() || muted.is_some());
+    let button = |x: f32| rect(x, r.cy() - 15.0, 34.0, 30.0);
+    ui.icon_button(button(r.x + 6.0), icon, 15.0, ui.th.fg, &tr(if muted.is_some() { "Pilih perangkat suara" } else { "Kecerahan layar" }), click, true);
+    let mut right = r.right();
     if let Some(muted) = muted {
-        let b = r.cut_right(38.0).center(34.0, 30.0);
-        ui.icon_button(rect(b.x - 4.0, b.y, b.w, b.h), if muted { "\u{E995}" } else { "\u{E74F}" }, 15.0, ui.th.fg, &tr(if muted { "Bunyikan" } else { "Senyapkan" }), Act::Mute, value.is_some());
+        ui.icon_button(button(right - 38.0), if muted { "\u{E995}" } else { "\u{E74F}" }, 15.0, ui.th.fg, &tr(if muted { "Bunyikan" } else { "Senyapkan" }), Act::Mute, true);
+        right -= 30.0;
     }
-    let number = r.cut_right(58.0);
-    ui.slider(r.center(r.w, 30.0), value.unwrap_or(0.0), act, value.is_some());
+    ui.slider(rect(r.x + 44.0, r.cy() - 11.0, right - 62.0 - r.x - 44.0, 22.0), value.unwrap_or(0.0), act, value.is_some());
     if let Some(v) = value {
-        ui.text(&format!("{:.0}%", v * 100.0), rect(number.x, number.y, 44.0, number.h), ui.plain(13.0).right());
+        ui.text(&format!("{:.0}%", v * 100.0), rect(right - 54.0, r.y, 40.0, r.h), ui.plain(13.0).right().digits());
     }
 }
 
 fn power(a: &App, ui: &mut Ui, r: Rect) {
-    ui.icon_button(rect(22.0, r.y + 4.0, 34.0, 30.0), "\u{E72B}", 15.0, ui.th.fg, &tr("Kembali"), Act::PowerMenu(false), true);
-    ui.text(&tr("Daya"), rect(60.0, r.y + 4.0, 200.0, 30.0), ui.strong(15.0));
     let side = grid(a).2;
-    let wide = (r.w - 2.0 * side + GAP) / 5.0;
+    let top = r.y + 4.0 + (r.h - 4.0 - 110.0) / 2.0;
+    ui.icon_button(rect(side - 8.0, top, 34.0, 30.0), "\u{E72B}", 15.0, ui.th.fg, &tr("Kembali"), Act::PowerMenu(false), true);
+    ui.text(&tr("Daya"), rect(side + 30.0, top, 200.0, 30.0), ui.strong(15.0));
+    let wide = (r.w - 2.0 * side) / 5.0;
     for (i, (icon, name, what)) in
         [("\u{E72E}", "Kunci", Daya::Lock), ("\u{E708}", "Tidur", Daya::Sleep), ("\u{F3B1}", "Keluar akun", Daya::SignOut), ("\u{E777}", "Mulai ulang", Daya::Restart), ("\u{E7E8}", "Matikan", Daya::ShutDown)].into_iter().enumerate()
     {
         let armed = a.armed.is_some_and(|x| x.0 == what);
-        let c = rect(side + i as f32 * wide, r.y + 46.0, wide - GAP, 68.0);
-        ui.tile(c, icon, &tr(if armed { "Klik lagi" } else { name }), armed.then_some(DEEP_RED), Act::Power(what), true);
+        let c = rect(side + i as f32 * wide, top + 42.0, wide - GAP, 68.0);
+        ui.tile(c, icon, &tr(if armed { "Klik lagi" } else { name }), armed.then_some(DEEP_RED), Act::Power(what), true, face(a));
     }
 }
 

@@ -152,8 +152,8 @@ fn quiet(ui: &Ui, r: Rect, y: f32, text: &str) -> f32 {
 fn line(ui: &mut Ui, r: Rect, mark: Option<Color>, title: &str, side: &str, open: Act) -> f32 {
     ui.row(r, false, open);
     let mut at = r.inset(10.0, 0.0);
-    let w = ui.g.width(side, ui.dim(12.0)) + 1.0;
-    ui.text(side, at.cut_right(w), ui.dim(12.0));
+    let w = ui.g.width(side, ui.dim(12.0));
+    ui.text(side, at.cut_right(w), ui.dim(12.0).right());
     at.cut_right(10.0);
     if let Some(c) = mark {
         ui.g.fill(at.cut_left(4.0).center(4.0, 17.0), 2.0, c);
@@ -191,8 +191,8 @@ impl Part for Today {
             ui.g.fill(face, 18.0, ui.th.soft);
             art::paint(a, ui, *kind, WidgetSize::Small, None, card);
         }
-        let list = rect(388.0, r.y + 6.0, 288.0, r.bottom() - 16.0 - r.y - 6.0);
-        ui.scroll(list, ScrollId::Part("hariini"), |ui, r| Today::list(a, ui, r, now));
+        let list = rect(388.0, r.y + 6.0, 300.0, r.bottom() - 16.0 - r.y - 6.0);
+        ui.scroll(list, ScrollId::Part("hariini"), |ui, r| Today::list(a, ui, rect(r.x, r.y, r.w - 12.0, r.h), now));
     }
 
     fn opened(&mut self, a: &mut App, _now: f64) {
@@ -245,12 +245,13 @@ impl Today {
     /// Riwayat baterai karangan: turun, diisi lagi, lalu sempat mati.
     pub fn sample(&mut self) {
         let now = local();
+        // Turun sejak pagi, sempat diisi, lalu ada jeda saat komputer mati.
         let level = |i: i64| match i {
-            0..50 => 92 - i,
-            50..80 => 42 + (i - 50) * 2,
-            _ => 100 - (i - 80) / 2,
+            0..40 => 92 - i,
+            40..100 => 45 + (i - 78) * 2,
+            _ => 89 - (i - 100) / 2,
         };
-        self.power = (0..130).filter(|i| !(95..105).contains(i)).map(|i| Power { at: now - (130 - i) * 600, percent: level(i) as u8, plugged: (50..80).contains(&i) }).collect();
+        self.power = (0..138).filter(|i| !(40..79).contains(i)).map(|i| Power { at: now - (138 - i) * 600, percent: level(i) as u8, plugged: (79..100).contains(&i) }).collect();
     }
 }
 
@@ -285,11 +286,11 @@ mod tests {
             show,
             [
                 ("Siram tanaman", "Seharian", false),
-                ("Tinjauan desain halaman depan", "09.30", true),
-                ("Telepon dengan klien", "21.40", true),
-                ("Ulang tahun Sari", "Seharian", true),
+                ("Rapat mingguan", "09.00", true),
+                ("Tinjauan desain", "13.30", true),
+                ("Libur bersama", "Seharian", true),
                 ("Lapor pajak", "09.00", false),
-                ("Kontrol gigi", "16.00", true),
+                ("Ulang tahun Ibu", "18.00", true),
             ]
         );
         assert!(all.iter().all(|p| p.title != "Liburan" && p.title != "Tanpa jadwal"));

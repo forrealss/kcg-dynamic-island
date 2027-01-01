@@ -33,15 +33,19 @@ fn own_icon(a: &App, s: &Shortcut) -> Option<std::sync::Arc<Picture>> {
 fn glyph(s: &Shortcut) -> &str {
     s.glyph.as_deref().unwrap_or(if settings::is_web(&s.target) { "\u{E774}" } else { "\u{E8A7}" })
 }
-fn shortcut(a: &App, ui: &mut Ui, r: Rect, s: &Shortcut) {
-    let icon = own_icon(a, s);
-    ui.tile(r, if icon.is_some() { "" } else { glyph(s) }, &t(&s.name), None, Act::Launch(s.target.clone()), true);
+/// Lebar dan tinggi satu pintasan: ikon di atas namanya.
+const TILE: (f32, f32) = (78.0, 68.0);
+fn shortcut(a: &App, ui: &mut Ui, x: f32, y: f32, s: &Shortcut) {
+    let r = rect(x, y, TILE.0, TILE.1);
+    let fg = ui.th.fg.fade(ui.press(r, Act::Launch(s.target.clone())));
     if s.glyph.is_none() {
         ui.tip(r, s.target.replace(crate::win::apps::FOLDER, ""), false);
     }
-    if let Some(p) = icon {
-        ui.g.picture(&p, icons::inside(&p, rect(r.cx() - 13.0, r.cy() - 25.0, 26.0, 26.0)), 0.0);
+    match own_icon(a, s) {
+        Some(p) => ui.g.picture(&p, icons::inside(&p, rect(r.cx() - 13.0, r.y + 10.0, 26.0, 26.0)), 0.0),
+        None => ui.glyph(glyph(s), rect(r.x, r.y + 10.0, r.w, 21.0), 21.0, fg),
     }
+    ui.text(&t(&s.name), rect(r.x + 4.0, r.y + 42.0, r.w - 8.0, 16.0), Txt::new(12.0, fg).center());
 }
 
 pub fn home(a: &App, ui: &mut Ui, r: Rect) {
@@ -54,16 +58,16 @@ pub fn home(a: &App, ui: &mut Ui, r: Rect) {
     } else if wide && !a.set.shortcuts.is_empty() {
         let row = r.cut_bottom(68.0);
         let n = a.set.shortcuts.len().min(9);
-        let step = ((row.w + 20.0) / n as f32).min(94.0);
+        let step = ((row.w + 24.0) / n as f32).min(TILE.0);
         for (i, s) in a.set.shortcuts.iter().take(n).enumerate() {
-            shortcut(a, ui, rect(row.x - 12.0 + step * i as f32, row.y + 5.0, step - 8.0, 58.0), s);
+            shortcut(a, ui, row.x - 12.0 + step * i as f32, row.y, s);
         }
     }
     let (time, date) = (clock::hm(local), clock::long_date(local));
-    let big = Txt { weight: 600, ..ui.plain(58.0) };
-    let w = ui.g.width(&time, big).max(ui.g.width(&date, ui.dim(15.0)) + 3.0) + 1.0;
-    ui.text(&time, rect(r.x, r.cy() - 43.0, w, 62.0), big);
-    ui.text(&date, rect(r.x + 3.0, r.cy() + 21.0, w, 22.0), ui.dim(15.0));
+    let big = Txt::clock(58.0, 62.0, ui.th.fg);
+    let w = ui.g.width(&time, big).max(ui.g.width(&date, ui.dim(15.0)) + 3.0);
+    ui.text(&time, rect(r.x, r.cy() - 43.0, w + 1.0, 62.0), big);
+    ui.text(&date, rect(r.x + 3.0, r.cy() + 23.0, w, 20.0), ui.dim(15.0));
     r.cut_left(w + 28.0);
 
     if wide {
@@ -71,14 +75,13 @@ pub fn home(a: &App, ui: &mut Ui, r: Rect) {
         clips(a, ui, rect(r.x + (r.w - w) / 2.0, r.y, w, r.h));
     } else if let Some(t) = song {
         // Rata kanan menurut lebar isinya.
-        let text = ui.g.width(&t.title, ui.strong(15.0)).max(ui.g.width(&t.artist, ui.dim(13.0))).max(93.0) + 1.0;
-        let w = (86.0 + text).min(320.0).min(r.w);
+        let most = r.w.min(320.0) - 86.0;
+        let w = 86.0 + ui.g.fitted(&t.title, ui.strong(15.0), most).max(ui.g.fitted(&t.artist, ui.dim(13.0), most)).max(93.0);
         player(a, ui, t, rect(r.right() - w, r.cy() - 36.0, w, 72.0));
     } else {
-        let n = a.set.shortcuts.len().min(4);
-        for s in a.set.shortcuts[..n].iter().rev() {
-            let b = r.cut_right(if n > 3 { 82.0 } else { 92.0 });
-            shortcut(a, ui, rect(b.x, b.cy() - 32.0, b.w - 8.0, 64.0), s);
+        for s in a.set.shortcuts.iter().take(4).rev() {
+            let b = r.cut_right(TILE.0);
+            shortcut(a, ui, b.x, b.cy() - TILE.1 / 2.0, s);
         }
     }
 }
@@ -92,9 +95,9 @@ fn player(a: &App, ui: &mut Ui, song: &Track, mut r: Rect) {
     }
     ui.hit(cover, Act::Nav(Page::Music));
     r.cut_left(14.0);
-    ui.text(&song.title, rect(r.x, r.y, r.w, 21.0), ui.strong(15.0));
-    ui.text(&song.artist, rect(r.x, r.y + 21.0, r.w, 18.0), ui.dim(13.0));
-    let (y, fg) = (r.y + 43.0, ui.th.fg);
+    ui.text(&song.title, rect(r.x, r.y + 0.9, r.w, 20.0), ui.strong(15.0));
+    ui.text(&song.artist, rect(r.x, r.y + 20.9, r.w, 17.3), ui.dim(13.0));
+    let (y, fg) = (r.y + 41.1, ui.th.fg);
     ui.icon_button(rect(r.x - 9.0, y, 34.0, 30.0), "\u{E892}", 15.0, fg, &t("Lagu sebelumnya"), Act::Previous, song.can_previous);
     ui.icon_button(rect(r.x + 25.0, y, 34.0, 30.0), if song.playing { "\u{E769}" } else { "\u{E768}" }, 15.0, fg, &t(if song.playing { "Jeda" } else { "Putar" }), Act::Toggle, true);
     ui.icon_button(rect(r.x + 59.0, y, 34.0, 30.0), "\u{E893}", 15.0, fg, &t("Lagu berikutnya"), Act::Next, song.can_next);
@@ -110,7 +113,7 @@ fn clips(a: &App, ui: &mut Ui, r: Rect) {
     let mut r = rect(r.x, r.cy() - (if a.track.is_some() { 80.0 } else { 22.0 } + below) / 2.0, r.w, r.h);
     match &a.track {
         Some(song) => player(a, ui, song, Rect { h: 72.0, ..r.cut_top(80.0) }),
-        None => ui.text(&t("Terakhir disalin"), rect(r.x, r.cut_top(22.0).y, r.w, 18.0), ui.plain(13.0)),
+        None => ui.text(&t("Terakhir disalin"), rect(r.x, r.cut_top(22.0).y, r.w, 17.3), ui.dim(13.0)),
     }
     for c in &all {
         let row = r.cut_top(ROW);

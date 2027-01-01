@@ -1,5 +1,11 @@
 //! Menu Mulai: sematan, semua aplikasi, dan pencarian. Bergaya klasik sebagai panel, atau laci selebar layar.
-use super::{Part, dock_icons::dock_icon, glass, menu::Item, search::{self, Search}};
+use super::{
+    Part,
+    dock_icons::dock_icon,
+    flyout::Beside,
+    glass,
+    search::{self, Search},
+};
 use crate::{
     Act, ScrollId,
     app::{App, Board, View},
@@ -91,10 +97,22 @@ pub struct Start {
     outside: bool,
     /// Aplikasi yang sedang ditekan dan tempat tekanannya.
     press: Option<(usize, i32, i32)>,
+    /// Klik yang sedang berlangsung hanya menutup panel kecil di atas menu ini.
+    spent: bool,
+    /// Tinggi daftar yang terlihat.
+    view_tall: f32,
 }
 
 fn act(what: &'static str, n: usize) -> Act {
     Act::Part("mulai", what, n as i64)
+}
+/// Membulatkan ke piksel di layar berskala `k`.
+fn snap(v: f32, k: f32) -> f32 {
+    (v * k).round_ties_even() / k
+}
+/// Tinggi kolom pencariannya: sebaris huruf 15, jarak 9, dan bingkainya.
+fn field_tall(k: f32) -> f32 {
+    2.0 * snap(1.5, k) + 18.0 + snap(15.0 * 1.33, k)
 }
 
 impl App {
@@ -216,7 +234,7 @@ impl Start {
     /// Menyusun isinya: sematan, lalu semua aplikasi.
     fn fill(&mut self, a: &App) {
         let (columns, _) = self.grid(a);
-        let drawer = Start::drawer(a);
+        let (drawer, k) = (Start::drawer(a), self.monitor.dpi.max(1.0));
         let pins = &a.set.start_pins;
         let mut all: Vec<Entry> = pins.iter().map(|p| Entry { app: KnownApp { name: p.name.clone(), target: p.target.clone(), path: p.program.clone() }, icon: p.icon.clone(), arguments: p.arguments.clone() }).collect();
         let (mut rows, mut y) = (vec![], 0.0f32);
@@ -224,15 +242,16 @@ impl Start {
             rows.push((y, tall, row));
             y += tall;
         };
-        let cell = if drawer { 116.0 } else { 82.0 };
-        push(35.0, Row::Title(t("Disematkan")));
+        // Tinggi barisnya menurut hurufnya ditambah jaraknya.
+        let (cell, title) = (if drawer { 116.0 } else { 82.0 }, snap(14.0 * 1.33 + 16.0, k));
+        push(title, Row::Title(t("Disematkan")));
         if pins.is_empty() {
-            push(29.0, Row::Note);
+            push(snap(13.0 * 1.33 + 12.0, k), Row::Note);
         }
         for from in (0..pins.len()).step_by(columns) {
             push(cell, Row::Cells(from, (from + columns).min(pins.len())));
         }
-        push(35.0, Row::Title(t("Semua aplikasi")));
+        push(title, Row::Title(t("Semua aplikasi")));
         let base = all.len();
         let plain = |app: &KnownApp| Entry { app: app.clone(), icon: String::new(), arguments: String::new() };
         if drawer {
@@ -246,7 +265,7 @@ impl Start {
             while i < self.apps.len() {
                 let letter = start::letter(&self.apps[i].name);
                 let end = self.apps[i..].iter().position(|x| start::letter(&x.name) != letter).map_or(self.apps.len(), |n| i + n);
-                push(31.0, Row::Letter(letter));
+                push(snap(13.0 * 1.33 + 14.0, k), Row::Letter(letter));
                 for from in (i..end).step_by(across) {
                     push(38.0, Row::Names(base + from, base + (from + across).min(end)));
                 }
@@ -262,6 +281,9 @@ impl Start {
         let (m, k) = (&self.monitor, self.monitor.dpi);
         if Start::drawer(a) {
             (self.place, self.size) = ((m.left, m.top), (m.w as f32 / k, m.h as f32 / k));
+            // Isinya di dalam area kerja; Dock dan bar atas tetap tampak di tepi.
+            let bottom = ((m.top + m.h - m.work.3) as f32 / k + 24.0).max(24.0);
+            self.view_tall = self.size.1 - self.top(a) - bottom;
             return;
         }
         let (l, top, r, b) = m.work;
@@ -282,10 +304,17 @@ impl Start {
         let y = if self.from_top() { EDGE + inset } else { tall - height - EDGE };
         self.place = (l + (left * k).round() as i32, top + (y * k).round() as i32);
         self.size = (width, height);
+        self.view_tall = height - self.top(a) - FOOT;
     }
 
     fn view(&self) -> View {
         (self.monitor.dpi, 0.0, 0.0)
+    }
+    /// Tepi atas daftarnya, di bawah kolom pencarian.
+    fn top(&self, a: &App) -> f32 {
+        let (m, k) = (&self.monitor, self.monitor.dpi);
+        let above = if Start::drawer(a) { (m.work.1 - m.top) as f32 / k + 84.0 } else { 24.0 };
+        above + field_tall(k.max(1.0))
     }
     fn paint(&mut self, a: &mut App, now: f64) {
         self.stale = false;
@@ -315,83 +344,91 @@ impl Start {
         ui.g.plate(whole, if drawer { 0.0 } else { 20.0 }, self.glass.as_deref().map(|p| (p, screen)), glass::base(light).fade(share), light, !drawer);
         let (columns, cell) = self.grid(a);
         let searching = a.part::<Search>().is_some_and(|s| !s.empty());
+        let (high, top) = (field_tall(k.max(1.0)), self.top(a));
         let (field, body) = if drawer {
             let side = ((whole.w - columns as f32 * cell) / 2.0).max(48.0);
-            let (top, bottom) = ((m.work.1 - m.top) as f32 / k + 64.0, ((m.top + m.h - m.work.3) as f32 / k + 24.0).max(24.0));
-            let field = rect(whole.cx() - 230.0, top, 460.0, 40.0);
-            (field, rect(side, field.bottom() + 20.0, whole.w - 2.0 * side, whole.h - field.bottom() - 20.0 - bottom))
+            (rect(whole.cx() - 230.0, top - 20.0 - high, 460.0, high), rect(side, top, whole.w - 2.0 * side, self.view_tall))
         } else {
-            (rect(16.0, 16.0, whole.w - 32.0, 40.0), rect(16.0, 64.0, whole.w - 24.0, whole.h - 64.0 - FOOT))
+            (rect(16.0, 16.0, whole.w - 32.0, high), rect(16.0, top, whole.w - 24.0, self.view_tall))
         };
-        a.paint_field_sized(ui, field, search::FIELD, &t("Cari aplikasi, berkas, atau pengaturan"), 15.0, 14.0);
+        a.paint_field_sized(ui, field, search::FIELD, &t("Cari aplikasi, berkas, atau pengaturan"), 15.0, 17.5);
         if searching {
             let list = if drawer { rect(body.cx() - 310.0, body.y, 620.0, body.h) } else { rect(body.x, body.y, whole.w - 32.0, body.h) };
             ui.scroll(list, ScrollId::Part("mulai.hasil"), |ui, r| a.part::<Search>().map_or(0.0, |s| s.paint_list(a, ui, r)));
         } else {
-            ui.scroll(body, SCROLL, |ui, r| self.list(a, ui, r, body, drawer, columns, cell));
+            ui.scroll(body, SCROLL, |ui, r| self.list(a, ui, r, body, drawer, cell));
         }
         if !drawer {
             self.foot(ui, rect(16.0, whole.h - FOOT, whole.w - 28.0, FOOT));
         }
     }
-    fn list(&self, a: &App, ui: &mut Ui, r: Rect, seen: Rect, drawer: bool, columns: usize, cell: f32) -> f32 {
+    fn list(&self, a: &App, ui: &mut Ui, r: Rect, seen: Rect, drawer: bool, cell: f32) -> f32 {
         let g = ui.g;
-        let mut spots = vec![];
+        let (mut spots, mut ring) = (vec![], None);
+        let across = if a.set.start_size == StartSize::Large { 3.0 } else { 2.0 };
         for (y, tall, row) in &self.rows {
             let line = rect(r.x, r.y + y, r.w, *tall);
             let visible = line.bottom() > seen.y && line.y < seen.bottom();
             match row {
-                Row::Title(text) if visible => ui.text(text, rect(line.x + 10.0, line.y + 10.0, line.w - 20.0, 19.0), ui.strong(14.0)),
-                Row::Note if visible => ui.text(&t("Klik kanan aplikasi di bawah, lalu pilih Sematkan."), rect(line.x + 10.0, line.y + 2.0, line.w - 20.0, 17.0), ui.dim(13.0)),
-                Row::Letter(text) if visible => ui.text(text, rect(line.x + 12.0, line.y + 10.0, 60.0, 17.0), Txt::new(13.0, ui.th.accent_text).bold()),
+                Row::Title(text) if visible => ui.text(text, rect(line.x + 10.0, line.y + 10.0, line.w - 10.0, 19.0), ui.strong(14.0).top()),
+                Row::Note if visible => ui.text(&t("Klik kanan aplikasi di bawah, lalu pilih Sematkan."), rect(line.x + 10.0, line.y + 2.0, line.w - 10.0, 17.0), ui.dim(13.0).top()),
+                Row::Letter(text) if visible => ui.text(text, rect(line.x + 12.0, line.y + 10.0, 60.0, 17.0), Txt::new(13.0, ui.th.accent_text).bold().top()),
                 Row::Cells(from, to) => {
                     for i in *from..*to {
                         let b = rect(line.x + (i - from) as f32 * cell, line.y, cell, *tall);
                         spots.push((i, b));
                         if visible {
-                            self.spot(ui, b, i);
                             if self.entries[i].app.name.chars().count() > 14 {
                                 ui.tip(b, &self.entries[i].app.name, false);
                             }
-                            let side = if drawer { 56.0 } else { 36.0 };
-                            let top = b.cy() - (side + if drawer { 9.0 + 17.0 } else { 7.0 + 16.0 }) / 2.0;
-                            self.icon(a, g, i, rect(b.cx() - side / 2.0, top, side, side));
-                            let size = if drawer { 13.0 } else { 12.0 };
-                            ui.text(&self.entries[i].app.name, rect(b.x + 6.0, top + side + if drawer { 9.0 } else { 7.0 }, b.w - 12.0, 17.0), ui.plain(size).center());
+                            let (side, gap, size) = if drawer { (56.0, 9.0, 13.0) } else { (36.0, 7.0, 12.0) };
+                            let share = self.spot(ui, b, i, &mut ring);
+                            let inside = g.middle(b, side, side + g.snap(gap + size * 1.33));
+                            self.icon(a, g, i, rect(inside.x, inside.y, side, side), share);
+                            ui.text(&self.entries[i].app.name, rect(b.x + 6.0, inside.y + side + gap, b.w - 12.0, 18.0), Txt::new(size, ui.th.fg.fade(share)).center().top().flush());
                         }
                     }
                 }
                 Row::Names(from, to) => {
-                    let wide = (columns as f32 * cell) / if a.set.start_size == StartSize::Large { 3.0 } else { 2.0 };
+                    let wide = line.w / across;
                     for i in *from..*to {
-                        let b = rect(line.x + (i - from) as f32 * wide, line.y, wide, *tall);
+                        let b = rect(line.x + g.snap((i - from) as f32 * wide), line.y, g.snap(wide), *tall);
                         spots.push((i, b));
                         if visible {
-                            self.spot(ui, b, i);
-                            self.icon(a, g, i, rect(b.x + 12.0, b.cy() - 12.0, 24.0, 24.0));
-                            ui.text(&self.entries[i].app.name, rect(b.x + 46.0, b.y, b.w - 54.0, b.h), ui.plain(13.5));
+                            let share = self.spot(ui, b, i, &mut ring);
+                            self.icon(a, g, i, rect(b.x + 12.0, b.y + 7.0, 24.0, 24.0), share);
+                            ui.text(&self.entries[i].app.name, rect(b.x + 46.0, b.y, b.w - 56.0, b.h), Txt::new(13.5, ui.th.fg.fade(share)));
                         }
                     }
                 }
                 _ => {}
             }
         }
+        if let Some(r) = ring {
+            g.frame(r.inset(-1.0, -1.0), 10.0, ui.th.accent, 2.0);
+        }
         // Letaknya disimpan tanpa geseran, jadi tetap benar setelah digulir.
         for s in &mut spots {
             s.1 = s.1.moved(0.0, -r.y);
         }
         *self.spots.borrow_mut() = spots;
-        self.rows.last().map_or(0.0, |r| r.0 + r.1) + 8.0
+        self.rows.last().map_or(0.0, |r| r.0 + r.1)
     }
-    fn spot(&self, ui: &mut Ui, b: Rect, i: usize) {
-        ui.row(b, self.at == Some(i), act("pilih", i));
+    /// `ring` diisi bila isi ini yang dipilih dengan keyboard; bingkainya digambar paling depan.
+    fn spot(&self, ui: &mut Ui, b: Rect, i: usize, ring: &mut Option<Rect>) -> f32 {
+        if self.at == Some(i) {
+            *ring = Some(b);
+        }
         ui.right(b, act("menu", i));
+        ui.row(b, false, act("pilih", i))
     }
-    fn icon(&self, a: &App, g: &Gfx, i: usize, r: Rect) {
+    fn icon(&self, a: &App, g: &Gfx, i: usize, r: Rect, share: f32) {
         let e = &self.entries[i];
         let pixels = (r.w * self.monitor.dpi.max(1.25)).ceil() as u32;
         if let Some(p) = dock_icon(a, &e.app.target, &e.app.name, &e.icon, pixels) {
+            g.alpha.set(share);
             g.picture(&p, icons::inside(&p, r), 0.0);
+            g.alpha.set(1.0);
         }
     }
     fn foot(&self, ui: &mut Ui, mut r: Rect) {
@@ -401,8 +438,8 @@ impl Start {
             ui.icon_button(rect(b.x, b.cy() - 18.0, 38.0, 36.0), icon, 15.0, fg, &t(name), act(what, 0), true);
         }
         let Some((name, picture)) = &self.user else { return };
-        let wide = ui.g.width(name, ui.plain(13.5)).min(r.w - 70.0);
-        let b = rect(r.x, r.cy() - 19.0, wide + 56.0, 38.0);
+        let wide = ui.g.snap(ui.g.measure(name, ui.plain(13.5), 10_000.0).0).min(180.0);
+        let b = rect(r.x, r.y, wide + 56.0, r.h);
         ui.row(b, false, act("akun", 0));
         let face = rect(b.x + 6.0, b.cy() - 15.0, 30.0, 30.0);
         match picture {
@@ -444,37 +481,48 @@ impl Start {
     }
     fn reveal(&mut self) {
         let Some(r) = self.at.and_then(|i| self.spots.borrow().iter().find(|s| s.0 == i).map(|s| s.1)) else { return };
-        let body = self.size.1 - 64.0 - FOOT;
+        let body = self.view_tall;
         let now = self.board.scrolled_to(SCROLL);
         if r.y < now + 40.0 {
             self.board.scroll_to(SCROLL, (r.y - 40.0).max(0.0));
         } else if r.bottom() > now + body {
-            self.board.scroll_to(SCROLL, r.bottom() - body + 8.0);
+            self.board.scroll_to(SCROLL, r.bottom() - body + 2.0);
         }
     }
 
-    fn menu(&mut self, a: &mut App, i: usize, at: (i32, i32)) {
-        let Some(e) = self.entries.get(i) else { return };
-        let call = |what: &'static str| ("mulai", what, i as i64);
-        let pin = a.set.start_pins.iter().position(|p| p.target.eq_ignore_ascii_case(&e.app.target));
-        let mut items = vec![Item::title(&e.app.name), Item::new("\u{E8A7}", t("Buka"), call("pilih"))];
-        match pin {
-            Some(n) => {
-                items.push(Item::new("\u{E77A}", t("Lepas sematan"), call("lepas")));
-                if n > 0 {
-                    items.push(Item::new("\u{E72B}", t("Pindah ke depan"), call("depan")));
+    /// Panel kecil di sebelah kotak ini, yang dihitung dari sudut menunya tanpa skala.
+    fn beside(&self, a: &App, r: Rect, above: bool) -> Beside {
+        let k = self.monitor.dpi;
+        let area = (self.place.0 + (r.x * k).round() as i32, self.place.1 + (r.y * k).round() as i32, (r.w * k).round() as i32, (r.h * k).round() as i32);
+        Beside { part: "mulai", monitor: self.monitor.clone(), area, above, corner: false, theme: Start::theme(a).0 }
+    }
+    /// `beside` letak isinya bila menunya dibuka lewat keyboard.
+    fn menu(&mut self, a: &mut App, i: usize, beside: Option<Rect>) {
+        let Some(app) = self.entries.get(i).map(|e| e.app.clone()) else { return };
+        let place = beside.map_or_else(|| Beside::mouse("mulai", Start::theme(a).0), |r| self.beside(a, r, false));
+        a.open_flyout(place, 244.0, move |a, s| {
+            let call = |what: &'static str| move |a: &mut App| a.order(("mulai", what, i as i64));
+            s.title(&app.name);
+            s.item("\u{E8A7}", t("Buka"), call("pilih"));
+            match a.set.start_pins.iter().position(|p| p.target.eq_ignore_ascii_case(&app.target)) {
+                Some(n) => {
+                    s.item("\u{E77A}", t("Lepas sematan"), call("lepas"));
+                    if n > 0 {
+                        s.item("\u{E72B}", t("Pindah ke depan"), call("depan"));
+                    }
+                }
+                None => {
+                    s.item("\u{E718}", t("Sematkan"), call("sematkan"));
                 }
             }
-            None => items.push(Item::new("\u{E718}", t("Sematkan"), call("sematkan"))),
-        }
-        if a.set.dock_items.iter().all(|d| d.target != e.app.target) {
-            items.push(Item::new("\u{E90E}", t("Sematkan di Dock"), call("dock")));
-        }
-        if !e.app.path.is_empty() {
-            items.push(Item::new("\u{E838}", t("Buka lokasi berkas"), call("lokasi")));
-        }
-        items.push(Item::new("\u{E74D}", t("Copot aplikasi"), call("copot")));
-        a.open_menu(items, at, false);
+            if a.set.dock_items.iter().all(|d| d.target != app.target) {
+                s.item("\u{E90E}", t("Sematkan di Dock"), call("dock"));
+            }
+            if !app.path.is_empty() {
+                s.item("\u{E838}", t("Buka lokasi berkas"), call("lokasi"));
+            }
+            s.item("\u{E74D}", t("Copot aplikasi"), call("copot"));
+        });
     }
     fn launch(&mut self, a: &mut App, target: &str, arguments: &str, now: f64) {
         self.dismiss(a, false, now);
@@ -521,7 +569,14 @@ impl Part for Start {
                     self.launch(a, &e.app.target, &e.arguments, now);
                 }
             }
-            "menu" => self.menu(a, i, window::cursor()),
+            "menu" => self.menu(a, i, None),
+            // Panelnya ditutup karena pengguna berpindah ke aplikasi lain.
+            "panel-tutup" => {
+                let front = window::foreground().0 as isize;
+                if self.open && self.tries.0 == 0 && !cfg!(test) && front != 0 && front != self.layer.as_ref().map_or(0, |l| l.id()) {
+                    return self.dismiss(a, false, now);
+                }
+            }
             "lepas" | "depan" => {
                 let Some(target) = self.entries.get(i).map(|e| e.app.target.clone()) else { return };
                 let front = what == "depan";
@@ -565,9 +620,8 @@ impl Part for Start {
             "unduhan" => self.launch(a, &places::downloads(), "", now),
             "dokumen" => self.launch(a, &places::documents(), "", now),
             "daya" => {
-                let mut items = vec![Item::title(t("Daya"))];
-                items.extend(super::menu::power_items());
-                a.open_menu(items, window::cursor(), true);
+                let place = self.beside(a, rect(self.size.0 - 50.0, self.size.1 - FOOT + 10.0, 38.0, 36.0), true);
+                a.open_flyout(place, 230.0, |_, s| s.power());
             }
             _ => {}
         }
@@ -591,11 +645,18 @@ impl Part for Start {
                 if VIRTUAL_KEY(k) == VK_RETURN {
                     a.order(("mulai", "pilih", i as i64));
                 } else {
-                    let r = self.spots.borrow().iter().find(|s| s.0 == i).map_or(rect(0.0, 0.0, 0.0, 0.0), |s| s.1);
-                    let (k, y) = (self.monitor.dpi, 64.0 + r.bottom() - self.board.scrolled_to(SCROLL));
-                    self.menu(a, i, (self.place.0 + ((16.0 + r.x + 20.0) * k) as i32, self.place.1 + (y * k) as i32));
+                    // Letaknya disimpan tanpa geseran dari atas daftarnya.
+                    let r = self.spots.borrow().iter().find(|s| s.0 == i).map_or(Rect::default(), |s| s.1);
+                    let top = self.top(a) - self.board.scrolled_to(SCROLL);
+                    self.menu(a, i, Some(r.moved(0.0, top)));
                 }
             }
+            // Klik pertama di luar panel kecil yang terbuka hanya menutupnya.
+            Pane::Down(..) | Pane::Double(..) | Pane::Right(..) if a.flyout_open() => {
+                a.close_flyout(true);
+                self.spent = true;
+            }
+            Pane::Up(..) if std::mem::take(&mut self.spent) => {}
             pane => {
                 let (mut board, view) = (std::mem::take(&mut self.board), self.view());
                 let empty = matches!(pane, Pane::Up(x, y) if !board.hits_at(view, x, y));
@@ -670,7 +731,7 @@ impl Part for Start {
                 let (x, y) = window::cursor();
                 let k = self.monitor.dpi;
                 let inside = x >= self.place.0 && y >= self.place.1 && x < self.place.0 + (self.size.0 * k) as i32 && y < self.place.1 + (self.size.1 * k) as i32;
-                self.outside |= !inside && !a.menu_open();
+                self.outside |= !inside && !a.flyout_open();
             } else if std::mem::take(&mut self.outside) {
                 return self.dismiss(a, false, now);
             }
@@ -699,7 +760,7 @@ impl Part for Start {
     }
     fn foreground(&mut self, a: &mut App, hwnd: isize, now: f64) {
         let mine = self.layer.as_ref().map_or(0, |l| l.id());
-        if self.open && self.tries.0 == 0 && hwnd != mine && !a.menu_open() {
+        if self.open && self.tries.0 == 0 && hwnd != mine && !a.flyout_open() {
             self.dismiss(a, false, now);
         }
     }
@@ -812,14 +873,23 @@ impl App {
 impl Start {
     /// Gambar menunya dengan isi karangan.
     pub fn photo(&mut self, a: &mut App, text: &str) -> Option<crate::gfx::Surface> {
-        self.monitor = Monitor { device: "uji".into(), w: 1920, h: 1080, work: (0, 48, 1920, 1000), dpi: 1.5, ..Default::default() };
-        self.user = Some(("Pengguna".into(), None));
+        let monitor = Monitor { device: "uji".into(), w: 1920, h: 1080, work: (0, 48, 1920, 1000), dpi: 1.5, ..Default::default() };
         // Gambar buatan, bukan wallpaper pemilik komputernya.
-        self.glass = Some(Arc::new(icons::picture(160, 90, (0..160 * 90u32).flat_map(|i| [(i / 160 * 2 + 60) as u8, (i % 160 / 2 + 30) as u8, (160 - i / 160) as u8, 255]).collect())));
+        let glass = icons::picture(160, 90, (0..160 * 90u32).flat_map(|i| [(i / 160 * 2 + 60) as u8, (i % 160 / 2 + 30) as u8, (160 - i / 160) as u8, 255]).collect());
+        self.photo_on(a, text, monitor, Some(Arc::new(glass)))
+    }
+    /// Isi sungguhan untuk foto pembanding.
+    pub fn fill_with(&mut self, apps: Vec<KnownApp>) {
+        self.apps = sorted(apps.into_iter());
+    }
+    pub fn photo_on(&mut self, a: &mut App, text: &str, monitor: Monitor, glass: Option<Arc<Picture>>) -> Option<crate::gfx::Surface> {
+        (self.monitor, self.glass) = (monitor, glass);
+        self.user = Some(("Pengguna".into(), None));
         self.fill(a);
         self.locate(a);
         a.with::<Search>(|s, a| s.sample(a, text));
-        let s = crate::gfx::Surface::new((self.size.0 * 1.5) as i32, (self.size.1 * 1.5) as i32).ok()?;
+        let k = self.monitor.dpi;
+        let s = crate::gfx::Surface::new((self.size.0 * k) as i32, (self.size.1 * k) as i32).ok()?;
         let (th, light) = Start::theme(a);
         let mut board = std::mem::take(&mut self.board);
         a.draw_board(&mut board, self.view(), &s, th, |a, ui| self.draw(a, ui, light));
@@ -890,6 +960,15 @@ mod tests {
         assert_eq!(a.set.start_pins.last().unwrap().name, "7-Zip");
         a.order(("mulai", "dock", first));
         assert_eq!(a.set.dock_items[2].name, "7-Zip");
+        // Menunya panel kecil yang sama dengan di Dock, dan tetap menunjuk isi yang diklik.
+        a.with::<Start>(|s, a| {
+            s.fill(a);
+            s.menu(a, 1, None);
+        });
+        let name = a.set.start_pins[1].name.clone();
+        assert_eq!(a.flyout_labels(), [name.as_str(), "Buka", "Lepas sematan", "Pindah ke depan", "Sematkan di Dock", "Copot aplikasi"]);
+        a.flyout_press("Pindah ke depan");
+        assert!(a.set.start_pins[0].name == name && !a.flyout_open());
         let _ = std::fs::remove_dir_all(a.folder());
     }
 

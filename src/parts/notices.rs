@@ -163,6 +163,8 @@ fn to_show(s: &Settings, fresh: Vec<Notice>, now: i64) -> Vec<Notice> {
 }
 
 const ROW: f32 = 46.0;
+/// Tinggi baris yang punya keterangan; halamannya dihitung dengan 46.
+const FULL: f32 = 46.6;
 
 /// Satu baris daftar: tingginya menurut ada tidaknya keterangan.
 struct Line<'a> {
@@ -210,26 +212,27 @@ impl Part for Notices {
         top.h = 32.0;
         top.cut_left(8.0);
         let (quiet, label, clear) = (a.set.quiet_mode, t("Mode tenang"), t("Bersihkan"));
-        let word = top.cut_right(ui.g.width(&label, ui.dim(13.0)) + 1.0);
+        let word = top.cut_right(ui.g.width(&label, ui.dim(13.0)));
         ui.text(&label, word, ui.dim(13.0));
         top.cut_right(8.0);
         switch(ui, top.cut_right(36.0).center(36.0, 20.0), quiet, Act::Quiet(!quiet));
         top.cut_right(14.0);
-        let b = top.cut_right(ui.g.width(&clear, ui.plain(13.0)) + 20.0).center(ui.g.width(&clear, ui.plain(13.0)) + 20.0, 28.0);
+        let b = top.cut_right(ui.g.width(&clear, ui.plain(13.0)) + 20.0);
         ui.text_button(b, &clear, act("bersihkan", 0), !lines.is_empty());
         ui.text(&t("Aktivitas hari ini"), top, ui.strong(15.0));
 
         if !a.set.windows_notifications {
-            let card = r.cut_bottom(60.0);
-            r.cut_bottom(8.0);
-            ui.card(card);
-            let mut in_card = card.inset(14.0, 10.0);
             let label = t(if self.denied { "Buka pengaturan" } else { "Izinkan" });
             let wide = ui.g.width(&label, ui.strong(13.0)) + 32.0;
-            ui.primary_button(in_card.cut_right(wide).center(wide, 32.0), &label, act("izinkan", 0));
-            in_card.cut_right(14.0);
             let text = if self.denied { "Windows belum memberi izin. Aktifkan akses notifikasi untuk aplikasi desktop di Pengaturan Windows." } else { "Tampilkan juga notifikasi Windows di notch. Isinya hanya dibaca di komputer ini." };
-            ui.text(&t(text), in_card, ui.dim(13.0).wrap());
+            let text = t(text);
+            let card = r.cut_bottom(ui.g.measure(&text, ui.dim(13.0).wrap(), r.w - 42.0 - wide).1.max(31.3) + 20.0);
+            r.cut_bottom(8.0);
+            ui.card(card);
+            let mut inside = card.inset(14.0, 10.0);
+            ui.primary_button(inside.cut_right(wide).center(wide, 31.3), &label, act("izinkan", 0));
+            inside.cut_right(14.0);
+            ui.text(&text, inside, ui.dim(13.0).wrap());
         }
         if lines.is_empty() {
             let text = t("Belum ada apa-apa. Pengingat, timer, dan notifikasi yang muncul hari ini tercatat di sini.");
@@ -238,7 +241,7 @@ impl Part for Notices {
         ui.scroll(r, ScrollId::Part("notifikasi"), |ui, r| {
             let mut y = r.y;
             for l in &lines {
-                let tall = if l.text.is_empty() { 38.0 } else { ROW };
+                let tall = if l.text.is_empty() { 38.0 } else { FULL };
                 self.paint_line(a, ui, l, rect(r.x, y, r.w, tall));
                 y += tall;
             }
@@ -376,14 +379,14 @@ impl Notices {
         let mut r = row.inset(10.0, 0.0);
         let badge = r.cut_left(24.0);
         r.cut_left(12.0);
-        let accent = ui.th.accent_text;
+        let accent = ui.th.accent;
         match l.notice.filter(|n| !n.app_id.is_empty()) {
             Some(n) => {
                 if let Some(p) = icons::get(&a.link(), "notifikasi", &format!("{}{}", apps::FOLDER, n.app_id), 44) {
                     ui.g.picture(&p, icons::inside(&p, badge.center(22.0, 22.0)), 0.0);
                 }
             }
-            None => ui.glyph(l.icon, badge, 17.0, if l.missed { ui.th.accent } else { ui.th.fg }),
+            None => ui.glyph(l.icon, rect(badge.x, badge.y, 17.0, badge.h), 17.0, if l.missed { ui.th.accent } else { ui.th.fg }),
         }
         if let Some(n) = l.notice {
             let b = rect(r.right() - 22.0, row.cy() - 13.0, 26.0, 26.0);
@@ -393,13 +396,13 @@ impl Notices {
         let (hour, now) = (clock::hm(l.at), clock::local());
         let when = if clock::day_of(l.at) == clock::day_of(now) { hour } else { format!("{}, {hour}", clock::near_date(l.at, now)) };
         let (when, style) = if l.missed { (f("Terlewat, {0}", &[&when]), Txt::new(12.0, accent)) } else { (when, ui.dim(12.0)) };
-        ui.text(&when, r.cut_right(ui.g.width(&when, style) + 1.0), style);
+        ui.text(&when, r.cut_right(ui.g.width(&when, style)), style.right());
         r.cut_right(8.0);
         if l.text.is_empty() {
             return ui.text(l.title, r, ui.plain(13.5));
         }
-        ui.text(l.title, rect(r.x, row.y + 5.0, r.w, 19.0), ui.plain(13.5));
-        ui.text(&l.text, rect(r.x, row.y + 23.0, r.w, 18.0), ui.dim(12.5));
+        ui.text(l.title, rect(r.x, row.y + 6.0, r.w, 18.0), ui.plain(13.5));
+        ui.text(&l.text, rect(r.x, row.y + 24.0, r.w, 16.6), ui.dim(12.5));
     }
 }
 
@@ -425,7 +428,7 @@ impl Notices {
     pub fn sample(&mut self) {
         let now = clock::local();
         let one = |id, app: &str, title: &str, text: &str, ago: i64| Notice { id, app: app.into(), app_id: format!("contoh.{}", app.to_lowercase()), title: title.into(), text: text.into(), at: now - ago * 60 };
-        self.items = vec![one(2, "Surat", "Undangan: Tinjauan desain", "Hari ini pukul 13.30 di ruang Melati", 2), one(1, "Obrolan", "Rani", "Jadi ketemu jam 7 malam ini?", 4)];
+        self.items = vec![one(2, "Outlook", "Undangan: Tinjauan desain", "Hari ini pukul 13.30 di ruang Melati", 2), one(1, "WhatsApp", "Rani", "Jadi ketemu jam 7 malam ini?", 4)];
         for n in &self.items {
             icons::sample(&format!("{}{}", apps::FOLDER, n.app_id), 44);
             icons::sample(&format!("{}{}", apps::FOLDER, n.app_id), 56);

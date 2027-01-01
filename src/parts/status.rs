@@ -25,7 +25,7 @@ use crate::{
     lang::{f, t},
     pages::volume_icon,
     settings::{BarItem, ControlModule, StartLogo},
-    theme::{RED, Theme},
+    theme::{Color, RED, Theme},
     win::{
         appmenus::{self, Entry},
         apps, appwindows,
@@ -193,11 +193,31 @@ fn clock_text(a: &App, now: i64) -> String {
 #[derive(Clone, PartialEq, Debug)]
 enum Mark {
     Glyph(String, f32),
-    /// Teks, ukuran huruf, tebal, dan lebar tetapnya bila ada.
-    Text(String, f32, bool, Option<f32>),
+    /// Teks, gayanya, dan lebar tetapnya bila ada.
+    Text(String, Ink, Option<f32>),
     Gap(f32),
     Logo(StartLogo),
     Sky(Sky, bool),
+}
+
+/// Gaya teks di deretannya.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Ink {
+    /// Nama aplikasi dan menunya.
+    Name,
+    Menu,
+    /// Angka di sebelah ikon, dengan atau tanpa lebar angka yang tetap.
+    Number,
+    Plain,
+    Language,
+    Clock,
+}
+impl Ink {
+    fn style(self, c: Color) -> Txt {
+        let t = Txt::new(if matches!(self, Ink::Name | Ink::Menu | Ink::Clock) { 13.0 } else { 12.5 }, c);
+        let t = if matches!(self, Ink::Name | Ink::Language | Ink::Clock) { t.bold() } else { t };
+        if matches!(self, Ink::Number | Ink::Clock) { t.digits() } else { t }
+    }
 }
 
 /// Satu tombol di deretannya.
@@ -229,6 +249,8 @@ pub struct Here {
 pub struct Strip {
     part: &'static str,
     above: bool,
+    /// Piksel tiap satuan di bar atas, yang letak isinya dibulatkan ke piksel; 0 di Dock, karena ikon di sebelahnya bergerak halus.
+    pub grid: f32,
     items: Vec<BarItem>,
     /// Tinggi barisnya, dan tinggi tombol di tengahnya.
     tall: f32,
@@ -243,7 +265,7 @@ pub struct Strip {
 impl Strip {
     /// `part` nama fitur pemiliknya. `above` berarti panelnya muncul ke atas, untuk Dock; selain itu turun dari bar atas.
     pub fn new(part: &'static str, above: bool) -> Strip {
-        Strip { part, above, items: vec![], tall: 0.0, button: 0.0, cells: vec![], over: None, down: None, press: None, pulling: false }
+        Strip { part, above, grid: 0.0, items: vec![], tall: 0.0, button: 0.0, cells: vec![], over: None, down: None, press: None, pulling: false }
     }
     /// `height` tinggi untuk tombolnya, di tengah baris setinggi `tall`.
     pub fn set(&mut self, items: Vec<BarItem>, height: f32, tall: f32) {
@@ -267,8 +289,8 @@ impl Strip {
         }
         let (g, mut x) = (a.gfx(), 0.0);
         for c in &mut cells {
-            let inside: f32 = c.marks.iter().map(|m| measure(g, m)).sum();
-            (c.x, c.w) = (x, (inside + 14.0).max(if c.menu.is_some() { 0.0 } else { 30.0 }).ceil());
+            let inside: f32 = c.marks.iter().map(|m| self.measure(g, m)).sum();
+            (c.x, c.w) = (x, (inside + 14.0).max(if c.menu.is_some() { 0.0 } else { 30.0 }));
             x += c.w;
         }
         if cells == self.cells {
@@ -284,7 +306,7 @@ impl Strip {
         let plain = |marks: Vec<Mark>, tip: String| Cell { item, menu: None, marks, tip, alarm: false, faded: false, x: 0.0, w: 0.0 };
         let icon = |glyph: &str, tip: String| plain(vec![Mark::Glyph(glyph.into(), 15.0)], tip);
         let number = |glyph: &str, text: Option<String>, width: f32, tip: String, alarm: bool| {
-            text.map(|text| Cell { alarm, ..plain(vec![Mark::Glyph(glyph.into(), 13.0), Mark::Gap(5.0), Mark::Text(text, 12.5, false, Some(width))], tip) })
+            text.map(|text| Cell { alarm, ..plain(vec![Mark::Glyph(glyph.into(), 13.0), Mark::Gap(5.0), Mark::Text(text, Ink::Number, Some(width))], tip) })
         };
         let own = t(name(item));
         if matches!(item, BarItem::Temperature | BarItem::Gpu | BarItem::Fan) {
@@ -328,7 +350,7 @@ impl Strip {
                 };
                 let mut marks = vec![Mark::Glyph(char::from_u32(glyph).map(String::from).unwrap_or_default(), 17.0)];
                 if a.set.bar_battery_percent {
-                    marks.extend([Mark::Gap(5.0), Mark::Text(percent(p), 12.5, false, None)]);
+                    marks.extend([Mark::Gap(5.0), Mark::Text(percent(p), Ink::Plain, None)]);
                 }
                 let tip = f("Baterai {0}%", &[&p]) + &if a.stats.plugged { format!("  ·  {}", t("Terhubung listrik")) } else { String::new() };
                 Cell { alarm: a.stats.low(), ..plain(marks, tip) }
@@ -338,16 +360,16 @@ impl Strip {
                 let active = a.part::<Running>().map_or(0, Running::active);
                 let last = self.cells.iter().find(|c| c.item == item).and_then(|c| if let Some(Mark::Text(text, ..)) = c.marks.first() { Some(text.clone()) } else { None });
                 let now = keyboards::current(active).map(|k| k.short).or(last).or_else(|| keyboards::all().first().map(|k| k.short.clone()));
-                now.map(|now| plain(vec![Mark::Text(now, 12.5, true, None)], own))
+                now.map(|now| plain(vec![Mark::Text(now, Ink::Language, None)], own))
             }
             BarItem::Language => None,
             BarItem::Weather => {
                 a.ensure_weather(false);
-                a.weather.as_ref().map(|w| plain(vec![Mark::Sky(w.sky, w.day), Mark::Gap(5.0), Mark::Text(degrees(w.temp, a.set.fahrenheit), 12.5, false, None)], own))
+                a.weather.as_ref().map(|w| plain(vec![Mark::Sky(w.sky, w.day), Mark::Gap(5.0), Mark::Text(degrees(w.temp, a.set.fahrenheit), Ink::Plain, None)], own))
             }
             BarItem::Clock => {
                 let now = clock::local();
-                Some(plain(vec![Mark::Text(clock_text(a, now), 13.0, true, None)], culture::day_text(now, "dddd, d MMMM yyyy")))
+                Some(plain(vec![Mark::Text(clock_text(a, now), Ink::Clock, None)], culture::day_text(now, "dddd, d MMMM yyyy")))
             }
             BarItem::Cpu => number("\u{E950}", a.stats.cpu.map(percent), 30.0, own, false),
             BarItem::Ram => number("\u{E964}", Some(percent(a.stats.ram)), 30.0, own, false),
@@ -378,7 +400,7 @@ impl Strip {
         let Some(r) = a.part::<Running>() else { return };
         let active = r.active();
         let title = if active == 0 { t("Desktop") } else { r.of(active).map(|x| x.app.name.clone()).unwrap_or_default() };
-        let cell = |menu, text: String, bold| Cell { item: BarItem::AppName, menu, marks: vec![Mark::Text(text, 13.0, bold, None)], tip: String::new(), alarm: false, faded: false, x: 0.0, w: 0.0 };
+        let cell = |menu, text: String, bold| Cell { item: BarItem::AppName, menu, marks: vec![Mark::Text(text, if bold { Ink::Name } else { Ink::Menu }, None)], tip: String::new(), alarm: false, faded: false, x: 0.0, w: 0.0 };
         if !title.is_empty() {
             out.push(cell(None, title, true));
         }
@@ -393,6 +415,22 @@ impl Strip {
         let c = &self.cells[i];
         rect(c.x, (self.tall - self.button) / 2.0, c.w, self.button)
     }
+    fn snap(&self, v: f32) -> f32 {
+        if self.grid > 0.0 { (v * self.grid).round_ties_even() / self.grid } else { v }
+    }
+    fn measure(&self, g: &Gfx, m: &Mark) -> f32 {
+        match m {
+            Mark::Glyph(_, size) => *size,
+            Mark::Text(_, _, Some(w)) => *w,
+            Mark::Text(text, ink, None) => {
+                let w = g.measure(text, ink.style(RED), 10_000.0).0;
+                self.snap(if *ink == Ink::Name { w.min(200.0) } else { w })
+            }
+            Mark::Gap(w) => *w,
+            Mark::Logo(_) => 20.0,
+            Mark::Sky(..) => 17.0,
+        }
+    }
     pub fn paint(&self, a: &App, g: &Gfx, th: &Theme, x: f32, y: f32) {
         for (i, c) in self.cells.iter().enumerate() {
             let r = self.area(i).moved(x, y);
@@ -403,20 +441,25 @@ impl Strip {
                 }
                 g.fill(r, 7.0, th.hover);
             }
-            let inside: f32 = c.marks.iter().map(|m| measure(g, m)).sum();
-            let (mut at, ink) = (r.cx() - inside / 2.0, if c.alarm { RED } else { th.fg }.fade(if c.faded { 0.45 } else { 1.0 }));
+            let inside: f32 = c.marks.iter().map(|m| self.measure(g, m)).sum();
+            let ink = if c.alarm { RED } else { th.fg }.fade(if c.faded { 0.45 } else { 1.0 });
+            let mut at = r.x + self.snap(7.0 + (r.w - 14.0 - inside) / 2.0);
+            // Isinya sejajar di tengah yang paling tinggi, dan deretannya di tengah tombolnya.
+            let tall = c.marks.iter().map(|m| self.snap(height(m))).fold(0.0, f32::max);
+            let top = r.y + self.snap((r.h - tall) / 2.0);
             for m in &c.marks {
-                let w = measure(g, m);
+                let (w, h) = (self.measure(g, m), self.snap(height(m)));
+                let area = rect(at, top + self.snap((tall - h) / 2.0), w, h);
                 match m {
                     // Hanya angkanya yang memerah; baterai sebaliknya, ikonnya.
-                    Mark::Glyph(text, size) => g.text(text, rect(at, r.y, w, r.h), Txt::icon(*size, if c.item == BarItem::Battery { ink } else { th.fg.fade(if c.faded { 0.45 } else { 1.0 }) })),
-                    Mark::Text(text, size, bold, _) => g.text(text, rect(at, r.y, w + 1.0, r.h), Txt { weight: if *bold { 600 } else { 400 }, ..Txt::new(*size, if c.item == BarItem::Battery { th.fg } else { ink }) }),
+                    Mark::Glyph(text, size) => g.text(text, area, Txt::icon(*size, if c.item == BarItem::Battery { ink } else { th.fg.fade(if c.faded { 0.45 } else { 1.0 }) }).top()),
+                    Mark::Text(text, style, _) => g.text(text, rect(area.x, area.y, w + 2.0, h), style.style(if c.item == BarItem::Battery { th.fg } else { ink }).top()),
                     Mark::Gap(_) => {}
                     Mark::Logo(logo) => {
                         let image = (*logo == StartLogo::Image).then(|| dock_icons::file(a, &a.set.start_image, 40)).flatten();
-                        marks::start_logo(g, *logo, image.as_deref(), rect(at + 1.0, r.cy() - 9.0, 18.0, 18.0), th.fg);
+                        marks::start_logo(g, *logo, image.as_deref(), area.inset(1.0, 1.0), th.fg);
                     }
-                    Mark::Sky(sky, day) => marks::weather(g, rect(at, r.cy() - 8.5, 17.0, 17.0), *sky, *day, th.light),
+                    Mark::Sky(sky, day) => marks::weather(g, area, *sky, *day, th.light),
                 }
                 at += w;
             }
@@ -433,7 +476,7 @@ impl Strip {
         (here.left + (r.x * k) as i32, here.top + (r.y * k) as i32, (r.w * k) as i32, (r.h * k) as i32)
     }
     fn beside(&self, here: &Here, i: usize) -> Beside {
-        Beside { part: self.part, monitor: here.monitor.clone(), area: self.on_screen(here, i), above: self.above, theme: here.theme }
+        Beside { part: self.part, monitor: here.monitor.clone(), area: self.on_screen(here, i), above: self.above, corner: false, theme: here.theme }
     }
     /// Titik tengah tombolnya dari kiri layar, tanpa skala.
     fn middle(&self, here: &Here, i: usize) -> f32 {
@@ -756,12 +799,11 @@ impl Strip {
     }
 }
 
-fn measure(g: &Gfx, m: &Mark) -> f32 {
+fn height(m: &Mark) -> f32 {
     match m {
         Mark::Glyph(_, size) => *size,
-        Mark::Text(_, _, _, Some(w)) => *w,
-        Mark::Text(text, size, bold, None) => g.width(text, Txt { weight: if *bold { 600 } else { 400 }, ..Txt::new(*size, RED) }).min(200.0),
-        Mark::Gap(w) => *w,
+        Mark::Text(_, ink, _) => ink.style(RED).tall(),
+        Mark::Gap(_) => 0.0,
         Mark::Logo(_) => 20.0,
         Mark::Sky(..) => 17.0,
     }

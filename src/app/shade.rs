@@ -2,7 +2,7 @@
 //! Isinya digambar dan diklik dengan kode yang sama dengan notch; selama itu keadaan papannya ditukar.
 use super::*;
 use crate::{
-    parts::flyout::Asked,
+    parts::flyout::{Asked, TipLook},
     settings::ControlSize,
     win::{
         appwindows,
@@ -14,9 +14,9 @@ use crate::{
 /// Jarak panel dari tepi layar dan dari bar.
 const EDGE: f32 = 10.0;
 const BELOW: f32 = 8.0;
-/// Tinggi baris navigasi notch yang tidak ada di sini, ruang di atas isi, dan pegangannya.
+/// Tinggi baris navigasi notch yang tidak ada di sini, ruang di atas isi beserta garis tepinya, dan pegangannya.
 const NAV: f32 = HEADER;
-const HEAD: f32 = 12.0;
+const HEAD: f32 = 13.0;
 const GRIP: f32 = 20.0;
 const ENOUGH: f32 = 70.0;
 
@@ -31,8 +31,10 @@ pub struct Board {
     mouse: Option<(f32, f32)>,
     pressed: Option<Act>,
     drag: Option<Drag>,
+    bar: Option<(ScrollId, f32)>,
     focus: Option<FieldId>,
     asked: Asked,
+    tip: Option<TipLook>,
 }
 
 pub struct Shade {
@@ -66,6 +68,11 @@ impl Shade {
 }
 
 impl Board {
+    /// Menaruh mouse di titik jendela ini, untuk memotret yang hanya muncul saat ditunjuk.
+    #[cfg(test)]
+    pub fn aim(&mut self, x: f32, y: f32) {
+        self.mouse = Some((x, y));
+    }
     pub fn over(&self) -> bool {
         self.mouse.is_some()
     }
@@ -75,6 +82,10 @@ impl Board {
     }
     pub fn set_focus(&mut self, id: Option<FieldId>) {
         self.focus = id;
+    }
+    /// Rupa petunjuk kecil di jendela ini, bila bukan seperti di notch.
+    pub fn set_tip(&mut self, look: TipLook) {
+        self.tip = Some(look);
     }
     pub fn scrolled_to(&self, id: ScrollId) -> f32 {
         self.scrolls.get(&id).copied().unwrap_or(0.0)
@@ -103,8 +114,8 @@ pub type View = (f32, f32, f32);
 
 impl App {
     /// Menggambar `draw` ke `surface` untuk jendela milik sebuah fitur, dan mencatat kliknya di `board`.
-    pub fn draw_board(&mut self, board: &mut Board, view: View, surface: &Surface, th: Theme, draw: impl FnOnce(&App, &mut Ui)) {
-        let tip = self.on_board(board, view, |a| {
+    pub fn draw_board(&mut self, board: &mut Board, view: View, surface: &Surface, th: Theme, draw: impl Fn(&App, &mut Ui)) {
+        let paint = |a: &mut App| {
             let (g, (z, ox, oy)) = (&a.g, view);
             if g.begin(surface).is_err() {
                 return None;
@@ -112,14 +123,19 @@ impl App {
             g.alpha.set(1.0);
             g.place(z, ox, oy);
             let mouse = a.mouse.filter(|_| a.drag.is_none()).map(|(x, y)| ((x - ox) / z, (y - oy) / z));
-            let mut ui = Ui::new(g, th, mouse, a.pressed.clone(), &a.scrolls);
+            let mut ui = Ui::new(g, th, mouse, a.pressed.clone(), &a.scrolls).rounded(z);
             draw(a, &mut ui);
             let (tip, out) = (ui.tip, (ui.hits, ui.scrolled, ui.fields, ui.rights));
             let _ = g.end();
             (a.hits, a.scrolled, a.fields_at, a.rights) = out;
             tip
+        };
+        let tip = self.on_board(board, view, |a| {
+            let tip = paint(a);
+            if a.g.resized.take() { paint(a) } else { tip }
         });
-        board.asked.tell(self, tip, th);
+        let look = board.tip.unwrap_or(th.into());
+        board.asked.tell(self, tip, look);
     }
     /// Seperti `draw_board`, tetapi hanya melukis ulang daerah `part` (piksel). Yang bisa diklik tidak berubah.
     pub fn draw_board_part(&mut self, board: &mut Board, view: View, surface: &Surface, part: Rect, th: Theme, draw: impl FnOnce(&App, &mut Ui)) {
@@ -129,7 +145,7 @@ impl App {
                 return;
             }
             g.place(z, ox, oy);
-            let mut ui = Ui::new(g, th, None, None, &a.scrolls);
+            let mut ui = Ui::new(g, th, None, None, &a.scrolls).rounded(z);
             draw(a, &mut ui);
             let _ = g.end_part();
         });
@@ -177,7 +193,9 @@ impl App {
     fn board_move(&mut self, x: i32, y: i32) {
         self.mouse = Some((x as f32, y as f32));
         let m = self.at(x as f32, y as f32);
-        if let Some(d) = &mut self.drag {
+        if self.bar.is_some() {
+            self.drag_bar(m.1);
+        } else if let Some(d) = &mut self.drag {
             d.value = Ui::slide_at(d.area, m.0);
             self.slid();
         } else if let (Some(Act::Focus(id)), true) = (self.pressed.clone(), self.focus.is_some()) {
@@ -202,11 +220,12 @@ impl App {
         std::mem::swap(&mut self.mouse, &mut b.mouse);
         std::mem::swap(&mut self.pressed, &mut b.pressed);
         std::mem::swap(&mut self.drag, &mut b.drag);
+        std::mem::swap(&mut self.bar, &mut b.bar);
         std::mem::swap(&mut self.focus, &mut b.focus);
     }
     /// Menjalankan `f` seolah-olah panel samping ini adalah notch-nya.
     fn hosted<T>(&mut self, s: &mut Shade, f: impl FnOnce(&mut App) -> T) -> T {
-        let view = (s.zoom, EDGE * s.monitor.dpi + 1.0, (BELOW + HEAD) * s.monitor.dpi - NAV * s.zoom);
+        let view = (s.zoom, (EDGE + 1.0) * s.monitor.dpi, (BELOW + HEAD) * s.monitor.dpi - NAV * s.zoom);
         let (wide, page) = (self.wide, self.page);
         (self.wide, self.page) = (self.shade_width(s.page), s.page);
         let out = self.on_board(&mut s.board, view, f);
@@ -361,7 +380,7 @@ impl App {
         let screen = s.monitor.w as f32 / dpi;
         let scale = (if self.set.compact_notch { 0.94f32 } else { 1.0 }).min((screen - 2.0 * EDGE - 2.0).max(1.0) / wide);
         s.zoom = scale * dpi;
-        s.card = ((wide * scale).ceil() + 2.0, HEAD + tall * scale + GRIP);
+        s.card = ((wide * scale).ceil() + 2.0, HEAD + (tall * scale * dpi).round() / dpi + GRIP + 1.0);
         let (w, h) = (s.card.0 + 2.0 * EDGE, s.card.1 + BELOW + EDGE);
         let left = (s.anchor.unwrap_or(screen) - w / 2.0).clamp(0.0, (screen - w).max(0.0));
         (s.x, s.y) = (s.monitor.left + (left * dpi).round() as i32, s.monitor.top + (s.top * dpi).round() as i32);
@@ -369,7 +388,11 @@ impl App {
         if let Some(surface) = s.layer.take((w * dpi).ceil() as i32, (h * dpi).ceil() as i32) {
             let shift = (s.shown(now) - 1.0) * (s.card.1 + BELOW);
             let card = rect(EDGE, BELOW, s.card.0, s.card.1);
-            let tip = self.hosted(&mut s, |a| a.draw_shade(&surface, card, shift, dpi)).unwrap_or_default();
+            let tip = self.hosted(&mut s, |a| {
+                let tip = a.draw_shade(&surface, card, shift, dpi);
+                if a.g.resized.take() { a.draw_shade(&surface, card, shift, dpi) } else { tip }
+            });
+            let tip = tip.unwrap_or_default();
             s.board.asked.tell(self, tip, self.th);
             s.layer.present(surface, s.x, s.y, 1.0);
         }
@@ -381,20 +404,19 @@ impl App {
         g.begin(surface)?;
         g.alpha.set(1.0);
         g.place(dpi, 0.0, shift * dpi);
-        g.fill(card, 20.0, self.th.panel);
-        g.frame(card.inset(0.5, 0.5), 20.0, self.th.track, 1.0);
+        g.framed(card, 20.0, self.th.panel, self.th.track);
         let (z, ox, oy) = self.view.unwrap_or((dpi, 0.0, 0.0));
         let mut mouse = self.mouse.filter(|_| self.drag.is_none()).map(|(x, y)| ((x - ox) / z, (y - oy) / z));
         if shift != 0.0 {
             mouse = None;
         }
         g.place(z, ox, oy + shift * dpi);
-        let mut ui = Ui::new(g, self.th, mouse, self.pressed.clone(), &self.scrolls);
+        let mut ui = Ui::new(g, self.th, mouse, self.pressed.clone(), &self.scrolls).rounded(dpi);
         let tall = pages::height(self);
         pages::paint(self, &mut ui, rect(0.0, NAV, self.wide, tall - NAV));
         let (tip, out) = (ui.tip, (ui.hits, ui.scrolled, ui.fields, ui.rights));
         g.place(dpi, 0.0, shift * dpi);
-        g.fill(rect(card.cx() - 20.0, card.bottom() - GRIP / 2.0 - 2.0, 40.0, 4.0), 2.0, self.th.faint);
+        g.fill(rect(card.cx() - 20.0, card.bottom() - GRIP / 2.0 - 3.0, 40.0, 4.0), 2.0, self.th.faint);
         g.end()?;
         (self.hits, self.scrolled, self.fields_at, self.rights) = out;
         Ok(tip)
@@ -477,13 +499,16 @@ impl App {
     /// Gambar panel samping untuk halaman ini, untuk memeriksa tampilannya.
     #[cfg(test)]
     pub fn shade_photo(&mut self, page: Page) -> Option<Surface> {
-        let m = Monitor { device: "uji".into(), w: 1920, h: 1080, dpi: 1.5, ..Default::default() };
-        self.pull_shade(page, &m, 32.0, None, 0.0, 0.0);
+        self.shade_photo_on(page, &Monitor { device: "uji".into(), w: 1920, h: 1080, dpi: 1.5, ..Default::default() })
+    }
+    #[cfg(test)]
+    pub fn shade_photo_on(&mut self, page: Page, m: &Monitor) -> Option<Surface> {
+        self.pull_shade(page, m, 32.0, None, 0.0, 0.0);
         let mut s = self.shade.take()?;
-        let (w, h) = (s.card.0 + 2.0 * EDGE, s.card.1 + BELOW + EDGE);
-        let surface = Surface::new((w * 1.5).ceil() as i32, (h * 1.5).ceil() as i32).ok()?;
+        let (w, h, k) = (s.card.0 + 2.0 * EDGE, s.card.1 + BELOW + EDGE, m.dpi);
+        let surface = Surface::new((w * k).ceil() as i32, (h * k).ceil() as i32).ok()?;
         let card = rect(EDGE, BELOW, s.card.0, s.card.1);
-        self.hosted(&mut s, |a| a.draw_shade(&surface, card, 0.0, 1.5)).ok()?;
+        self.hosted(&mut s, |a| a.draw_shade(&surface, card, 0.0, k)).ok()?;
         Some(surface)
     }
 }
@@ -506,7 +531,7 @@ mod tests {
         // Empat kolom, jadi ubinnya lebih sempit dari notch dan semuanya ada di dalam kartunya.
         assert!(s.card.0 < 480.0 && s.board.hits.len() > 5);
         let tile = s.board.hits.iter().find(|h| h.act == Act::Quiet(true)).unwrap().area;
-        let (z, ox, oy) = (s.zoom, EDGE * 1.5 + 1.0, (BELOW + HEAD) * 1.5 - NAV * s.zoom);
+        let (z, ox, oy) = (s.zoom, (EDGE + 1.0) * 1.5, (BELOW + HEAD) * 1.5 - NAV * s.zoom);
         let (x, y) = ((tile.cx() * z + ox) as i32, (tile.cy() * z + oy) as i32);
         assert!(x > 0 && (x as f32) < s.card.0 * 1.5 + 30.0);
         for pane in [Pane::Move(x, y), Pane::Down(x, y), Pane::Up(x, y)] {

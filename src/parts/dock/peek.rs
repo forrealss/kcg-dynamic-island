@@ -8,12 +8,13 @@ use crate::{
     lang::t,
     parts::{
         dock_icons::{self, Icon},
-        flyout::{Asked, TIP_WAIT},
+        flyout::{Asked, TIP_WAIT, scroll_bar},
         pictures::Pictures,
         running::Running,
     },
     settings::DockKind,
     theme::Theme,
+    ui::BAR,
     win::{
         appwindows::{self, AppWindow},
         icons,
@@ -134,7 +135,9 @@ impl Peek {
     }
     fn size(&self) -> (f32, f32) {
         let n = self.windows.len();
-        if self.rows { (ROW.0 + 2.0 * INSIDE, n.min(MOST_ROWS) as f32 * ROW.1 + 2.0 * INSIDE) } else { (n as f32 * CARD + 2.0 * INSIDE, CARD_TALL + 2.0 * INSIDE) }
+        // Batang gulirnya di kanan barisnya.
+        let bar = if n > MOST_ROWS { BAR } else { 0.0 };
+        if self.rows { (ROW.0 + bar + 2.0 * INSIDE, n.min(MOST_ROWS) as f32 * ROW.1 + 2.0 * INSIDE) } else { (n as f32 * CARD + 2.0 * INSIDE, CARD_TALL + 2.0 * INSIDE) }
     }
     /// Jendela aplikasinya dibuka, ditutup, atau berganti judul selagi panelnya terbuka.
     pub fn renew(&mut self, a: &mut App, all: &[Window]) {
@@ -207,31 +210,32 @@ impl Peek {
     fn draw(&self, a: &App, g: &Gfx, th: &Theme) {
         let (wide, tall) = self.size();
         let panel = rect(0.0, 0.0, wide, tall);
-        g.fill(panel, 14.0, th.panel);
-        g.frame(panel.inset(0.5, 0.5), 13.5, th.track, 1.0);
+        g.framed(panel, 14.0, th.panel, th.track);
         let icon = self.icon(a);
         g.clip(panel.inset(INSIDE, INSIDE));
         for (w, (r, close)) in self.windows.iter().zip(self.cells()) {
             let over = self.mouse.filter(|m| r.has(*m));
             let (on_close, down) = (over.is_some_and(|m| close.has(m)), self.down.filter(|d| d.0 == w.hwnd));
+            g.alpha.set(if down == Some((w.hwnd, false)) && over.is_some() && !on_close { 0.7 } else { 1.0 });
             if w.hwnd == self.active {
                 g.fill(r, 10.0, th.soft);
             }
             if over.is_some() && !on_close {
                 g.fill(r, 10.0, th.hover);
             }
-            g.alpha.set(if down == Some((w.hwnd, false)) && over.is_some() && !on_close { 0.7 } else { 1.0 });
             let line = if self.rows { rect(r.x + 8.0, r.y, r.w - 16.0, r.h) } else { rect(r.x + 8.0, r.y + 5.0, r.w - 16.0, 22.0) };
             if let Some(p) = &icon {
                 g.picture(p, icons::inside(p, rect(line.x, line.cy() - 8.0, 16.0, 16.0)), 0.0);
             }
-            g.text(&w.title, rect(line.x + 23.0, line.y, line.w - 47.0, line.h), Txt::new(12.5, th.fg));
+            let title = Txt::new(12.5, th.fg).top();
+            g.text(&w.title, g.middle(rect(line.x + 23.0, line.y, line.w - 47.0, line.h), line.w - 47.0, g.snap(title.tall())), title);
             if !self.rows {
                 let holder = rect(line.x, line.bottom() + 6.0, PICTURE.0, PICTURE.1);
                 match a.part::<Pictures>().and_then(|p| p.of(w.hwnd)) {
                     Some(p) => {
                         let fit = (holder.w / p.w as f32).min(holder.h / p.h as f32);
-                        g.picture(&p, holder.center((p.w as f32 * fit).round(), (p.h as f32 * fit).round()), 6.0);
+                        let r = g.middle(holder, (p.w as f32 * fit).round(), (p.h as f32 * fit).round());
+                        g.picture(&g.shrunk(&p, r), r, 6.0);
                     }
                     // Belum pernah terlihat sejak HanzDeck berjalan, misalnya jendela yang sudah diperkecil sejak awal.
                     None => {
@@ -244,18 +248,17 @@ impl Peek {
             }
             g.alpha.set(1.0);
             if over.is_some() {
+                let share = if down == Some((w.hwnd, true)) && on_close { 0.7 } else { 1.0 };
                 if on_close {
-                    g.fill(close, 10.0, th.hover);
+                    g.fill(close, 10.0, th.hover.fade(share));
                 }
-                g.text("\u{E8BB}", close, Txt::icon(11.0, th.fg.fade(if down == Some((w.hwnd, true)) && on_close { 0.7 } else { 1.0 })));
+                g.text("\u{E8BB}", g.middle(close, 11.0, 11.0), Txt::icon(11.0, th.fg.fade(share)));
             }
         }
         g.unclip();
-        let most = self.most();
+        let (most, view) = (self.most(), tall - 2.0 * INSIDE);
         if most > 0.0 {
-            let view = tall - 2.0 * INSIDE;
-            let bar = (view * view / (view + most)).max(24.0);
-            g.fill(rect(wide - INSIDE - 4.0, INSIDE + (view - bar) * self.scroll / most, 4.0, bar), 2.0, th.faint.fade(0.7));
+            scroll_bar(g, th, rect(wide - INSIDE - BAR, INSIDE, BAR, view), self.scroll, view + most);
         }
     }
     /// Sejauh ini daftarnya bisa digulir.
@@ -266,6 +269,7 @@ impl Peek {
         let (g, Some(th)) = (a.gfx(), self.theme) else { return };
         if g.begin(s).is_ok() {
             g.place(self.k, 0.0, 0.0);
+            g.grid.set(self.k);
             self.draw(a, g, &th);
             let _ = g.end();
         }

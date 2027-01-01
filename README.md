@@ -1,6 +1,6 @@
 # HanzDeck versi Rust
 
-Notch di tengah atas layar **Windows 10/11** yang terbuka menjadi panel saat ditunjuk, ditambah Dock, bar atas, Menu Mulai, widget, dan perkakas lain. Ini penulisan ulang [HanzDeck](https://github.com/hanzhighmekaniq/Lekuk) (C# + WPF) dengan Rust supaya jauh lebih ringan: satu berkas `.exe` kurang dari 5 MB, dengan RAM sekitar 40 MB saat hanya notch yang tampil, dan sekitar 85 MB dengan Dock, bar atas, Stage Manager, dan tiga widget menyala sekaligus.
+Notch di tengah atas layar **Windows 10/11** yang terbuka menjadi panel saat ditunjuk, ditambah Dock, bar atas, Menu Mulai, widget, dan perkakas lain. Ini penulisan ulang [HanzDeck](https://github.com/hanzhighmekaniq/Lekuk) (C# + WPF) dengan Rust supaya jauh lebih ringan: satu berkas `.exe` kurang dari 5 MB, dengan RAM sekitar 40 MB saat hanya notch yang tampil, dan sekitar 75 MB dengan Dock, bar atas, Stage Manager, dan tiga widget menyala sekaligus.
 
 <p align="center">
   <img src="docs/gambar/demo.gif" width="720" alt="Notch tertutup menampilkan jam, lirik, dan baterai, lalu terbuka dan berpindah ke Beranda, Hari ini, Pusat Kontrol, Musik, Kalender, Salat, Cuaca, dan Sistem">
@@ -10,9 +10,11 @@ Notch di tengah atas layar **Windows 10/11** yang terbuka menjadi panel saat dit
 
 ## Download
 
-Versi Rust belum dirilis di repo ini. Untuk mencobanya, lihat [Membangun sendiri](#membangun-sendiri).
+**[Unduh HanzDeck Rust 0.2.0 untuk Windows 10/11 (64-bit)](https://github.com/forrealss/kcg-dynamic-island/releases/download/hanzdeck-rust-v0.2.0/HanzDeck-Rust-0.2.0-windows-x64.exe)** (sekitar 5 MB)
 
-Versi Linux dan macOS belum ada.
+Versi lain dan sidik SHA-256-nya ada di halaman [Releases](../../releases). Versi berikutnya ditawarkan dari dalam aplikasi.
+
+Versi Linux dan macOS sedang disiapkan.
 
 ## Cara pakai
 
@@ -82,7 +84,8 @@ Semua gambar memakai data dan ikon contoh.
 ### Yang belum sama dengan versi C#
 
 - Nama tombol belum dikabarkan ke pembaca layar.
-- Kunci API, kalender langganan, dan sambungan Claude Code dari versi C# perlu dimasukkan lagi, karena kedua versi menyimpan datanya terpisah.
+- Kunci API, kalender langganan, dan sambungan Claude Code dari versi C# perlu dimasukkan lagi, karena kedua versi menyimpan datanya terpisah. Cadangan dari versi C# juga tidak bisa dipulihkan di sini.
+- Petunjuk tombol hanya muncul saat ditunjuk mouse, belum saat dipilih dengan keyboard.
 
 ## Data dan privasi
 

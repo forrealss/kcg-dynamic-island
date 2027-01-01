@@ -144,7 +144,7 @@ impl Shelf {
         }
         if !over || compact || said {
             let (text, style) = if said { (t("Disalin"), Txt::new(12.0, ui.th.accent_text)) } else { (clock::hm(c.at), ui.dim(12.0)) };
-            ui.text(&text, r.cut_right(ui.g.width(&text, style) + 1.0), style);
+            ui.text(&text, r.cut_right(ui.g.width(&text, style)), style.right());
             r.cut_right(10.0);
         }
         if let Some(image) = &c.image {
@@ -166,7 +166,7 @@ impl Shelf {
             return 46.0;
         }
         // Lebarnya sama dengan saat tidak ditunjuk, supaya barisnya tidak berubah tinggi di bawah mouse.
-        let side = ui.g.width(&clock::hm(c.at), ui.dim(12.0)) + 11.0 + if c.pinned { 26.0 } else { 0.0 };
+        let side = ui.g.width(&clock::hm(c.at), ui.dim(12.0)) + 10.0 + if c.pinned { 26.0 } else { 0.0 };
         let lines = (ui.g.measure(&preview(&c.text), ui.plain(13.0).wrap(), w - 20.0 - side).1 / LINE).round().clamp(1.0, 2.0);
         (lines * LINE + 10.0).max(38.0)
     }
@@ -178,7 +178,7 @@ impl Shelf {
         top.cut_right(4.0);
         let fg = ui.th.fg;
         ui.icon_button(clear, "\u{E74D}", 15.0, fg, &t("Kosongkan riwayat teks"), act("kosongkan-teks", 0), self.history.items.iter().any(|c| !c.pinned));
-        a.paint_field_sized(ui, top, FIND, &t("Cari teks yang disalin"), 13.0, 13.0);
+        a.paint_field_sized(ui, top, FIND, &t("Cari teks yang disalin"), 13.0, 13.5);
         let query = a.field(FIND);
         let all = self.history.matching(query);
         if all.is_empty() {
@@ -194,7 +194,7 @@ impl Shelf {
         ui.scroll(r, ScrollId::Part("rak.teks"), |ui, r| {
             let mut y = r.y;
             for c in all.into_iter().take(VISIBLE) {
-                let row = rect(r.x, y, r.w - 6.0, self.clip_height(ui, c, r.w - 6.0));
+                let row = rect(r.x, y, r.w, self.clip_height(ui, c, r.w));
                 self.paint_clip(ui, c, row, false);
                 y += row.h;
             }
@@ -217,7 +217,7 @@ impl Shelf {
             ui.icon_button(line.cut_right(34.0), "\u{E8B7}", 15.0, fg, &t("Pilih folder"), act("pilih-folder", 0), true);
             ui.icon_button(line.cut_right(34.0), "\u{E8A5}", 15.0, fg, &t("Pilih berkas"), act("pilih-berkas", 0), true);
             line.cut_right(4.0);
-            a.paint_field_sized(ui, line, ADDRESS, &t("Alamat berkas"), 13.0, 13.0);
+            a.paint_field_sized(ui, line, ADDRESS, &t("Alamat berkas"), 13.0, 13.5);
             if self.missing {
                 ui.text(&t("Alamat ini tidak ditemukan."), rect(r.x + 11.0, r.y - 4.0, r.w - 11.0, 17.0), ui.dim(12.0));
                 r.cut_top(20.0);
@@ -244,10 +244,12 @@ impl Shelf {
     fn paint_tile(&self, a: &App, ui: &mut Ui, i: usize, path: &str, b: Rect) {
         ui.row(b, false, act("buka", i as i64));
         ui.tip(b, path, false);
-        self.paint_icon(a, ui, path, rect(b.cx() - 20.0, b.y + 9.0, 40.0, 40.0), 80);
-        // Dua baris rata tengah, dimulai tepat di bawah ikonnya.
-        let name = Txt { top: true, ..ui.plain(11.5) }.center();
-        ui.g.paragraph(name_of(path), rect(b.x + 4.0, b.y + 55.0, b.w - 8.0, 31.5), name);
+        // Ikon dan namanya, paling banyak dua baris, berada di tengah ubinnya.
+        let name = ui.plain(11.5).wrap().top().center();
+        let tall = ui.g.measure(name_of(path), name, b.w - 8.0).1.min(30.7);
+        let top = b.y + (b.h - 61.0 - tall) / 2.0;
+        self.paint_icon(a, ui, path, rect(b.cx() - 20.0, top + 9.0, 40.0, 40.0), 80);
+        ui.g.paragraph(name_of(path), rect(b.x + 4.0, top + 55.0, b.w - 8.0, tall + 0.5), name);
         if ui.over(b) {
             let fg = ui.th.fg;
             ui.icon_button(rect(b.x, b.y, 26.0, 26.0), "\u{E890}", 11.0, fg, &t("Lihat"), act("lihat", i as i64), true);
@@ -455,14 +457,13 @@ impl Shelf {
         let now = clock::local();
         self.history = History::default();
         self.history.add("https://contoh.id/dokumen/rencana-proyek".into(), now - 42 * 60, 30);
-        self.history.add("Halo tim, rapat besok dipindah ke pukul 10.00 di ruang Melati. Tolong bawa catatan minggu lalu ya, dan kabari bila ada yang berhalangan hadir.".into(), now - 9 * 60, 30);
-        self.history.add("SELECT nama, total FROM pesanan WHERE status = 'lunas'".into(), now - 120, 30);
+        self.history.add("Halo tim, rapat besok dipindah ke pukul 10.00 di ruang Melati. Tolong bawa catatan minggu lalu ya.".into(), now - 9 * 60, 30);
+        self.history.add("SELECT nama, total FROM pesanan WHERE status = 'lunas'".into(), now, 30);
         self.history.toggle_pin(1);
-        let px = (0..640 * 360).flat_map(|i| [(i % 640 / 3) as u8, (i / 640 / 2) as u8 + 60, 190, 0]).collect();
-        if let Some(image) = clip::pack((640, 360), px) {
+        if let Some(image) = clip::pack((300, 300), crate::app::sample_cover()) {
             self.history.add_image(image, now - 60, 30);
         }
-        self.files.paths = [r"D:\Kerja\Laporan akhir tahun yang panjang.docx", r"D:\Kerja\Anggaran 2027.xlsx", r"D:\Foto\Liburan", r"D:\Musik\Lagu contoh.mp3", r"D:\Kerja\Logo.png"].map(String::from).into();
+        self.files.paths = [r"C:\Windows\System32\drivers\etc\hosts", r"C:\Windows\System32\notepad.exe", r"C:\Windows"].map(String::from).into();
         for p in &self.files.paths {
             icons::sample(p, 80);
             icons::sample(p, 40);

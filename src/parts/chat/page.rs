@@ -1,15 +1,15 @@
 //! Halaman Tanya AI.
 use super::{BOX, Chat, FIND, LIST, Listing, MODELS, Seen, rich};
 use crate::{
-    Act, Field, FieldId,
+    Act,
     app::App,
     core::chat::{self, Entry, Fault, PROVIDERS, State, from_right},
     geom::{Rect, rect},
-    gfx::{Gfx, Txt},
+    gfx::{Gfx, Line, Txt},
     lang::{f, t},
     parts::kit,
     theme::{ORANGE, WHITE},
-    ui::{Drawn, Ui},
+    ui::Ui,
 };
 
 /// Tinggi kolom pertanyaan yang masih satu baris, dan yang paling tinggi.
@@ -40,44 +40,7 @@ pub fn preview(text: &str) -> String {
     if line.chars().count() > 160 { line.chars().take(160).collect::<String>() + "…" } else { line }
 }
 
-/// Kolom ketik berbaris banyak. `text` daerah tulisannya di dalam kotak `whole`, misalnya untuk menyisakan tempat tombol.
-pub fn typebox(a: &App, ui: &mut Ui, whole: Rect, text: Rect, id: FieldId, hint: &str) {
-    let (g, focus, empty) = (ui.g, a.focus == Some(id), Field::default());
-    let f = a.fields.get(&id).unwrap_or(&empty);
-    g.fill(whole, 10.0, ui.th.soft);
-    if focus {
-        g.frame(whole.inset(0.75, 0.75), 10.0, ui.th.accent, 1.5);
-    }
-    ui.hit(whole, Act::Focus(id));
-    // Jaraknya sama dengan yang dihitung `App` untuk kolom berbaris banyak.
-    ui.fields.push(Drawn { id, area: rect(text.x - 13.0, text.y - 9.0, text.w + 26.0, text.h + 18.0), lines: true, size: 14.0, pad: 13.0, tail: 0.0 });
-    if f.text.is_empty() {
-        ui.text(hint, text, Txt { color: ui.th.faint, ..ui.plain(14.0).top() });
-    }
-    let Ok(l) = g.layout(&f.text, &ui.plain(14.0).wrap().top(), text.w, 100_000.0) else { return };
-    let y = text.y - f.shift;
-    g.clip(text.inset(-2.0, 0.0));
-    if focus {
-        for s in f.selected(&l) {
-            g.fill(s.moved(text.x, y), 2.0, ui.th.accent.fade(0.4));
-        }
-    }
-    g.draw(&l, text.x, y, ui.th.fg);
-    if focus && a.caret_on() {
-        let c = f.caret_box(&l);
-        g.fill(rect(text.x + c.x, y + c.y, 1.5, c.h), 0.5, ui.th.accent);
-    }
-    g.unclip();
-}
 
-/// Tombol pilihan kecil; mengembalikan tepi kanannya.
-pub fn chip(ui: &mut Ui, x: f32, y: f32, label: &str, chosen: bool, act: Act) -> f32 {
-    let style = if chosen { ui.strong(13.0) } else { ui.dim(13.0) };
-    let r = rect(x, y, ui.g.width(label, style) + 20.0, 27.0);
-    ui.row(r, chosen, act);
-    ui.text(label, r, style.center());
-    r.right()
-}
 pub fn soft(ui: &mut Ui, x: f32, y: f32, label: &str, act: Act) -> f32 {
     let r = rect(x, y, ui.g.width(label, ui.plain(13.0)) + 28.0, 31.0);
     ui.soft_button(r, label, act, true);
@@ -91,7 +54,7 @@ pub fn primary(ui: &mut Ui, x: f32, y: f32, label: &str, act: Act) -> f32 {
 
 /// Daerah tulisan di dalam kolom pertanyaan; di kanannya ada tombol kirim.
 fn room(composer: Rect) -> Rect {
-    rect(composer.x + 13.0, composer.y + 12.5, composer.w - 13.0 - 48.0, composer.h - 25.0)
+    rect(composer.x + 15.5, composer.y + 12.5, composer.w - 15.5 - 49.5, composer.h - 25.0)
 }
 fn wrapped(g: &Gfx, text: &str, size: f32, w: f32) -> f32 {
     g.measure(text, Txt::new(size, WHITE).wrap(), w).1
@@ -150,10 +113,10 @@ impl Chat {
         let top = rect(LEFT - 8.0, r.y + 2.0, WIDE + 14.0, 34.0);
         let name = if ready { chat::model(&a.set).name } else { chat::provider(a.set.chat_provider).name.into() };
         let w = ui.g.width(&name, ui.strong(14.0)).min(380.0);
-        let picker = rect(top.x, top.y, w + 39.0, 34.0);
+        let picker = rect(top.x, top.y, w + 38.0, 34.0);
         ui.row(picker, false, act("pilih"));
         ui.tip(picker, t("Ganti penyedia atau model"), false);
-        ui.text(&name, rect(picker.x + 10.0, picker.y, w + 1.0, 34.0), ui.strong(14.0));
+        ui.text(&name, rect(picker.x + 10.0, picker.y, w, 34.0), ui.strong(14.0));
         ui.glyph(if self.choosing { "\u{E70E}" } else { "\u{E70D}" }, rect(picker.right() - 20.0, picker.y + 2.0, 10.0, 32.0), 10.0, fg);
         if self.talking() && !self.choosing {
             ui.icon_button(rect(top.right() - 34.0, top.y + 2.0, 34.0, 30.0), "\u{E710}", 15.0, fg, &t("Obrolan baru"), act("baru"), true);
@@ -166,14 +129,14 @@ impl Chat {
         if ready {
             let composer = body.cut_bottom(self.box_h);
             body.cut_bottom(10.0);
-            typebox(a, ui, composer, room(composer), BOX, &t("Tulis pertanyaan"));
+            a.paint_lines(ui, composer, BOX, &t("Tulis pertanyaan"), 12.5, 34.0);
             let (busy, accent) = (self.talk.busy(), ui.th.accent);
             let send = rect(composer.right() - 40.0, composer.bottom() - 37.0, 34.0, 30.0);
             ui.icon_button(send, if busy { "\u{EE95}" } else { "\u{E724}" }, 15.0, accent, &t(if busy { "Hentikan jawaban" } else { "Kirim" }), act("kirim"), busy || !a.field(BOX).trim().is_empty());
         }
         if self.talking() {
             // Batang gulirnya berada di sebelah isinya.
-            ui.scroll(rect(body.x, body.y, body.w + 12.0, body.h), LIST, |ui, r| self.list(a, ui.g, Some((ui, body)), rect(r.x, r.y, WIDE, r.h)));
+            ui.scroll(rect(body.x, body.y, body.w + 12.0, body.h), LIST, |ui, r| self.list(a, ui.g, Some((ui, body)), rect(r.x, r.y, r.w - 12.0, r.h)));
         } else if ready {
             self.paint_start(a, ui, body);
         } else {
@@ -226,7 +189,7 @@ impl Chat {
         let now = chat::provider(a.set.chat_provider);
         let mut x = r.x - 2.0;
         for (i, p) in PROVIDERS.iter().enumerate() {
-            x = chip(ui, x, r.y, p.name, p.id == now.id, act_n("penyedia", i));
+            x = ui.small_chip(x, r.y, p.name, p.id == now.id, act_n("penyedia", i), true);
         }
         r.cut_top(35.0);
         if !self.ready(&a.set) {
@@ -249,7 +212,7 @@ impl Chat {
         ui.scroll(rect(r.x, r.y, r.w + 12.0, r.h), MODELS, |ui, r| {
             let mut y = r.y;
             for (i, m) in found.iter().take(MANY).enumerate() {
-                let row = rect(r.x, y, WIDE, 38.0);
+                let row = rect(r.x, y, r.w - 12.0, 38.0);
                 ui.row(row, false, act_n("model", i));
                 let mut inside = rect(row.x + 10.0, row.y, row.w - 20.0, row.h);
                 let tick = inside.cut_right(15.0);
@@ -259,7 +222,7 @@ impl Chat {
                 }
                 if m.id != m.name {
                     let w = ui.g.width(&m.id, ui.dim(12.0)).min(240.0);
-                    ui.text(&m.id, inside.cut_right(w + 1.0), ui.dim(12.0));
+                    ui.text(&m.id, inside.cut_right(w), ui.dim(12.0).right());
                     inside.cut_right(12.0);
                 }
                 ui.text(&m.name, inside, ui.plain(14.0));
@@ -276,18 +239,18 @@ impl Chat {
     // ---------------------------------------------------------------- percakapan
 
     /// Menata yang belum ditata; jawaban yang bertambah hanya ditata ulang bagian akhirnya.
-    fn lay(&self, g: &Gfx) {
+    fn lay(&self, g: &Gfx, w: f32) {
         let mut seen = self.seen.borrow_mut();
         seen.truncate(self.talk.entries.len());
         for (i, e) in self.talk.entries.iter().enumerate() {
             if seen.get(i).is_none_or(|s| s.id != e.id) {
                 seen.truncate(i);
-                let question = rich::lay(g, &rich::plain(&e.question), Txt::new(14.0, WHITE), 20.0, 434.0, Some(200.0), from_right(&e.question));
+                let question = rich::lay(g, &rich::plain(&e.question), Txt::new(14.0, WHITE), Line::Least(20.0), 434.0, Some(200.0), from_right(&e.question));
                 seen.push(Seen { id: e.id, long: 0, question, answer: rich::Rich::default() });
             }
             let s = &mut seen[i];
-            if s.long != e.answer.len() {
-                s.answer.update(g, &e.answer, WIDE);
+            if s.long != e.answer.len() || s.answer.wide() != w {
+                s.answer.update(g, &e.answer, w);
                 s.long = e.answer.len();
             }
         }
@@ -295,14 +258,14 @@ impl Chat {
 
     /// Menggambar percakapannya, atau hanya mengukurnya; mengembalikan tingginya. `view` daerah yang terlihat.
     fn list(&self, a: &App, g: &Gfx, mut ui: Option<(&mut Ui, Rect)>, r: Rect) -> f32 {
-        self.lay(g);
+        self.lay(g, r.w);
         let seen = self.seen.borrow();
         let mut y = r.y;
         for (i, (e, s)) in self.talk.entries.iter().zip(seen.iter()).enumerate() {
             y += if i == 0 { 0.0 } else { 16.0 };
             let (w, h) = s.question.as_ref().map_or((0.0, 20.0), |q| (q.w, q.h));
             if let (Some((ui, _)), Some(q)) = (&mut ui, &s.question) {
-                let bubble = rect(r.right() - w - 27.0, y, w + 27.0, h + 17.0);
+                let bubble = rect(r.right() - w - 26.0, y, w + 26.0, h + 17.0);
                 ui.g.fill(bubble, 14.0, ui.th.soft);
                 // Tulisan dari kanan ke kiri menempel di tepi kanan kotak tatanannya, yang selebar 434.
                 let x = if from_right(&e.question) { bubble.right() - 13.0 - 434.0 } else { bubble.x + 13.0 };
@@ -355,7 +318,7 @@ impl Chat {
     fn problem(&self, a: &App, g: &Gfx, mut ui: Option<&mut Ui>, e: &Entry, r: Rect) -> f32 {
         let p = chat::provider(a.set.chat_provider);
         let (x, w, fault) = (r.x + 23.0, r.w - 23.0, e.failure.fault);
-        let text = rich::lay(g, &rich::plain(&chat::explain(fault, p.name, &e.model)), Txt::new(14.0, WHITE), 20.0, w, None, false);
+        let text = rich::lay(g, &rich::plain(&chat::explain(fault, p.name, &e.model)), Txt::new(14.0, WHITE), Line::Least(20.0), w, None, false);
         if let (Some(ui), Some(text)) = (&mut ui, &text) {
             ui.glyph("\u{E7BA}", rect(r.x, r.y + 3.0, 14.0, 14.0), 14.0, ORANGE);
             text.paint(ui, x, r.y, ui.th.fg, |_| act(""));
@@ -402,7 +365,7 @@ impl Chat {
             return;
         }
         let view = TALL - 50.0 - 42.0 - 14.0 - if self.ready(&a.set) { self.box_h + 10.0 } else { 0.0 };
-        let most = (self.list(a, a.gfx(), None, rect(0.0, 0.0, WIDE, 0.0)) - view).max(0.0);
+        let most = (self.list(a, a.gfx(), None, rect(0.0, 0.0, WIDE - a.gfx().bar(LIST), 0.0)) - view).max(0.0);
         let at = a.scrolled_to(LIST);
         if (at - self.at).abs() > 0.5 {
             self.follow = at >= most - 12.0;
