@@ -191,6 +191,8 @@ pub struct App {
 
     news: Receiver<News>,
     link: Link,
+    /// Mengabarkan jendela yang menjadi aktif ke semua fitur.
+    _front: Option<window::ForegroundWatch>,
     player: Option<Sender<player::Ask>>,
     audio: Option<Sender<audio::Ask>>,
     screen: Option<Sender<Option<u8>>>,
@@ -255,6 +257,7 @@ impl App {
             a.screen = Some(brightness::start(a.link.clone()));
         }
         radio::watch(a.link.clone());
+        a._front = Some(window::ForegroundWatch::start());
         a.hear_keys();
         a.ctl.pinned = a.set.keep_open;
         a.ctl.open = a.set.keep_open;
@@ -333,6 +336,7 @@ impl App {
             note_dirty: None,
             news,
             link,
+            _front: None,
             player: None,
             audio: None,
             screen: None,

@@ -2,7 +2,7 @@
 use super::{Part, pictures::Pictures, running::Running};
 use crate::{
     Act,
-    app::{App, Board, Hud, View},
+    app::{App, Board, View},
     core::docking::KnownApp,
     geom::{Rect, rect},
     gfx::Txt,
@@ -331,22 +331,6 @@ fn windows(a: &App, device: &str) -> (Vec<(isize, KnownApp, String)>, isize) {
     let Some(r) = a.part::<Running>() else { return (vec![], 0) };
     let all: Vec<_> = r.apps.iter().flat_map(|x| x.windows.iter().filter(|w| w.monitor == device).map(|w| (w.hwnd, x.app.clone(), w.title.clone()))).collect();
     (all, r.active())
-}
-
-impl App {
-    /// Menutup jendela seperti tombol silangnya. Windows tidak mengizinkan aplikasi biasa memerintah aplikasi yang berjalan
-    /// sebagai administrator; pengguna diberi tahu alasannya.
-    pub fn close_windows(&mut self, windows: &[isize]) -> bool {
-        if cfg!(test) {
-            return true;
-        }
-        let refused = windows.iter().filter(|w| !appwindows::close(**w)).count();
-        if refused > 0 {
-            let now = self.now();
-            self.show_hud(Hud { warn: true, ..Hud::text("\u{E72E}", t("Aplikasi ini berjalan sebagai administrator")) }, now);
-        }
-        refused == 0
-    }
 }
 
 impl Part for Stage {
