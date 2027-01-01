@@ -57,7 +57,6 @@ pub struct Status {
     seen: String,
 }
 
-#[allow(dead_code)]
 impl App {
     /// Mulai atau berhenti memantau keadaan untuk deretan ini; `who` nama pemakainya.
     pub fn use_status(&mut self, who: &'static str, on: bool) {
@@ -257,6 +256,9 @@ impl Strip {
     pub fn set(&mut self, items: Vec<BarItem>, height: f32, tall: f32) {
         (self.items, self.button, self.tall) = (items, height - 4.0, tall);
     }
+    pub fn set_height(&mut self, height: f32, tall: f32) {
+        (self.button, self.tall) = (height - 4.0, tall);
+    }
     pub fn width(&self) -> f32 {
         self.cells.last().map_or(0.0, |c| c.x + c.w)
     }
@@ -273,7 +275,7 @@ impl Strip {
         let (g, mut x) = (a.gfx(), 0.0);
         for c in &mut cells {
             let inside: f32 = c.marks.iter().map(|m| measure(g, m)).sum();
-            (c.x, c.w) = (x, (inside + 14.0).max(30.0).ceil());
+            (c.x, c.w) = (x, (inside + 14.0).max(if c.menu.is_some() { 0.0 } else { 30.0 }).ceil());
             x += c.w;
         }
         if cells == self.cells {
@@ -323,7 +325,7 @@ impl Strip {
                 Some(icon(if a.muted { "\u{E74F}" } else { volume_icon(a.volume.unwrap_or(0.0)) }, tip))
             }
             BarItem::Battery => a.stats.battery.map(|p| {
-                let step = (p as u32 + 5) / 10;
+                let step = (p as f32 / 10.0).round_ties_even() as u32;
                 let glyph = match (a.stats.plugged, step) {
                     (true, 9) => 0xE83E,
                     (true, 10) => 0xEA93,
@@ -749,6 +751,15 @@ impl Strip {
                 a.close_windows(&[active]);
             });
         });
+    }
+}
+
+#[cfg(test)]
+impl Strip {
+    /// Titik tengah ikon ini, dihitung dari sudut kiri atas deretannya.
+    pub fn middle_of(&self, item: BarItem) -> Option<(f32, f32)> {
+        let i = self.cells.iter().position(|c| c.item == item)?;
+        Some((self.area(i).cx(), self.area(i).cy()))
     }
 }
 

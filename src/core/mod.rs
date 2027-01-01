@@ -3,6 +3,7 @@ pub mod agenda;
 pub mod chat;
 pub mod coding;
 pub mod colors;
+pub mod dock;
 pub mod docking;
 pub mod culture;
 pub mod holidays;

@@ -22,7 +22,6 @@ mod timer;
 /// Letak kolom ketik, dipakai juga untuk menaruh kursor.
 pub const TASK: Rect = rect(24.0, HEADER + 6.0, 652.0, 42.0);
 pub const NOTE: Rect = rect(238.0, HEADER + 6.0, 438.0, 238.0);
-pub const CITY: Rect = rect(68.0, HEADER + 4.0, 608.0, 40.0);
 
 /// Halaman yang digambar langsung di sini; sisanya milik fitur di `parts`.
 pub fn core_page(p: Page) -> bool {
@@ -32,9 +31,6 @@ pub fn core_page(p: Page) -> bool {
 pub fn height(a: &App) -> f32 {
     if a.show_all {
         return 78.0 + 74.0 * a.shown_pages().len().div_ceil(7) as f32;
-    }
-    if a.city && matches!(a.page, Page::Prayer | Page::Weather) {
-        return 320.0;
     }
     match a.page {
         Page::Home => system::home_height(a),
@@ -63,9 +59,6 @@ fn all_pages(a: &App, ui: &mut Ui, r: Rect) {
 pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
     if a.show_all {
         return all_pages(a, ui, r);
-    }
-    if a.city && matches!(a.page, Page::Prayer | Page::Weather) {
-        return sky::cities(a, ui, r);
     }
     match a.page {
         Page::Home => system::home(a, ui, r),

@@ -191,8 +191,8 @@ struct City {
 }
 
 /// None bila jaringannya bermasalah.
-pub fn cities(name: &str) -> Option<Vec<Place>> {
-    let (status, body) = http::get("geocoding-api.open-meteo.com", &format!("/v1/search?name={}&count=6&language=id", http::escape(name.trim()))).ok()?;
+pub fn cities(name: &str, language: &str) -> Option<Vec<Place>> {
+    let (status, body) = http::get("geocoding-api.open-meteo.com", &format!("/v1/search?name={}&count=8&language={language}", http::escape(name.trim()))).ok()?;
     if status != 200 {
         return None;
     }
@@ -245,7 +245,7 @@ mod online {
     #[test]
     #[ignore = "butuh internet"]
     fn kota_dan_cuaca() {
-        let found = cities("Yogyakarta").expect("pencarian kota");
+        let found = cities("Yogyakarta", "id").expect("pencarian kota");
         let city = found.iter().find(|p| p.name.ends_with("Yogyakarta")).expect("Yogyakarta ada di hasilnya");
         assert_eq!(city.zone, "Asia/Jakarta");
         assert!((city.lat + 7.8).abs() < 0.2);

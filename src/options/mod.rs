@@ -33,13 +33,12 @@ pub enum Cmd {
     Export,
     Import,
     DataFolder,
+    /// Memilih kota untuk jadwal salat, atau kota khusus cuaca.
+    City(bool),
     Center,
-    PickCity(bool),
     TryAlert,
     TryTone,
     TryHud,
-    AddFile,
-    AddFolder,
     AzanFile,
     FillTimes,
 }
@@ -89,11 +88,14 @@ pub enum List {
     Pins,
     BarLeft,
     BarRight,
+    Dock,
 }
 
 pub struct Item {
     pub label: String,
     pub note: Option<&'static str>,
+    /// Keterangan redup di kiri tombolnya, misalnya nama folder yang dipilih.
+    pub value: Option<String>,
     /// Keterangan yang isinya berubah-ubah, ditulis di tempat `note`.
     pub status: String,
     /// Titik berwarna di depan namanya.
@@ -137,18 +139,16 @@ enum Hit {
     Swatch(usize, usize),
     Type(usize),
     Grip(usize),
-    /// Latar di belakang menu atau pemilih kota.
+    /// Latar di belakang menu.
     Away,
-    City(usize),
-    CityField,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Typing {
     Find,
     Row(usize),
-    City,
 }
+
 
 pub struct Options {
     frame: Frame,
@@ -184,8 +184,6 @@ pub struct Options {
     said: Option<(String, f64)>,
     /// Baris yang baru dituju dari pencarian, dan kapan sorotnya hilang.
     mark: Option<(String, f64)>,
-    city: Option<(bool, Option<Vec<Place>>, bool)>,
-    city_ask: Option<f64>,
 }
 
 /// Warna jendela, dengan kepekatan yang selalu cukup untuk dibaca.
@@ -280,9 +278,7 @@ fn draw_button(g: &Gfx, look: &Look, r: Rect, label: &str, on: bool, down: bool,
     if over {
         g.fill(r, 8.0, look.wash);
     }
-    // Tulisannya boleh berupa ikon, misalnya tempat sampah.
-    let icon = label.chars().next().is_some_and(|c| ('\u{E000}'..='\u{F8FF}').contains(&c));
-    g.text(label, r, if icon { Txt::icon(13.0, ink.fade(share)) } else { Txt::new(13.0, ink.fade(share)).center() });
+    g.text(label, r, if is_icon(label) { Txt::icon(12.0, ink.fade(share)) } else { Txt::new(13.0, ink.fade(share)).center() });
 }
 
 const BACK: [(&str, &str); 8] = [("Biru malam", "#16213A"), ("Arang", "#1E1F24"), ("Hutan", "#12291F"), ("Anggur", "#3A1626"), ("Kopi", "#2B1D14"), ("Ungu tua", "#2A1C4A"), ("Krem", "#F3E9D8"), ("Kabut", "#DDE3EA")];
@@ -333,8 +329,6 @@ impl App {
             undo: None,
             said: None,
             mark: None,
-            city: None,
-            city_ask: None,
         });
     }
 
@@ -374,16 +368,6 @@ impl App {
         let now = self.now();
         let Some(mut o) = self.options.take() else { return };
         o.tick(now);
-        if o.city_ask.is_some_and(|t| now >= t) {
-            o.city_ask = None;
-            let (name, link) = (o.field.text.trim().to_owned(), self.link());
-            if name.chars().count() >= 2 {
-                std::thread::spawn(move || {
-                    let found = weather::cities(&name);
-                    link.send(News::Places(name, found));
-                });
-            }
-        }
         if o.dirty {
             o.dirty = false;
             let (w, h) = o.frame.size();
@@ -426,7 +410,7 @@ impl App {
                     self.slide_option(row, m.0);
                 } else if let Some((_, y)) = &mut o.sorting {
                     *y = m.1;
-                } else if let (Some(Hit::Type(_) | Hit::Find | Hit::CityField), Some(_)) = (o.pressed, o.typing) {
+                } else if let (Some(Hit::Type(_) | Hit::Find), Some(_)) = (o.pressed, o.typing) {
                     self.point_option(m, true);
                 }
             }
@@ -434,8 +418,8 @@ impl App {
                 let m = at(x, y);
                 let hit = o.hit(m);
                 (o.mouse, o.pressed, o.dirty) = (Some(m), hit, true);
-                let keep = matches!((hit, o.typing), (Some(Hit::Find), Some(Typing::Find)) | (Some(Hit::CityField), Some(Typing::City))) || matches!((hit, o.typing), (Some(Hit::Type(a)), Some(Typing::Row(b))) if a == b);
-                if !keep && o.city.is_none() {
+                let keep = matches!((hit, o.typing), (Some(Hit::Find), Some(Typing::Find))) || matches!((hit, o.typing), (Some(Hit::Type(a)), Some(Typing::Row(b))) if a == b);
+                if !keep {
                     self.commit();
                 }
                 match hit {
@@ -445,7 +429,7 @@ impl App {
                             o.sorting = Some((row, m.1));
                         }
                     }
-                    Some(Hit::Type(_) | Hit::Find | Hit::CityField) => self.type_in(hit, m, now),
+                    Some(Hit::Type(_) | Hit::Find) => self.type_in(hit, m, now),
                     _ => {}
                 }
             }
@@ -473,16 +457,6 @@ impl App {
         }
     }
 
-    /// Hasil pencarian kota datang dari thread latar.
-    pub fn option_cities(&mut self, name: &str, found: &Option<Vec<Place>>) {
-        if let Some(o) = &mut self.options
-            && o.field.text.trim() == name
-            && let Some(c) = &mut o.city
-        {
-            (c.1, c.2, o.dirty) = (found.clone(), found.is_none(), true);
-        }
-    }
-
     fn slide_option(&mut self, row: usize, x: f32) {
         let rows = self.option_rows();
         let Some(Row::Item(Item { editor: Editor::Range { min, max, step, value, set, .. }, .. })) = rows.get(row) else { return };
@@ -502,7 +476,6 @@ impl App {
         let Some(o) = &mut self.options else { return };
         let to = match hit {
             Some(Hit::Find) => Typing::Find,
-            Some(Hit::CityField) => Typing::City,
             Some(Hit::Type(row)) => Typing::Row(row),
             _ => return,
         };
@@ -551,7 +524,6 @@ impl App {
         }
         (o.typed, o.dirty) = (now, true);
         match o.typing {
-            Some(Typing::City) => o.city_ask = Some(now + 450.0),
             Some(Typing::Find) => {
                 let words: Vec<String> = o.find.text.to_lowercase().split_whitespace().map(str::to_owned).collect();
                 self.options = Some(o);
@@ -637,7 +609,7 @@ impl App {
             return;
         }
         if k == VK_ESCAPE {
-            if o.menu.take().is_some() || o.city.take().is_some() {
+            if o.menu.take().is_some() {
                 o.typing = None;
             } else if o.typing == Some(Typing::Find) && !o.find.text.is_empty() {
                 o.find.set("");
@@ -655,7 +627,6 @@ impl App {
                     self.run_option(Hit::Found(0), now);
                 }
             }
-            VK_RETURN if o.typing == Some(Typing::City) => o.city_ask = Some(now),
             VK_RETURN if !lines => {
                 let pressed = o.typing.filter(|_| o.covered() || o.sends);
                 self.commit();
@@ -705,7 +676,7 @@ impl App {
                 o.find.set("");
                 o.found = None;
             }
-            Hit::Away => (o.menu, o.city, o.typing) = (None, None, None),
+            Hit::Away => (o.menu, o.typing) = (None, None),
             Hit::Undo => {
                 if let Some(before) = o.undo.take() {
                     self.change(|s| *s = before);
@@ -734,7 +705,11 @@ impl App {
                     && let Some((_, set)) = options.get(n)
                 {
                     let (set, tone) = (set.clone(), item(row).is_some_and(|i| i.label == "Nada"));
+                    let full = item(row).is_some_and(|i| i.label == crate::parts::dock::EXTRA) && self.set.dock_items.len() >= crate::parts::dock::MOST;
                     self.change(|s| set(s));
+                    if full {
+                        self.say(crate::lang::t("Dock sudah penuh, lepas isi lain dulu"), None);
+                    }
                     if tone {
                         self.command(Cmd::TryTone, now);
                     }
@@ -764,13 +739,7 @@ impl App {
                 }
             }
             Hit::Call(c) => self.order(c),
-            Hit::City(n) => {
-                let Some((weather, Some(found), _)) = o.city.take() else { return };
-                o.typing = None;
-                let Some(p) = found.get(n).cloned() else { return };
-                self.change(|s| if weather { s.weather_place = Some(p) } else { (s.place, s.place_auto) = (Some(p), false) });
-            }
-            Hit::Find | Hit::CityField | Hit::Type(_) | Hit::Slide(_) | Hit::Grip(_) => {}
+            Hit::Find | Hit::Type(_) | Hit::Slide(_) | Hit::Grip(_) => {}
         }
     }
 
@@ -796,6 +765,7 @@ impl App {
                 List::Pins => shift(&mut s.start_pins, from, to),
                 List::BarLeft => shift(&mut s.bar_left, from, to),
                 List::BarRight => shift(&mut s.bar_right, from, to),
+                List::Dock => shift(&mut s.dock_items, from, to),
             });
         }
     }
@@ -809,7 +779,7 @@ pub fn entry_text(c: Color, lines: bool) -> Txt {
 impl Options {
     pub fn wake(&self, now: f64) -> Option<f64> {
         let caret = self.typing.map(|_| now + 530.0 - (now - self.typed) % 530.0);
-        [caret, self.said.as_ref().map(|s| s.1), self.mark.as_ref().map(|m| m.1), self.city_ask].into_iter().flatten().reduce(f64::min)
+        [caret, self.said.as_ref().map(|s| s.1), self.mark.as_ref().map(|m| m.1)].into_iter().flatten().reduce(f64::min)
     }
     fn tick(&mut self, now: f64) {
         if self.said.as_ref().is_some_and(|s| now >= s.1) {
@@ -828,7 +798,7 @@ impl Options {
         self.hits.iter().rev().find(|h| h.0.has(m)).map(|h| h.1)
     }
     fn over(&self, r: Rect) -> bool {
-        self.mouse.is_some_and(|m| r.has(m)) && self.menu.is_none() && self.city.is_none()
+        self.mouse.is_some_and(|m| r.has(m)) && self.menu.is_none()
     }
     fn active(&mut self) -> Option<&mut Field> {
         Some(if self.typing? == Typing::Find { &mut self.find } else { &mut self.field })
@@ -840,7 +810,6 @@ impl Options {
     fn typing_box(&self) -> Option<(Rect, bool)> {
         let want = match self.typing? {
             Typing::Find => Hit::Find,
-            Typing::City => Hit::CityField,
             Typing::Row(r) => Hit::Type(r),
         };
         self.hits.iter().find(|h| h.1 == want).map(|h| (h.0, h.0.h > 60.0))
@@ -910,7 +879,6 @@ impl Options {
         }
         self.draw_status(app, &look, status);
         self.draw_menu(g, &look, &rows, all);
-        self.draw_cities(g, &look, all, now);
         g.end()
     }
 
@@ -1099,7 +1067,7 @@ impl Options {
         let g = app.gfx();
         if let Editor::Drawn { part, what, wide, tall } = &item.editor {
             let b = if *wide > 0.0 { rect(at.right() - wide, at.y + 10.0, *wide, tall(*wide)) } else { at };
-            let paper = Paper { g, look, mouse: self.mouse.filter(|_| self.menu.is_none() && self.city.is_none()), pressed: self.pressed, room: self.room };
+            let paper = Paper { g, look, mouse: self.mouse.filter(|_| self.menu.is_none()), pressed: self.pressed, room: self.room };
             let spots = app.parts.iter().flatten().find(|p| p.name() == *part).map_or(vec![], |p| p.drawn(app, &paper, what, b));
             self.hits.extend(spots.into_iter().map(|(r, call)| (r, Hit::Call(call))));
             at.w -= wide + 16.0;
@@ -1125,6 +1093,11 @@ impl Options {
         }
         let side = editor_width(g, &item.editor, at.w);
         let editor = at.cut_right(side);
+        if let Some(value) = &item.value {
+            let w = g.width(value, Txt::new(13.0, look.muted)).min(200.0) + 1.0;
+            at.cut_right(10.0);
+            g.text(value, at.cut_right(w), Txt::new(13.0, look.muted));
+        }
         at.cut_right(16.0);
         if let Some((_, index)) = item.grip {
             let b = at.cut_left(26.0);
@@ -1306,45 +1279,6 @@ impl Options {
         self.menu = Some((row, at.min((whole - view.h).max(0.0)), (whole - view.h).max(0.0)));
     }
 
-    fn draw_cities(&mut self, g: &Gfx, look: &Look, all: Rect, now: f64) {
-        let Some((_, found, offline)) = self.city.clone() else { return };
-        self.hits.push((all, Hit::Away));
-        g.fill(all, 0.0, rgba(0, 110));
-        let b = all.center(460.0, 380.0);
-        g.fill(b, 16.0, look.menu);
-        g.frame(b.inset(0.5, 0.5), 16.0, look.rim, 1.0);
-        self.hits.push((b, Hit::CityField));
-        g.text("Pilih kota", rect(b.x + 20.0, b.y + 14.0, 300.0, 28.0), Txt::new(18.0, look.ink).bold());
-        let field = rect(b.x + 20.0, b.y + 52.0, b.w - 40.0, 36.0);
-        self.hits.pop();
-        self.hits.push((b, Hit::Grip(usize::MAX)));
-        self.hits.push((field, Hit::CityField));
-        g.fill(field, 8.0, look.field);
-        g.frame(field.inset(0.5, 0.5), 8.0, look.mark, 1.0);
-        if self.field.text.is_empty() {
-            g.text("Cari kota, misalnya: Jakarta", field.inset(10.0, 0.0), Txt::new(13.5, look.muted));
-        }
-        draw_field(g, look, &self.field, field.inset(10.0, 0.0), false, false, Some(now - self.typed));
-        let note = match &found {
-            _ if offline => "Pencarian tidak bisa dijalankan. Periksa koneksi internet.",
-            None => "Nama yang diketik dikirim ke Open-Meteo untuk mencari koordinatnya.",
-            Some(f) if f.is_empty() => "Kota tidak ditemukan.",
-            Some(f) => {
-                for (i, p) in f.iter().enumerate() {
-                    let r = rect(b.x + 14.0, field.bottom() + 10.0 + i as f32 * 42.0, b.w - 28.0, 40.0);
-                    if self.mouse.is_some_and(|m| r.has(m)) {
-                        g.fill(r, 8.0, look.wash);
-                    }
-                    g.text(&p.name, rect(r.x + 12.0, r.y + 2.0, r.w - 24.0, 20.0), Txt::new(14.0, look.ink));
-                    g.text(&p.region, rect(r.x + 12.0, r.y + 21.0, r.w - 24.0, 16.0), Txt::new(12.0, look.muted));
-                    self.hits.push((r, Hit::City(i)));
-                }
-                return;
-            }
-        };
-        g.text(note, rect(field.x + 2.0, field.bottom() + 12.0, field.w, 40.0), Txt::new(12.5, look.muted).wrap().top());
-    }
-
     /// Bentuk dan isi notch tertutup yang sebenarnya, di atas langit kecil.
     fn draw_preview(&mut self, app: &App, r: Rect, now: f64) {
         let g = app.gfx();
@@ -1395,8 +1329,12 @@ fn draw_field(g: &Gfx, look: &Look, f: &Field, r: Rect, lines: bool, hidden: boo
     g.unclip();
 }
 
+/// Tombol berisi huruf ikon Windows, bukan tulisan.
+fn is_icon(label: &str) -> bool {
+    label.starts_with(|c| ('\u{E000}'..='\u{F8FF}').contains(&c))
+}
 fn button_width(g: &Gfx, label: &str) -> f32 {
-    g.width(label, Txt::new(13.0, WHITE)) + 30.0
+    if is_icon(label) { 32.0 } else { g.width(label, Txt::new(13.0, WHITE)) + 30.0 }
 }
 
 fn editor_width(g: &Gfx, e: &Editor, room: f32) -> f32 {

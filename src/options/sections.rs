@@ -79,7 +79,7 @@ impl Rows {
         self.0.push(Row::Note(text.into()));
     }
     pub fn item(&mut self, label: impl Into<String>, editor: Editor) -> &mut Item {
-        self.0.push(Row::Item(Item { label: label.into(), note: None, status: String::new(), dot: None, icon: None, grip: None, editor }));
+        self.0.push(Row::Item(Item { label: label.into(), note: None, value: None, status: String::new(), dot: None, icon: None, grip: None, editor }));
         match self.0.last_mut() {
             Some(Row::Item(i)) => i,
             _ => unreachable!(),
@@ -98,7 +98,7 @@ impl Rows {
     }
     /// Isi daftar yang bisa diurutkan, dengan tombol untuk membuangnya.
     pub fn listed(&mut self, name: &str, list: List, i: usize, remove: fn(&mut Settings, usize)) {
-        let item = self.item(name, Editor::Buttons(vec![("Hapus", Action::Set(Rc::new(move |s| remove(s, i))))]));
+        let item = self.item(name, Editor::Buttons(vec![("\u{E74D}", Action::Set(Rc::new(move |s| remove(s, i))))]));
         item.grip = Some((list, Some(i)));
     }
     pub fn action(&mut self, label: impl Into<String>, button: &'static str, c: Cmd) {
@@ -319,15 +319,9 @@ fn home(r: &mut Rows, s: &Settings) {
     r.note("Tampil di halaman Hari ini, di sebelah acara pekan ini dan notifikasi terbaru.");
     r.head("Pintasan");
     for (i, x) in s.shortcuts.iter().enumerate() {
-        let item = r.item(x.name.clone(), Editor::Buttons(vec![("Hapus", Action::Set(Rc::new(move |s| drop(s.shortcuts.remove(i)))))]));
-        item.grip = Some((List::Shortcuts, Some(i)));
+        r.listed(&x.name, List::Shortcuts, i, |s, i| drop(s.shortcuts.remove(i)));
     }
-    r.item("Aplikasi, berkas, atau folder", Editor::Buttons(vec![("Tambah berkas", Action::Do(Cmd::AddFile)), ("Tambah folder", Action::Do(Cmd::AddFolder))]));
-    let add: SetText = Rc::new(|s, v| {
-        let name = v.split("://").nth(1).unwrap_or(&v).trim_start_matches("www.").split('/').next().unwrap_or("").to_owned();
-        s.shortcuts.push(Shortcut { name, target: v, glyph: None });
-    });
-    r.item("Alamat web", Editor::Entry { now: String::new(), hint: "https://, lalu Enter", set: add, valid: is_web });
+    r.call("Aplikasi, berkas, folder, atau alamat web", "Tambah pintasan", ("pemilih", "beranda", 0));
 }
 
 fn interaction(r: &mut Rows, s: &Settings) {
@@ -427,7 +421,7 @@ fn daily(r: &mut Rows, s: &Settings) {
 }
 
 fn place_row(r: &mut Rows, s: &Settings) {
-    r.action(s.place.as_ref().map_or("Kota belum dipilih".into(), |p| format!("Kota: {}", p.name)), "Pilih kota", Cmd::PickCity(false));
+    r.action(s.place.as_ref().map_or("Kota belum dipilih".into(), |p| format!("Kota: {}", p.name)), "Pilih kota", Cmd::City(false));
     r.toggle("Ikuti lokasi perangkat", s.place_auto, |s, v| s.place_auto = v);
 }
 
@@ -503,7 +497,7 @@ fn place(r: &mut Rows, s: &Settings) {
     r.note("Dipakai untuk jadwal salat dan cuaca. Hanya koordinat kota ini yang dikirim ke open-meteo.com saat mengambil cuaca.");
     match &s.weather_place {
         Some(p) => r.set(format!("Kota khusus cuaca: {}", p.name), vec![("Samakan", Rc::new(|s| s.weather_place = None))]),
-        None => r.action("Kota cuaca: sama dengan di atas", "Pilih kota lain", Cmd::PickCity(true)),
+        None => r.action("Kota cuaca: sama dengan di atas", "Pilih kota lain", Cmd::City(true)),
     }
     r.choice("Satuan suhu", &[("Celsius", false), ("Fahrenheit", true)], s.fahrenheit, |s, v| s.fahrenheit = v);
 }
@@ -594,26 +588,12 @@ impl App {
                     None => self.say("Ini bukan berkas tata letak HanzDeck. Tidak ada yang diubah.", None),
                 }
             }
+            Cmd::City(weather) => self.pick_place(move |a, p| a.change(|s| if weather { s.weather_place = Some(p) } else { (s.place, s.place_auto) = (Some(p), false) })),
             Cmd::DataFolder => shell::open(&self.folder()),
             Cmd::Center => self.change(|s| s.notch_offset = 0),
-            Cmd::PickCity(weather) => {
-                if let Some(o) = &mut self.options {
-                    o.field.set("");
-                    (o.city, o.typing, o.typed) = (Some((weather, None, false)), Some(super::Typing::City), now);
-                }
-            }
             Cmd::TryAlert => self.announce(Alert::new("\u{EA8F}", "Contoh peringatan", "Begini tampilan peringatan dari HanzDeck."), now),
             Cmd::TryTone => tone::play(self.set.alert_sound, self.set.alert_volume),
             Cmd::TryHud => self.show_hud(Hud::volume(self.volume.unwrap_or(0.5), self.muted), now),
-            Cmd::AddFile | Cmd::AddFolder => {
-                let picked = if c == Cmd::AddFile { shell::pick_file(owner, "Pilih aplikasi atau berkas", ("Semua berkas", "*.*")) } else { shell::pick_folder(owner, "Pilih folder") };
-                if let Some(path) = picked {
-                    let file = path.rsplit('\\').find(|p| !p.is_empty()).unwrap_or(&path).to_owned();
-                    let name = file.rsplit_once('.').filter(|_| c == Cmd::AddFile).map_or(file.clone(), |f| f.0.to_owned());
-                    let glyph = (c == Cmd::AddFolder).then(|| "\u{E8B7}".to_owned());
-                    self.change(|s| s.shortcuts.push(Shortcut { name, target: path, glyph }));
-                }
-            }
             Cmd::AzanFile => {
                 if let Some(path) = shell::pick_file(owner, "Pilih suara", ("Suara", "*.mp3;*.wav;*.m4a;*.wma;*.flac")) {
                     self.change(|s| s.prayer_sound_file = path);

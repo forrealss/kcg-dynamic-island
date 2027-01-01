@@ -124,6 +124,10 @@ impl Layer {
             }
         }
     }
+    /// Selalu di depan jendela `owner`, dan ikut diperkecil bersamanya.
+    pub fn own(&self, owner: HWND) {
+        unsafe { SetWindowLongPtrW(self.hwnd, GWLP_HWNDPARENT, owner.0 as isize) };
+    }
     /// Klik diteruskan ke jendela di bawahnya.
     pub fn click_through(&self, on: bool) {
         unsafe {

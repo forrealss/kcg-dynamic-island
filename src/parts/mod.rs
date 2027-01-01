@@ -10,6 +10,7 @@ pub mod chat;
 pub mod coding;
 pub mod color;
 pub mod desk;
+pub mod dock;
 pub mod dock_icons;
 pub mod flyout;
 pub mod glass;
@@ -21,6 +22,8 @@ pub mod marks;
 pub mod menu;
 pub mod money;
 pub mod notices;
+pub mod picker;
+pub mod places;
 pub mod pictures;
 pub mod preview;
 pub mod prompter;
@@ -182,6 +185,9 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(desk::Desk::default())),
         Some(Box::new(standby::Standby::default())),
         Some(Box::new(pictures::Pictures::default())),
+        Some(Box::new(dock::Dock::default())),
+        Some(Box::new(picker::Picker::default())),
+        Some(Box::new(places::Places::default())),
         Some(Box::new(stage::Stage::default())),
         Some(Box::new(prompter::Prompter::new(store.0.clone()))),
         Some(Box::new(preview::Preview::default())),

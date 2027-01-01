@@ -34,6 +34,11 @@ impl Glass {
     pub fn sample(&mut self, m: &Monitor, blur: i32, picture: Picture) {
         self.made.push((key(m, blur), Some(Arc::new(picture))));
     }
+    /// Gambar karangan yang terakhir dipasang.
+    #[cfg(test)]
+    pub fn sampled(&self) -> Option<Arc<Picture>> {
+        self.made.iter().rev().find_map(|m| m.1.clone())
+    }
 }
 
 impl App {

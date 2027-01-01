@@ -106,13 +106,6 @@ pub enum Undo {
     Call(Call),
 }
 
-/// Untuk apa kotanya sedang dipilih.
-#[derive(Clone, Copy, PartialEq)]
-enum Picking {
-    Worship,
-    Weather,
-}
-
 /// Penggeser yang sedang dipegang.
 struct Drag {
     act: Act,
@@ -201,6 +194,8 @@ pub struct App {
 
     news: Receiver<News>,
     link: Link,
+    /// Mengabarkan jendela yang menjadi aktif ke semua fitur.
+    _front: Option<window::ForegroundWatch>,
     player: Option<Sender<player::Ask>>,
     audio: Option<Sender<audio::Ask>>,
     screen: Option<Sender<Option<u8>>>,
@@ -238,11 +233,6 @@ pub struct App {
     weather_of: Option<Place>,
     weather_tried: i64,
     pub weather_busy: bool,
-    pub city: bool,
-    pub cities: Option<Vec<Place>>,
-    pub cities_offline: bool,
-    city_ask: Option<f64>,
-    picking: Picking,
     prayed: i64,
     pub alert: Option<Alert>,
     alert_until: f64,
@@ -271,6 +261,7 @@ impl App {
             a.screen = Some(brightness::start(a.link.clone()));
         }
         radio::watch(a.link.clone());
+        a._front = Some(window::ForegroundWatch::start());
         a.hear_keys();
         a.ctl.pinned = a.set.keep_open;
         a.ctl.open = a.set.keep_open;
@@ -353,6 +344,7 @@ impl App {
             note_dirty: None,
             news,
             link,
+            _front: None,
             player: None,
             audio: None,
             screen: None,
@@ -387,11 +379,6 @@ impl App {
             weather_of,
             weather_tried: 0,
             weather_busy: false,
-            city: false,
-            cities: None,
-            cities_offline: false,
-            city_ask: None,
-            picking: Picking::Worship,
             prayed: unix_ms() / 1000,
             alert: None,
             alert_until: 0.0,
@@ -575,9 +562,6 @@ impl App {
         if let Some(t) = self.note_dirty {
             soon(t);
         }
-        if let Some(t) = self.city_ask {
-            soon(t);
-        }
         if self.alert.is_some() {
             soon(self.alert_until);
         }
@@ -634,10 +618,6 @@ impl App {
         self.ctl.tick(now);
         if self.note_dirty.is_some_and(|t| now >= t) {
             self.save_note();
-        }
-        if self.city_ask.is_some_and(|t| now >= t) {
-            self.city_ask = None;
-            self.find_cities();
         }
         if self.alert.is_some() && now >= self.alert_until {
             // Jangan menghilang selagi dibaca.
@@ -914,7 +894,7 @@ impl App {
             self.drag = None;
             self.pressed = None;
             // Waktu halaman ditutup, daftar hasil dan menu tidak perlu menunggu pengguna.
-            (self.city, self.cities, self.power_menu, self.armed, self.guest) = (false, None, false, None, None);
+            (self.power_menu, self.armed, self.guest) = (false, None, None);
             // Dibuka lagi pada halaman pilihan pengguna, bukan yang sempat tampil sendiri.
             self.page = if self.set.remember_last_page { self.set.last_page } else { self.set.pages[0] };
         }
@@ -1651,10 +1631,7 @@ impl App {
                     self.with_part(name.split('.').next().unwrap_or(name), |p, a| p.submit(a, id, now));
                 }
                 FieldId::Task => self.save_task(),
-                _ => {
-                    self.city_ask = None;
-                    self.find_cities();
-                }
+                _ => {}
             }
             return;
         }
@@ -1740,7 +1717,6 @@ impl App {
         if changed {
             match id {
                 FieldId::Note => self.note_dirty = Some(now + 600.0),
-                FieldId::City => self.city_ask = Some(now + 450.0),
                 FieldId::Part(name) => self.with_part(name.split('.').next().unwrap_or(name), |p, a| p.edited(a, id, now)),
                 FieldId::Task => {}
             }
@@ -1792,7 +1768,7 @@ impl App {
         self.slide = Anim::from_to(now, if at(to) > at(self.page) { 28.0 } else { -28.0 }, 0.0, 240.0);
         self.fade = Anim::from_to(now, 0.0, 1.0, 180.0);
         self.page = to;
-        (self.city, self.cities, self.power_menu) = (false, None, false);
+        self.power_menu = false;
         self.scrolls.clear();
         // Ikon halaman yang dipilih selalu terlihat di barisnya.
         let at = self.shown_pages().iter().position(|p| *p == to).unwrap_or(0) as f32;
@@ -2038,28 +2014,6 @@ impl App {
                 }
             }
 
-            Act::PickCity(on) => {
-                // Kota cuaca mengikuti kota salat, kecuali pengguna memilih yang lain.
-                self.picking = if self.page == Page::Weather && self.set.place.is_some() { Picking::Weather } else { Picking::Worship };
-                (self.city, self.cities, self.cities_offline) = (on, None, false);
-                if on {
-                    self.fields.entry(FieldId::City).or_default().set("");
-                    self.focus_on(FieldId::City);
-                } else {
-                    self.blur(true);
-                }
-            }
-            Act::City(i) => {
-                let Some(p) = self.cities.as_ref().and_then(|c| c.get(i)).cloned() else { return };
-                self.blur(true);
-                (self.city, self.cities, self.weather) = (false, None, None);
-                match self.picking {
-                    Picking::Weather => self.set.weather_place = Some(p).filter(|p| self.set.place.as_ref() != Some(p)),
-                    Picking::Worship => (self.set.place, self.set.place_auto) = (Some(p), false),
-                }
-                self.save();
-                self.ensure_weather(true);
-            }
             Act::Refresh => self.ensure_weather(true),
 
         }
@@ -2228,13 +2182,6 @@ impl App {
                     self.play_adzan();
                 }
             }
-            News::Places(name, found) => {
-                self.option_cities(&name, &found);
-                if self.fields.get(&FieldId::City).is_some_and(|f| f.text.trim() == name) {
-                    self.cities_offline = found.is_none();
-                    self.cities = found;
-                }
-            }
         }
     }
 
@@ -2268,19 +2215,6 @@ impl App {
         });
     }
 
-    fn find_cities(&mut self) {
-        let name = self.fields.get(&FieldId::City).map_or(String::new(), |f| f.text.trim().to_owned());
-        if name.chars().count() < 2 {
-            self.cities = None;
-            self.dirty = true;
-            return;
-        }
-        let link = self.link.clone();
-        std::thread::spawn(move || {
-            let found = weather::cities(&name);
-            link.send(News::Places(name, found));
-        });
-    }
 }
 
 /// Batas panjang satu catatan, dalam byte.
@@ -2424,6 +2358,12 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
         }
         a.page = Page::Music;
         shot(&mut a, "lirik-halaman");
+        if let Some(s) = parts::desk::photo(&mut a) {
+            let _ = std::fs::write(to.join("widget-desktop.bmp"), bmp(&s));
+        }
+        if let Some(s) = parts::places::Places::photo(&mut a) {
+            let _ = std::fs::write(to.join("pilih-kota.bmp"), bmp(&s));
+        }
         if let Some(s) = parts::standby::photo(&a) {
             let _ = std::fs::write(to.join("siaga.bmp"), bmp(&s));
         }
@@ -2465,14 +2405,11 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
         a.kind = kind;
         shot(&mut a, name);
     }
-    (a.page, a.city) = (Page::Weather, true);
-    a.cities = Some(vec![a.set.place.clone().unwrap_or_else(sample_place)]);
-    shot(&mut a, "kota");
     a.alert = Some(Alert::new("\u{E823}", "Waktunya Magrib", "18.08  ·  Jakarta"));
     a.alert_until = f64::MAX;
     shot(&mut a, "peringatan");
     a.alert = None;
-    (a.set.theme, a.city, a.page) = (NotchTheme::Light, false, Page::Tasks);
+    (a.set.theme, a.page) = (NotchTheme::Light, Page::Tasks);
     a.th = Theme::of(&a.set, true);
     shot(&mut a, "terang");
     gaya(&mut a, to);
@@ -2683,7 +2620,7 @@ fn film(mut a: App, ffmpeg: &std::ffi::OsStr, to: &Path) {
 }
 
 #[cfg(test)]
-fn sample_stats() -> Stats {
+pub fn sample_stats() -> Stats {
     Stats { battery: Some(82), plugged: false, saver: false, minutes_left: Some(312), cpu: Some(18), ram: 46, ram_used: 7.3, ram_total: 15.8 }
 }
 
@@ -2819,7 +2756,7 @@ fn ketikan_berhenti_di_batasnya_dan_esc_menutup_notch() {
 }
 
 #[cfg(test)]
-fn bmp(s: &Surface) -> Vec<u8> {
+pub fn bmp(s: &Surface) -> Vec<u8> {
     let px = on_wallpaper(s);
     let mut out = vec![b'B', b'M'];
     let n = |v: i32| v.to_le_bytes();

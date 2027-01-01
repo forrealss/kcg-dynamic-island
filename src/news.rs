@@ -21,7 +21,6 @@ pub enum News {
     Glass(String, Option<Picture>),
     Lyrics(String, Found),
     Weather(Place, Option<Report>),
-    Places(String, Option<Vec<Place>>),
     /// Pekerjaan untuk lingkaran utama, misalnya lanjutan dari yang dikerjakan di latar.
     Do(Box<dyn FnOnce(&mut App) + Send>),
     /// Pengingat ibadah selesai diucapkan, jadi azannya boleh mulai. Isinya nomor pengingatnya.

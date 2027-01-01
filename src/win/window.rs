@@ -329,6 +329,27 @@ pub fn held(key: VIRTUAL_KEY) -> bool {
     unsafe { GetKeyState(key.0 as i32) < 0 }
 }
 
+/// Bentuk kursor selama sebuah aplikasi diseret di dalam HanzDeck.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Shape {
+    Arrow,
+    Hand,
+    No,
+}
+pub fn set_cursor(shape: Shape) {
+    let id = match shape {
+        Shape::Arrow => IDC_ARROW,
+        Shape::Hand => IDC_HAND,
+        Shape::No => IDC_NO,
+    };
+    unsafe { SetCursor(LoadCursorW(None, id).ok()) };
+}
+/// Animasi Windows menyala di pengaturan aksesibilitasnya.
+pub fn animations() -> bool {
+    let mut on = BOOL(1);
+    let _ = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    on.as_bool()
+}
 /// Sejauh ini mouse harus bergeser, dalam piksel, sebelum tekanannya menjadi seretan.
 pub fn drag_distance() -> f32 {
     unsafe { GetSystemMetrics(SM_CXDRAG) }.max(4) as f32

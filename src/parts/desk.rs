@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     Field, FieldId,
-    app::{App, shade::{Board, View}},
+    app::{App, Board, View},
     clock,
     core::widgets::{self as grid, Area},
     geom::{Rect, rect},
@@ -146,14 +146,11 @@ impl Card {
         self.fade.go(now, 0.0, a.ms(170.0), Ease::Both);
     }
     fn paint(&mut self, a: &mut App, editing: bool, now: f64) {
-        let ((w, h), k) = (extent(self.w.size), self.k());
+        let ((w, h), k, view) = (extent(self.w.size), self.k(), self.view(now));
         let Some(s) = self.layer.take((w * k).round() as i32, (h * k).round() as i32) else { return };
-        draw(a, &mut self.board, self.grow_view(now), &s, &self.w, editing);
+        draw(a, &mut self.board, view, &s, &self.w, editing);
         self.layer.present(s, self.at.0, self.at.1, self.fade.at(now));
         self.dirty = false;
-    }
-    fn grow_view(&self, now: f64) -> View {
-        self.view(now)
     }
 }
 

@@ -6,7 +6,7 @@ use crate::{
     core::{prayer, weather::degrees},
     geom::{Rect, rect},
     gfx::Txt,
-    pages::{CITY, system::sky_icon},
+    pages::system::sky_icon,
     settings::{PrayerStyle, WorshipMode},
     theme::{Color, WHITE, rgb, rgba},
     ui::Ui,
@@ -21,7 +21,7 @@ pub fn prayer(a: &App, ui: &mut Ui, r: Rect) {
     }
     if !custom && a.set.place.is_none() {
         let y = ui.empty(r, "Pilih kota untuk jadwal salat", "Waktunya dihitung di komputer ini, tanpa internet.", 46.0);
-        return ui.primary_button(rect(r.cx() - 55.0, y + 14.0, 110.0, 32.0), "Pilih kota", Act::PickCity(true));
+        return ui.primary_button(rect(r.cx() - 55.0, y + 14.0, 110.0, 32.0), "Pilih kota", Act::Part("kota", "salat", 0));
     };
     let Some(x) = a.worship() else {
         ui.empty(r, "Jadwal tidak tersedia di lintang ini", "Matahari tidak terbit atau tidak terbenam di sana hari ini.", 0.0);
@@ -67,7 +67,7 @@ pub fn prayer(a: &App, ui: &mut Ui, r: Rect) {
     };
     ui.text(&text, rect(foot.x + 10.0, foot.y, foot.w - 110.0, foot.h), ui.dim(12.5));
     if !custom {
-        ui.icon_text(rect(foot.right() - 92.0, foot.y, 92.0, 28.0), "Ganti kota", Act::PickCity(true));
+        ui.icon_text(rect(foot.right() - 92.0, foot.y, 92.0, 28.0), "Ganti kota", Act::Part("kota", "salat", 0));
     }
 }
 
@@ -104,7 +104,7 @@ fn dome(ui: &Ui, r: Rect, now: f32, rise: f32, set: f32, marks: &[(f32, bool)]) 
 pub fn weather(a: &App, ui: &mut Ui, r: Rect) {
     let Some(w) = &a.weather else {
         let (title, note, label, act) = if a.weather_city().is_none() {
-            ("Cuaca di mana?", "Pilih kota, lalu prakiraannya muncul di sini.", "Pilih kota", Act::PickCity(true))
+            ("Cuaca di mana?", "Pilih kota, lalu prakiraannya muncul di sini.", "Pilih kota", Act::Part("kota", "cuaca", 0))
         } else if a.weather_busy {
             ui.empty(r, "Mengambil cuaca", "Sebentar.", 0.0);
             return;
@@ -148,7 +148,7 @@ pub fn weather(a: &App, ui: &mut Ui, r: Rect) {
     let name = a.weather_city().map_or("", |p| &p.name);
     let text = if now - w.at > 7200 { format!("{name}  ·  data pukul {at}, belum bisa diperbarui") } else { format!("{name}  ·  Open-Meteo, pukul {at}") };
     ui.text(&text, rect(foot.x + 12.0, foot.y, foot.w - 110.0, foot.h), ui.dim(12.5));
-    ui.icon_text(rect(foot.right() - 92.0, foot.y, 92.0, 28.0), "Ganti kota", Act::PickCity(true));
+    ui.icon_text(rect(foot.right() - 92.0, foot.y, 92.0, 28.0), "Ganti kota", Act::Part("kota", "cuaca", 0));
 }
 
 fn small(ui: &Ui, r: Rect, title: &str, icon: &str, temp: &str, rain: i64) {
@@ -160,29 +160,3 @@ fn small(ui: &Ui, r: Rect, title: &str, icon: &str, temp: &str, rain: i64) {
     }
 }
 
-pub fn cities(a: &App, ui: &mut Ui, r: Rect) {
-    ui.icon_button(rect(24.0, CITY.y + 5.0, 34.0, 30.0), "\u{E72B}", 15.0, ui.th.fg, Act::PickCity(false), true);
-    let empty = Field::default();
-    let f = a.fields.get(&FieldId::City).unwrap_or(&empty);
-    ui.field(CITY, FieldId::City, f, "Cari kota, misalnya: Jakarta", a.focus == Some(FieldId::City), a.caret_on(), false);
-    let list = rect(CITY.x, CITY.bottom() + 8.0, CITY.w, r.bottom() - CITY.bottom() - 20.0);
-    let note = match &a.cities {
-        _ if a.cities_offline => "Pencarian tidak bisa dijalankan. Periksa koneksi internet.",
-        None => "Nama yang diketik dikirim ke Open-Meteo untuk mencari koordinatnya.",
-        Some(c) if c.is_empty() => "Kota tidak ditemukan.",
-        Some(found) => {
-            ui.scroll(list, ScrollId::Cities, |ui, r| {
-                for (i, p) in found.iter().enumerate() {
-                    let row = rect(r.x, r.y + i as f32 * 36.0, r.w - 6.0, 35.0);
-                    ui.row(row, false, Act::City(i));
-                    let w = ui.g.width(&p.name, ui.plain(14.0)).min(260.0);
-                    ui.text(&p.name, rect(row.x + 13.0, row.y, w + 2.0, row.h), ui.plain(14.0));
-                    ui.text(&p.region, rect(row.x + 27.0 + w, row.y, row.w - w - 40.0, row.h), ui.dim(13.0));
-                }
-                found.len() as f32 * 36.0
-            });
-            return;
-        }
-    };
-    ui.text(note, rect(list.x + 13.0, list.y + 4.0, list.w - 26.0, 20.0), ui.dim(13.0));
-}

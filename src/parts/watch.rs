@@ -72,6 +72,11 @@ impl Watch {
 }
 
 /// Memeriksa kolom yang dipakai tiap 350 milidetik, hanya setelah ada ketikan atau klik baru.
+/// Tempat di koordinat ini; dibulatkan, karena jadwal salat dan cuaca tidak perlu lebih tepat.
+pub fn place_at((lat, lon, high): (f64, f64, f64)) -> Place {
+    let round = |v: f64| (v * 1000.0).round() / 1000.0;
+    Place { name: t("Lokasi saya"), lat: round(lat), lon: round(lon), zone: String::new(), elevation: high.round(), region: String::new() }
+}
 fn peek(a: &App) -> Arc<AtomicBool> {
     let (on, link) = (Arc::new(AtomicBool::new(true)), a.link());
     let keep = on.clone();
@@ -122,9 +127,7 @@ impl Part for Watch {
                 }
                 if let Some((lat, lon, high)) = here {
                     if a.set.place.as_ref().is_none_or(|p| kilometers((p.lat, p.lon), (lat, lon)) >= NEAR) {
-                        let round = |v: f64| (v * 1000.0).round() / 1000.0;
-                        let place = Place { name: t("Lokasi saya"), lat: round(lat), lon: round(lon), zone: String::new(), elevation: high.round(), region: String::new() };
-                        a.change(|s| s.place = Some(place));
+                        a.change(|s| s.place = Some(place_at((lat, lon, high))));
                     }
                 } else if asked {
                     a.change(|s| s.place_auto = false);

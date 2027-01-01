@@ -159,7 +159,7 @@ pub fn notes(a: &App, ui: &mut Ui, r: Rect) {
     let pinned = a.note_on_desk(a.note);
     let pin = rect(foot.right() - 102.0, foot.y, 34.0, 30.0);
     ui.icon_button(pin, if pinned { "\u{E77A}" } else { "\u{E718}" }, 15.0, ui.th.fg, Act::Part("widget", "catatan", a.note as i64), true);
-    ui.tip(pin, t(if pinned { "Lepas dari desktop" } else { "Tempel di desktop" }), false);
+    ui.tip(pin, tr(if pinned { "Lepas dari desktop" } else { "Tempel di desktop" }), false);
     ui.icon_button(rect(foot.right() - 34.0, foot.y, 34.0, 30.0), "\u{E74D}", 15.0, ui.th.fg, Act::RemoveNote, true);
     ui.icon_button(rect(foot.right() - 68.0, foot.y, 34.0, 30.0), "\u{E8C8}", 15.0, ui.th.fg, Act::CopyNote, true);
 }
