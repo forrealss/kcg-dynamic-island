@@ -8,7 +8,7 @@ use super::Part;
 use crate::{
     FieldId, Page,
     app::{Alert, App},
-    clock::{day_of, local},
+    clock::{DAY, day_of, local},
     core::{
         agenda::{self, Event},
         country,
@@ -52,7 +52,10 @@ enum Heard {
 }
 
 pub struct Calendar {
+    /// Menurut waktu mulainya.
     items: Vec<Event>,
+    /// Lama acara yang terpanjang, supaya acara suatu hari ditemukan tanpa memeriksa semuanya.
+    longest: i64,
     /// Hari-hari yang dibaca; akhirnya tidak termasuk.
     range: (i64, i64),
     /// Kalender yang dipakai saat terakhir membaca.
@@ -93,6 +96,7 @@ impl Calendar {
         let (now, today) = (local(), day_of(local()));
         Calendar {
             items: vec![],
+            longest: 0,
             range: (today - 45, today + 75),
             known: vec![],
             version: 0,
@@ -117,7 +121,13 @@ impl Calendar {
 
     /// Acara pada hari ini (hari sejak 1970), menurut waktunya.
     pub fn on(&self, day: i64) -> impl Iterator<Item = &Event> {
-        self.items.iter().filter(move |e| e.on(day))
+        let from = self.items.partition_point(|e| e.start < day * DAY - self.longest);
+        self.items[from..].iter().take_while(move |e| e.start < (day + 1) * DAY).filter(move |e| e.on(day))
+    }
+    fn keep(&mut self, mut items: Vec<Event>) {
+        items.sort_by_key(|e| e.start);
+        self.longest = items.iter().map(|e| e.end - e.start).max().unwrap_or(0);
+        self.items = items;
     }
     fn state(&self, s: &CalendarSource) -> String {
         self.status.get(&s.id).cloned().unwrap_or_else(|| t(if s.is_file { "Berkas impor" } else { "Belum diperbarui" }))
@@ -142,13 +152,11 @@ impl Calendar {
         self.version += 1;
         let ids: Vec<String> = self.known.iter().filter(|c| c.enabled).map(|c| c.id.clone()).collect();
         if ids.is_empty() {
-            self.items = vec![];
-            return;
+            return self.keep(vec![]);
         }
         let (link, folder, (from, to), version) = (a.link(), self.folder.clone(), self.range, self.version);
         std::thread::spawn(move || {
-            let mut all: Vec<Event> = ids.iter().filter_map(|id| Some(agenda::read(&std::fs::read_to_string(feed::file(&folder, id)).ok()?, id, from, to))).flatten().collect();
-            all.sort_by_key(|e| e.start);
+            let all: Vec<Event> = ids.iter().filter_map(|id| Some(agenda::read(&std::fs::read_to_string(feed::file(&folder, id)).ok()?, id, from, to))).flatten().collect();
             link.send(News::Part("kalender", Box::new(Heard::Items(version, all))));
         });
     }
@@ -308,7 +316,7 @@ impl Part for Calendar {
     fn act(&mut self, a: &mut App, what: &str, n: i64, now: f64) {
         match what {
             "geser" if a.set.calendar_week_view => self.select(self.selected + 7 * n),
-            "geser" => self.month = day_of(add_months(self.month * crate::clock::DAY, n)),
+            "geser" => self.month = day_of(add_months(self.month * DAY, n)),
             "kini" => self.select(day_of(local())),
             // Hari di bulan lain sekaligus memindahkan bulannya.
             "pilih" if page::same_month(n, self.month) => self.selected = n,
@@ -334,7 +342,7 @@ impl Part for Calendar {
                     return;
                 }
                 let at = local();
-                let task = quick::task_on(&text, self.selected * crate::clock::DAY, at);
+                let task = quick::task_on(&text, self.selected * DAY, at);
                 a.set_field(NEW, "");
                 a.tasks.add(task, at);
                 a.store().save("tugas.json", &a.tasks);
@@ -422,7 +430,7 @@ impl Part for Calendar {
         match *news {
             Heard::Items(version, all) => {
                 if version == self.version {
-                    self.items = all;
+                    self.keep(all);
                 }
             }
             Heard::Refreshed { status, tags, changed, failed } => {
@@ -503,10 +511,10 @@ impl Calendar {
         a.set.calendars = vec![source("kerja", "Kerja", 0), source("keluarga", "Keluarga", 3)];
         self.known = a.set.calendars.clone();
         let event = |title: &str, day: i64, from: i64, long: i64, source: &str, place: &str, link: &str| {
-            let start = (today + day) * crate::clock::DAY + from * 60;
+            let start = (today + day) * DAY + from * 60;
             Event { title: title.into(), start, end: start + long * 60, all_day: long == 1440, source: source.into(), place: place.into(), link: link.into() }
         };
-        self.items = vec![
+        self.keep(vec![
             event("Tinjauan desain halaman depan", 0, 570, 60, "kerja", "Ruang Melati", "https://contoh.test/rapat"),
             event("Telepon dengan klien", 0, 1300, 60, "kerja", "", ""),
             event("Ulang tahun Sari", 1, 0, 1440, "keluarga", "", ""),
@@ -515,15 +523,14 @@ impl Calendar {
             event("Jemput Ibu di stasiun", 4, 1080, 60, "keluarga", "", ""),
             event("Rapat anggaran", 4, 780, 60, "kerja", "", ""),
             event("Latihan koor", 4, 1170, 90, "keluarga", "", ""),
-        ];
-        self.items.sort_by_key(|e| e.start);
+        ]);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{clock::DAY, win::http::fake};
+    use crate::win::http::fake;
 
     fn ics(name: &str, title: &str, at: i64) -> String {
         let (y, m, d) = crate::clock::date(day_of(at));
@@ -605,7 +612,7 @@ mod tests {
         let mut a = App::trial("kalender-ingat");
         with(&mut a, |c, a| {
             let at = local();
-            c.items = agenda::read(&ics("x", "Rapat", at + 600), "x", day_of(at) - 1, day_of(at) + 2);
+            c.keep(agenda::read(&ics("x", "Rapat", at + 600), "x", day_of(at) - 1, day_of(at) + 2));
             c.checked = at - 1;
             c.second(a, 0.0);
             let alert = a.alert.clone().unwrap();
@@ -643,6 +650,18 @@ mod tests {
         assert!(a.set.calendar_week_view && at(&a).1 == today - 7);
         a.order(("kalender", "buka", today - 5));
         assert!(!a.set.calendar_week_view && at(&a).1 == today - 5);
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn acara_suatu_hari_ditemukan_juga_yang_panjang() {
+        let mut a = App::trial("kalender-hari");
+        with(&mut a, |c, _| {
+            let event = |title: &str, start: i64, end: i64| Event { title: title.into(), start, end, all_day: false, source: String::new(), place: String::new(), link: String::new() };
+            c.keep(vec![event("d", 5 * DAY + 10, 5 * DAY + 10), event("a", DAY, 20 * DAY), event("c", 4 * DAY, 5 * DAY), event("b", 2 * DAY, 2 * DAY + 60), event("e", 6 * DAY, 7 * DAY)]);
+            let on = |day| c.on(day).map(|e| e.title.as_str()).collect::<String>();
+            assert_eq!([0, 1, 2, 4, 5, 6, 19, 20].map(on), ["", "a", "ab", "ac", "ad", "ae", "a", ""]);
+        });
         let _ = std::fs::remove_dir_all(a.folder());
     }
 

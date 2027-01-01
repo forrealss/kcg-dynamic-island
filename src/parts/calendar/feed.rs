@@ -108,4 +108,17 @@ mod tests {
         assert_eq!(fetch(&server, "/a.ics", None).err().unwrap(), "Server menjawab 404. Periksa alamatnya.");
         assert_eq!(fetch(&server, "/a.ics", None).err().unwrap(), "Alamat ini tidak berisi kalender iCalendar.");
     }
+
+    #[test]
+    #[ignore = "butuh internet: kalender hari libur umum di Google"]
+    fn kalender_libur_dari_google() {
+        use crate::{clock::days, core::country};
+        for (code, day) in [("ID", days(2027, 8, 17)), ("US", days(2027, 7, 4))] {
+            let (server, path) = address(&country::holidays(code).unwrap()).unwrap();
+            let Ok(Fetched::New { text, tag }) = fetch(&server, &path, None) else { panic!("{code}: harus terunduh") };
+            let all = agenda::read(&text, "x", day, day + 1);
+            println!("{code}: {} bita, tag {tag:?}, {:?}, {:?}", text.len(), agenda::name(&text), all.iter().map(|e| &e.title).collect::<Vec<_>>());
+            assert!(all.iter().any(|e| e.all_day));
+        }
+    }
 }

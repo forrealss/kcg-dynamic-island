@@ -515,7 +515,7 @@ impl App {
             for r in sections::build(self, i) {
                 let label = match r {
                     Row::Header(h) if h != s.title => h.to_owned(),
-                    Row::Item(x) => x.label,
+                    Row::Item(x) if !x.label.is_empty() => x.label,
                     _ => continue,
                 };
                 if fits(&label) && !all.contains(&(i, Some(label.clone()))) {

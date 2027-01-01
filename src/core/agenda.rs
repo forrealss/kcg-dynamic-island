@@ -609,7 +609,12 @@ pub fn read(text: &str, source: &str, from: i64, to: i64) -> Vec<Event> {
 fn collect(events: &[Draft], source: &str, from: i64, to: i64, out: &mut Vec<Event>) {
     let (from, to) = (from * DAY, to * DAY);
     // Kejadian yang dipindahkan atau dibatalkan, menurut acara dan waktu aslinya.
-    let moved: Vec<(&str, Stamp)> = events.iter().filter_map(|e| Some((e.uid.as_str(), e.replaces?))).collect();
+    let mut moved: HashMap<&str, Vec<Stamp>> = HashMap::new();
+    for e in events {
+        if let Some(at) = e.replaces {
+            moved.entry(&e.uid).or_default().push(at);
+        }
+    }
     for e in events.iter().filter(|e| !e.cancelled) {
         let Some(first) = e.start else { continue };
         let all_day = first.kind == Kind::Date;
@@ -634,7 +639,8 @@ fn collect(events: &[Draft], source: &str, from: i64, to: i64, out: &mut Vec<Eve
         for (s, lasts) in starts.into_iter().filter(|s| (early..late).contains(&s.0.at)) {
             // EXDATE yang hanya tanggal membatalkan semua kejadian pada hari itu.
             let skipped = e.except.iter().any(|x| if x.kind == Kind::Date { day_of(s.at) == day_of(x.at) } else { x.utc() == s.utc() });
-            let replaced = e.replaces.is_none() && moved.iter().any(|(uid, at)| *uid == e.uid && if at.kind == Kind::Date { day_of(at.at) == day_of(s.at) } else { at.utc() == s.utc() });
+            let gone = |at: &Stamp| if at.kind == Kind::Date { day_of(at.at) == day_of(s.at) } else { at.utc() == s.utc() };
+            let replaced = e.replaces.is_none() && moved.get(e.uid.as_str()).is_some_and(|all| all.iter().any(gone));
             if skipped || replaced {
                 continue;
             }
@@ -808,6 +814,22 @@ mod tests {
     fn kisi_bulan_mengikuti_hari_pertama_pekan() {
         let at = day("2026-12-24");
         assert_eq!((month_days(at, 1)[0], month_days(at, 0)[0], month_days(at, 1)[41]), (day("2026-11-30"), day("2026-11-29"), day("2027-01-10")));
+    }
+
+    /// Kalender kantor bisa berisi puluhan ribu acara; membacanya tidak boleh makan waktu lama.
+    #[test]
+    fn kalender_besar_tetap_cepat() {
+        let mut ics = String::from("BEGIN:VCALENDAR\r\n");
+        for i in 0..6000 {
+            let d = 1 + i % 28;
+            ics += &format!("BEGIN:VEVENT\r\nUID:{i}\r\nDTSTART;TZID=Europe/Berlin:2020{:02}{d:02}T090000\r\nDURATION:PT1H\r\nRRULE:FREQ=WEEKLY\r\nSUMMARY:Acara {i}\r\nDESCRIPTION:{}\r\nEND:VEVENT\r\n", 1 + i % 12, "x".repeat(300));
+            ics += &format!("BEGIN:VEVENT\r\nUID:{i}\r\nRECURRENCE-ID;TZID=Europe/Berlin:20270104T090000\r\nDTSTART;TZID=Europe/Berlin:20270104T100000\r\nSUMMARY:Pindah\r\nEND:VEVENT\r\n");
+        }
+        ics += "END:VCALENDAR";
+        let start = std::time::Instant::now();
+        let all = read(&ics, "a", day("2026-12-01"), day("2027-04-01"));
+        println!("{} bita menjadi {} acara dalam {:?}", ics.len(), all.len(), start.elapsed());
+        assert!(all.len() > 50_000 && start.elapsed().as_secs() < 20);
     }
 
     /// Isi dari luar tidak boleh menjatuhkan aplikasinya.

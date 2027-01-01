@@ -606,4 +606,32 @@ mod tests {
         let t = read_times("Doa pagi 05.30\n  Tahajud, 3:15 \nbukan jadwal\nsalah 25.00\nlain 7.5");
         assert_eq!(write_times(&t), "Doa pagi 05.30\nTahajud 03.15");
     }
+
+    #[test]
+    fn pencarian_tidak_memuat_baris_tanpa_nama() {
+        let a = App::trial("cari-pengaturan");
+        let found = a.search(&["kalender".into()]);
+        assert!(found.iter().any(|f| f.1.is_none() && SECTIONS[f.0].title == "Kalender"));
+        assert!(found.iter().any(|f| f.1.as_deref() == Some("Berkas .ics dari komputer ini")));
+        assert!(found.iter().all(|f| f.1.as_deref() != Some("")));
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn widget_hari_ini_bertukar_tempat() {
+        let mut a = App::trial("tukar-widget");
+        let pick = |a: &mut App, row: &str, name: &str| {
+            let at = SECTIONS.iter().position(|s| s.title == "Beranda").unwrap();
+            let set = build(a, at).into_iter().find_map(|r| match r {
+                Row::Item(Item { label, editor: Editor::Choice { options, .. }, .. }) if label == row => options.into_iter().find(|o| o.0 == name).map(|o| o.1),
+                _ => None,
+            });
+            a.change(|s| set.unwrap()(s));
+        };
+        pick(&mut a, "Widget pertama", "Fase bulan");
+        assert_eq!(a.set.today_widgets, [WidgetKind::Moon, WidgetKind::Prayer]);
+        pick(&mut a, "Widget kedua", "Fase bulan");
+        assert_eq!(a.set.today_widgets, [WidgetKind::Prayer, WidgetKind::Moon]);
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
 }
