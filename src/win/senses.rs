@@ -5,6 +5,7 @@ use windows::{
     Win32::{
         System::{
             Com::{CLSCTX_ALL, CoCreateInstance},
+            Power::{CallNtPowerInformation, POWER_INFORMATION_LEVEL},
             SystemInformation::GetTickCount,
         },
         UI::{
@@ -19,6 +20,13 @@ use windows::{
 pub fn idle() -> u32 {
     let mut info = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
     unsafe { if GetLastInputInfo(&mut info).as_bool() { GetTickCount().wrapping_sub(info.dwTime) } else { 0 } }
+}
+
+/// Ada aplikasi yang meminta layar tetap menyala, misalnya pemutar video atau presentasi.
+pub fn screen_in_use() -> bool {
+    let mut state = 0u32;
+    // 16: SystemExecutionState; bit kedua berarti layarnya diperlukan.
+    unsafe { CallNtPowerInformation(POWER_INFORMATION_LEVEL(16), None, 0, Some((&raw mut state).cast()), 4).is_ok() && state & 2 != 0 }
 }
 
 /// Menanyakan apakah kolom yang sedang dipakai kolom kata sandi. Hanya jenis kolomnya yang ditanyakan;

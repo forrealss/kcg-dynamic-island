@@ -32,6 +32,10 @@ impl Sky {
             _ => Sky::Cloudy,
         }
     }
+    /// Seperti `name`, dengan sebutan untuk malam hari.
+    pub fn describe(self, day: bool) -> &'static str {
+        if self == Sky::Clear && !day { "Langit cerah" } else { self.name() }
+    }
     pub fn name(self) -> &'static str {
         match self {
             Sky::Clear => "Cerah",

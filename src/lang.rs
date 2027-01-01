@@ -64,20 +64,22 @@ pub fn code() -> &'static str {
     with(|s| s.0)
 }
 
-/// Memakai bahasa ini sampai hasilnya dilepas; tes yang bergantung pada bahasa jadi berjalan bergantian.
+/// Memakai bahasa ini di thread ini sampai hasilnya dilepas.
 #[cfg(test)]
 pub fn only(code: &'static str) -> Only {
-    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let lock = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let before = STATE.replace(("id", None));
     set(code);
-    Only(lock)
+    Only(Some(before))
 }
+/// Mengembalikan bahasa sebelumnya saat dilepas.
 #[cfg(test)]
-pub struct Only(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+pub struct Only(Option<State>);
 #[cfg(test)]
 impl Drop for Only {
     fn drop(&mut self) {
-        set("id");
+        if let Some(s) = self.0.take() {
+            STATE.set(s);
+        }
     }
 }
 

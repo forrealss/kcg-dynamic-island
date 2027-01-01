@@ -24,6 +24,8 @@ pub enum News {
     Places(String, Option<Vec<Place>>),
     /// Pekerjaan untuk lingkaran utama, misalnya lanjutan dari yang dikerjakan di latar.
     Do(Box<dyn FnOnce(&mut App) + Send>),
+    /// Pengingat ibadah selesai diucapkan, jadi azannya boleh mulai. Isinya nomor pengingatnya.
+    Spoken(u32),
 }
 
 #[derive(Clone)]

@@ -867,6 +867,7 @@
   "Aktifkan": "Turn on",
   "Nanti": "Later",
   "Belum didukung di komputer ini. Untuk sekarang, putaran kipas hanya bisa dibaca di sebagian laptop Lenovo, Acer, dan ASUS.": "Not supported on this computer yet. For now, fan speed can only be read on some Lenovo, Acer, and ASUS laptops.",
+  "Pembacanya sudah dipasang oleh HanzDeck versi sebelumnya dan dipakai bersama. Untuk menghapusnya, buka Pengaturan di versi itu.": "The reader was already installed by the previous version of HanzDeck and is shared. To remove it, open Settings in that version.",
   "Pembaruan": "Updates",
   "HanzDeck {0} tersedia": "HanzDeck {0} is available",
   "Unduhannya {0} MB. HanzDeck tertutup sebentar, lalu terbuka lagi sendiri.": "The download is {0} MB. HanzDeck closes briefly, then opens again on its own.",

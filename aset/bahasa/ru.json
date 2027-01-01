@@ -867,6 +867,7 @@
   "Aktifkan": "Включить",
   "Nanti": "Позже",
   "Belum didukung di komputer ini. Untuk sekarang, putaran kipas hanya bisa dibaca di sebagian laptop Lenovo, Acer, dan ASUS.": "На этом компьютере пока не поддерживается. Сейчас скорость вентилятора можно узнать только на некоторых ноутбуках Lenovo, Acer и ASUS.",
+  "Pembacanya sudah dipasang oleh HanzDeck versi sebelumnya dan dipakai bersama. Untuk menghapusnya, buka Pengaturan di versi itu.": "Служба уже установлена предыдущей версией HanzDeck и используется совместно. Чтобы удалить её, откройте параметры в той версии.",
   "Pembaruan": "Обновления",
   "HanzDeck {0} tersedia": "Доступен HanzDeck {0}",
   "Unduhannya {0} MB. HanzDeck tertutup sebentar, lalu terbuka lagi sendiri.": "Размер загрузки: {0} МБ. HanzDeck ненадолго закроется и снова откроется сам.",

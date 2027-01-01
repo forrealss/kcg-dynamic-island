@@ -242,7 +242,8 @@ impl Window {
             let style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
             let flag = WS_EX_NOACTIVATE.0 as isize;
             SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, if on { style & !flag } else { style | flag });
-            if on {
+            // Saat menguji, jendela yang sedang dipakai pengguna tidak boleh kehilangan fokus.
+            if on && !cfg!(test) {
                 let _ = SetForegroundWindow(self.hwnd);
                 let _ = SetFocus(Some(self.hwnd));
             }
@@ -271,6 +272,32 @@ impl Drop for ForegroundWatch {
     fn drop(&mut self) {
         let _ = unsafe { UnhookWinEvent(self.0) };
     }
+}
+/// Menaruh jendela di bawah semua jendela yang selalu di atas, misalnya taskbar, Dock, dan notch, tetapi di atas jendela biasa.
+pub fn lowest_topmost(hwnd: HWND) {
+    unsafe {
+        let (mut at, mut last) = (GetTopWindow(None).unwrap_or_default(), HWND_TOPMOST);
+        for _ in 0..2000 {
+            if at.is_invalid() || GetWindowLongPtrW(at, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0 {
+                break;
+            }
+            if at != hwnd && IsWindowVisible(at).as_bool() {
+                last = at;
+            }
+            at = GetWindow(at, GW_HWNDNEXT).unwrap_or_default();
+        }
+        let _ = SetWindowPos(hwnd, Some(last), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+/// Menyembunyikan kursor di atas jendela milik HanzDeck, atau menampilkannya lagi.
+pub fn show_cursor(on: bool) {
+    unsafe { ShowCursor(on) };
+}
+/// Pilihan "Efek animasi" di Pengaturan Windows.
+pub fn animates() -> bool {
+    let mut on = BOOL(1);
+    let _ = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    on.as_bool()
 }
 /// Menaruh jendela tepat di bawah jendela lain, kecuali sudah di bawahnya.
 pub fn place_below(hwnd: HWND, above: HWND) {
@@ -327,6 +354,13 @@ pub fn animations() -> bool {
 pub fn drag_distance() -> f32 {
     unsafe { GetSystemMetrics(SM_CXDRAG) }.max(4) as f32
 }
+/// Gerakan hiasan diizinkan di Pengaturan Windows, bagian Aksesibilitas.
+pub fn lively() -> bool {
+    let mut on = BOOL(1);
+    let _ = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    on.as_bool()
+}
+
 pub fn cursor() -> (i32, i32) {
     let mut p = POINT::default();
     let _ = unsafe { GetCursorPos(&mut p) };
@@ -342,14 +376,18 @@ fn style(hwnd: HWND, which: WINDOW_LONG_PTR_INDEX) -> u32 {
     unsafe { GetWindowLongPtrW(hwnd, which) as u32 }
 }
 
+pub fn class_of(hwnd: HWND) -> String {
+    let mut name = [0u16; 128];
+    let n = unsafe { GetClassNameW(hwnd, &mut name) } as usize;
+    String::from_utf16_lossy(&name[..n])
+}
+
 /// Jendela milik aplikasi lain, bukan desktop atau taskbar.
 fn is_app(hwnd: HWND) -> bool {
     unsafe {
         let mut id = 0;
         GetWindowThreadProcessId(hwnd, Some(&mut id));
-        let mut name = [0u16; 64];
-        let n = GetClassNameW(hwnd, &mut name) as usize;
-        !hwnd.is_invalid() && hwnd != GetShellWindow() && id != std::process::id() && !["WorkerW", "Progman", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"].contains(&String::from_utf16_lossy(&name[..n]).as_str())
+        !hwnd.is_invalid() && hwnd != GetShellWindow() && id != std::process::id() && !["WorkerW", "Progman", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"].contains(&class_of(hwnd).as_str())
     }
 }
 

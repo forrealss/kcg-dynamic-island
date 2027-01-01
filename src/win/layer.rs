@@ -67,6 +67,22 @@ impl Layer {
         let _ = unsafe { UpdateLayeredWindow(self.hwnd, None, Some(&at), Some(&size), Some(s.dc), Some(&from), COLORREF(0), Some(&blend), ULW_ALPHA) };
         self.surface = Some(s);
     }
+    /// Masih menyimpan gambar seukuran ini dari `present` terakhir.
+    pub fn holds(&self, w: i32, h: i32) -> bool {
+        self.surface.as_ref().is_some_and(|s| (s.w, s.h) == (w, h))
+    }
+    /// Seperti `present`, tetapi hanya daerah ini (piksel) yang berubah.
+    pub fn present_part(&mut self, s: Surface, x: i32, y: i32, opacity: f32, part: crate::geom::Rect) {
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: (opacity.clamp(0.0, 1.0) * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
+        let (at, size, from) = (POINT { x, y }, SIZE { cx: s.w, cy: s.h }, POINT::default());
+        let dirty = RECT { left: part.x as i32, top: part.y as i32, right: part.right() as i32, bottom: part.bottom() as i32 };
+        let info = UPDATELAYEREDWINDOWINFO { cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32, pptDst: &at, psize: &size, hdcSrc: s.dc, pptSrc: &from, pblend: &blend, dwFlags: ULW_ALPHA, prcDirty: &dirty, ..Default::default() };
+        let _ = unsafe { UpdateLayeredWindowIndirect(self.hwnd, &info) };
+        self.surface = Some(s);
+    }
+    pub fn move_to(&self, x: i32, y: i32) {
+        let _ = unsafe { SetWindowPos(self.hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
+    }
     pub fn show(&self, on: bool) {
         unsafe {
             // Saat memotret tampilan, jendelanya tidak pernah muncul di layar pengguna.

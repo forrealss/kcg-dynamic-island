@@ -10,15 +10,16 @@ use super::{
     Part, dock_icons,
     flyout::{Beside, Sheet},
     links::Links,
-    marks,
+    load, marks,
     running::Running,
+    sensor::Sensors,
     start,
 };
 use crate::{
     Act, Page,
     app::{Alert, App, Hud},
     clock,
-    core::{culture, weather::{Sky, degrees}},
+    core::{culture, hardware::HardwareState, weather::{Sky, degrees}},
     geom::{Rect, rect},
     gfx::{Gfx, Txt},
     lang::{f, t},
@@ -37,27 +38,6 @@ use crate::{
 };
 use std::sync::{Arc, Mutex};
 
-/// Suhu, kartu grafis, dan kipas. Kosong sampai ada yang membacanya; yang kosong tidak ditampilkan.
-#[derive(Clone, PartialEq, Debug, Default)]
-pub struct Sensors {
-    /// Suhu dari sensor bawaan komputernya, biasanya di dekat prosesor.
-    pub temperature: Option<i32>,
-    /// Kartu tersendiri lebih dulu.
-    pub gpus: Vec<Gpu>,
-    /// Putaran setiap kipas.
-    pub fans: Vec<i32>,
-}
-#[derive(Clone, PartialEq, Debug, Default)]
-pub struct Gpu {
-    pub name: String,
-    pub load: Option<i32>,
-    pub temperature: Option<i32>,
-}
-/// Mendekati batas aman laptop dan kartu grafis pada umumnya.
-pub fn is_hot(temperature: Option<i32>) -> bool {
-    temperature.is_some_and(|t| t >= 95)
-}
-
 /// Yang dipantau bersama untuk semua deretan.
 #[derive(Default)]
 pub struct Status {
@@ -65,11 +45,13 @@ pub struct Status {
     pub net: Net,
     /// Byte per detik yang diterima dan dikirim; hanya diukur selama ada yang memintanya lewat `want_speed`.
     pub speed: Option<(f64, f64)>,
-    pub sensors: Sensors,
     /// Berubah setiap kali ada isi deretan yang mungkin berubah.
     pub version: u64,
     meter: net::Speed,
     wants_speed: u8,
+    /// Suhu, GPU, atau kipas tampil di salah satu deretan; dihitung mundur tiap detik.
+    wants_sensors: u8,
+    sensed: u64,
     signal_at: f64,
     watching: bool,
     seen: String,
@@ -101,6 +83,12 @@ impl App {
             s.wants_speed = 3;
         }
     }
+    /// Dipanggil setiap kali suhu, GPU, atau kipasnya disusun.
+    fn want_sensors(&mut self) {
+        if let Some(s) = self.part_mut::<Status>() {
+            s.wants_sensors = 5;
+        }
+    }
 }
 
 impl Part for Status {
@@ -115,6 +103,17 @@ impl Part for Status {
             self.wants_speed -= 1;
             self.speed = self.meter.sample().or(self.speed);
             self.version += 1;
+        }
+        if self.wants_sensors > 0 {
+            self.wants_sensors -= 1;
+            let version = a.part::<Sensors>().map_or(0, |s| {
+                s.want();
+                s.version
+            });
+            // Menjelang habis, deretannya disusun lagi; yang masih memerlukannya akan memintanya lagi.
+            if version != self.sensed || self.wants_sensors == 1 {
+                (self.sensed, self.version) = (version, self.version + 1);
+            }
         }
         // Kekuatan sinyal tidak dikabarkan Windows, jadi dibaca ulang tiap beberapa detik.
         if self.net.wifi && now > self.signal_at + 10_000.0 {
@@ -296,7 +295,11 @@ impl Strip {
             text.map(|text| Cell { alarm, ..plain(vec![Mark::Glyph(glyph.into(), 13.0), Mark::Gap(5.0), Mark::Text(text, 12.5, false, Some(width))], tip) })
         };
         let own = t(name(item));
+        if matches!(item, BarItem::Temperature | BarItem::Gpu | BarItem::Fan) {
+            a.want_sensors();
+        }
         let status = a.part::<Status>();
+        let hardware = a.part::<Sensors>().map(|s| s.hardware().clone()).unwrap_or_default();
         let cell = match item {
             BarItem::Logo => Some(plain(vec![Mark::Logo(a.set.start_logo)], String::new())),
             BarItem::AppName => return self.add_app(a, out),
@@ -357,16 +360,16 @@ impl Strip {
             BarItem::Cpu => number("\u{E950}", a.stats.cpu.map(percent), 30.0, own, false),
             BarItem::Ram => number("\u{E964}", Some(percent(a.stats.ram)), 30.0, own, false),
             BarItem::Temperature => {
-                let t_ = status.and_then(|s| s.sensors.temperature);
-                number("\u{E9CA}", t_.map(|v| format!("{v}°")), 26.0, t("Suhu dari sensor bawaan komputer"), is_hot(t_))
+                let heat = hardware.temperature;
+                number("\u{E9CA}", heat.map(|v| format!("{v}°")), 26.0, t("Suhu dari sensor bawaan komputer"), HardwareState::is_hot(heat))
             }
             BarItem::Gpu => {
-                let all = status.map(|s| s.sensors.gpus.clone()).unwrap_or_default();
+                let all = &hardware.gpus;
                 let text = all.first().map(|g| [g.load.map(percent), g.temperature.map(|v| format!("{v}°"))].into_iter().flatten().collect::<Vec<_>>().join("  "));
-                number("\u{E7FC}", text, 60.0, all.iter().map(|g| g.name.clone()).collect::<Vec<_>>().join("\n"), is_hot(all.first().and_then(|g| g.temperature)))
+                number("\u{E7FC}", text, 60.0, all.iter().map(|g| g.name.clone()).collect::<Vec<_>>().join("\n"), HardwareState::is_hot(hardware.main_heat()))
             }
             BarItem::Fan => {
-                let all = status.map(|s| s.sensors.fans.clone()).unwrap_or_default();
+                let all = hardware.fans();
                 let tip = all.iter().enumerate().map(|(i, rpm)| format!("{} {}: {rpm} RPM", t("Kipas"), i + 1)).collect::<Vec<_>>().join("\n");
                 number("\u{E9F5}", all.iter().max().map(|rpm| format!("{rpm} RPM")), 58.0, tip, false)
             }
@@ -477,6 +480,9 @@ impl Strip {
                     a.close_flyout(true);
                     return true;
                 }
+                if a.close_load() {
+                    return true;
+                }
                 (self.down, self.press) = (found, Some(at));
                 true
             }
@@ -583,8 +589,7 @@ impl Strip {
                 });
             }
             Network => self.network(a, here, i),
-            // Panel beban belum ada; halaman Sistem memuat angka yang sama.
-            Cpu | Ram | Temperature | Gpu | Fan => self.show(a, here, i, Page::System, now),
+            Cpu | Ram | Temperature | Gpu | Fan => load::open_load(a, c.item, &here.monitor, self.on_screen(here, i), self.above, now),
         }
     }
     /// Di bar atas panelnya turun di bawah ikonnya; dari Dock halamannya dibuka di notch.

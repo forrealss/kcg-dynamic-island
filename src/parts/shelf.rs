@@ -377,12 +377,16 @@ impl Part for Shelf {
         let news = match news.downcast::<Dragged>() {
             Ok(d) => {
                 match *d {
-                    Dragged::Over if a.notch_open() => a.hover(true, now),
-                    Dragged::Over => a.peek_page(Page::Shelf, 20_000.0, now),
+                    Dragged::Over => {
+                        a.peek_page(Page::Shelf, 20_000.0, now);
+                        if a.notch_open() {
+                            a.hover(true, now);
+                        }
+                    }
                     Dragged::Left => a.hover(false, now),
                     Dragged::Dropped(all) => {
                         self.add(a, &all);
-                        a.hover(true, now);
+                        a.hover_ended(now);
                     }
                 }
                 return;
@@ -463,6 +467,89 @@ impl Shelf {
     }
 }
 
-impl App {
-    pub fn preview(&mut self, _path: &str) {}
+#[cfg(test)]
+mod tests {
+    use super::{super::trial, *};
+
+    fn hear(a: &mut App, news: impl Any + Send, now: f64) {
+        a.with::<Shelf>(|s, a| s.heard(a, Box::new(news), now));
+    }
+    fn texts(a: &App) -> Vec<String> {
+        a.part::<Shelf>().unwrap().history.items.iter().map(|c| c.text.clone()).collect()
+    }
+
+    #[test]
+    fn salinan_dicatat_dan_ditempel() {
+        trial("salinan", |a| {
+            hear(a, clip::Changed, 10.0);
+            assert_eq!(a.part::<Shelf>().unwrap().read_at, Some(10.0 + SETTLE));
+            for text in ["satu", "dua", "satu"] {
+                hear(a, Copied::Text(text.into()), 0.0);
+            }
+            assert_eq!(texts(a), ["satu", "dua"], "yang disalin lagi naik ke atas");
+            a.set.clipboard_enabled = false;
+            hear(a, Copied::Text("tiga".into()), 0.0);
+            assert_eq!(texts(a).len(), 2);
+            a.set.clipboard_paste_on_click = true;
+            a.with::<Shelf>(|s, a| {
+                let id = s.history.items[1].id;
+                s.act(a, "salin", id, 1000.0);
+                assert_eq!((s.just.clone(), s.paste_at), (Some(("dua".into(), 1000.0 + SAID)), Some(1120.0)));
+                s.step(a, 1120.0);
+                s.step(a, 1000.0 + SAID);
+                assert!(s.paste_at.is_none() && s.just.is_none() && s.wake(a, 0.0).is_none());
+                s.act(a, "sematkan", id, 0.0);
+                s.act(a, "kosongkan-teks", 0, 0.0);
+                assert_eq!(s.history.items.len(), 1, "yang disematkan tidak ikut dikosongkan");
+            });
+            a.change(|s| s.clipboard_limit = 5);
+            a.set.clipboard_enabled = true;
+            (0..20).for_each(|i| hear(a, Copied::Text(format!("teks {i}")), 0.0));
+            assert_eq!(texts(a).len(), 5);
+        });
+    }
+
+    #[test]
+    fn berkas_diseret_ke_notch() {
+        trial("berkas", |a| {
+            let file = |name: &str| {
+                let path = std::path::Path::new(&a.folder()).join(name).display().to_string();
+                std::fs::write(&path, "isi").unwrap();
+                path
+            };
+            let (one, two) = (file("satu.txt"), file("dua.txt"));
+            a.set.pages.retain(|p| *p != Page::Shelf);
+            hear(a, Dragged::Over, 0.0);
+            assert!(!a.notch_open(), "halaman yang disembunyikan tidak dimunculkan");
+            a.set.pages.push(Page::Shelf);
+            hear(a, Dragged::Over, 0.0);
+            assert!(a.is_open(Page::Shelf), "notch yang tertutup membuka halaman Rak");
+            hear(a, Dragged::Dropped(vec![one.clone(), one.clone(), r"C:\tidak\ada.txt".into()]), 0.0);
+            assert_eq!(a.part::<Shelf>().unwrap().files.paths, [one.clone()]);
+            let submit = |a: &mut App, text: &str| {
+                a.set_field(ADDRESS, text);
+                a.with::<Shelf>(|s, a| {
+                    s.adding = true;
+                    s.edited(a, ADDRESS, 0.0);
+                    s.submit(a, ADDRESS, 0.0);
+                });
+            };
+            submit(a, r"C:\tidak\ada.txt");
+            assert!(a.part::<Shelf>().unwrap().missing);
+            submit(a, &format!("\"{two}\""));
+            assert!(a.part::<Shelf>().is_some_and(|s| !s.missing && !s.adding && s.files.paths.len() == 2));
+            a.with::<Shelf>(|s, a| s.act(a, "lepas", 0, 0.0));
+            assert!(std::path::Path::new(&one).exists() && std::path::Path::new(&two).exists(), "berkas aslinya tidak disentuh");
+
+            // Dibuka lagi: raknya sama, kecuali diminta mulai kosong.
+            for (empty, left) in [(false, 1), (true, 0)] {
+                a.set.shelf_start_empty = empty;
+                a.with::<Shelf>(|s, a| {
+                    *s = Shelf::default();
+                    s.settings_changed(a, &Settings::default(), 0.0);
+                    assert_eq!(s.files.paths.len(), left);
+                });
+            }
+        });
+    }
 }

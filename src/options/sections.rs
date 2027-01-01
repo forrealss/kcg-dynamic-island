@@ -4,10 +4,10 @@ use crate::{
     Page,
     app::{Alert, App, Hud},
     clock,
-    core::prayer::{NAMES, method_name},
+    core::{prayer::{NAMES, method_name}, water::volume},
     pages::control::module_name,
     settings::*,
-    parts::Call,
+    parts::{Call, widget_art},
     win::{shell, tone, window},
 };
 use std::rc::Rc;
@@ -72,10 +72,14 @@ impl Rows {
         self.0.push(Row::Header(t));
     }
     pub fn note(&mut self, t: &'static str) {
-        self.0.push(Row::Note(t));
+        self.0.push(Row::Note(t.into()));
+    }
+    /// Keterangan yang isinya berubah-ubah; sudah diterjemahkan oleh pemanggilnya.
+    pub fn tell(&mut self, text: String) {
+        self.0.push(Row::Note(text.into()));
     }
     pub fn item(&mut self, label: impl Into<String>, editor: Editor) -> &mut Item {
-        self.0.push(Row::Item(Item { label: label.into(), note: None, value: None, icon: None, grip: None, editor }));
+        self.0.push(Row::Item(Item { label: label.into(), note: None, value: None, status: String::new(), dot: None, icon: None, grip: None, editor }));
         match self.0.last_mut() {
             Some(Row::Item(i)) => i,
             _ => unreachable!(),
@@ -151,7 +155,7 @@ pub fn build(a: &App, section: usize) -> Vec<Row> {
     let mut r = Rows(vec![]);
     let s = &a.set;
     match SECTIONS[section].title {
-        "Umum" => general(&mut r, s),
+        "Umum" => general(&mut r, a),
         "Tampilan" => look(&mut r, a),
         "Bilah tertutup" => bar(&mut r, s),
         "Halaman" => pages(&mut r, a),
@@ -174,7 +178,8 @@ pub fn build(a: &App, section: usize) -> Vec<Row> {
     r.0
 }
 
-fn general(r: &mut Rows, s: &Settings) {
+fn general(r: &mut Rows, a: &App) {
+    let s = &a.set;
     r.head("Umum");
     r.item("Mulai saat masuk Windows", Editor::Startup(shell::starts()));
     r.toggle("Sapaan saat HanzDeck dimulai", s.greeting, |s, v| s.greeting = v);
@@ -187,6 +192,7 @@ fn general(r: &mut Rows, s: &Settings) {
         let x = r.item(p.name, Editor::Buttons(vec![("Pakai", Action::Do(Cmd::Preset(i)))]));
         (x.note, x.icon) = (Some(p.note), Some(p.icon));
     }
+    crate::parts::sensor::rows(r, a);
     r.head("Pindahkan tata letak");
     r.action("Simpan tata letak ini ke berkas", "Ekspor", Cmd::Export);
     r.action("Pakai tata letak dari berkas", "Impor", Cmd::Import);
@@ -246,7 +252,7 @@ fn look(r: &mut Rows, a: &App) {
 }
 
 fn bar(r: &mut Rows, s: &Settings) {
-    let slots = [("Kosong", IdleSlot::Empty), ("Jam", IdleSlot::Clock), ("Tanggal", IdleSlot::Date), ("Baterai", IdleSlot::Battery), ("CPU", IdleSlot::Cpu), ("RAM", IdleSlot::Ram), ("Tugas hari ini", IdleSlot::Tasks)];
+    let slots = [("Kosong", IdleSlot::Empty), ("Jam", IdleSlot::Clock), ("Tanggal", IdleSlot::Date), ("Baterai", IdleSlot::Battery), ("CPU", IdleSlot::Cpu), ("RAM", IdleSlot::Ram), ("Suhu", IdleSlot::Temperature), ("GPU", IdleSlot::Gpu), ("Suhu GPU", IdleSlot::GpuTemperature), ("Tugas hari ini", IdleSlot::Tasks), ("Air minum", IdleSlot::Water)];
     r.0.push(Row::Preview);
     r.head("Bilah tertutup");
     r.choice("Kiri", &slots, s.left_slot, |s, v| s.left_slot = v);
@@ -259,7 +265,7 @@ fn bar(r: &mut Rows, s: &Settings) {
             ("Pulihkan", Rc::new(|s| (s.left_slot, s.center_slot, s.right_slot) = (IdleSlot::Clock, IdleSlot::Empty, IdleSlot::Battery))),
         ],
     );
-    r.choice("Cincin status", &[("Tanpa cincin", StatusRing::None), ("Baterai", StatusRing::Battery), ("Tugas selesai", StatusRing::Tasks)], s.ring, |s, v| s.ring = v);
+    r.choice("Cincin status", &[("Tanpa cincin", StatusRing::None), ("Baterai", StatusRing::Battery), ("Target air", StatusRing::Water), ("Tugas selesai", StatusRing::Tasks)], s.ring, |s, v| s.ring = v);
     r.toggle("Tampilkan persentase cincin", s.ring_percent, |s, v| s.ring_percent = v);
     r.head("Mata");
     r.toggle("Mata yang berkedip saat bagian tengah kosong", s.idle_eyes, |s, v| s.idle_eyes = v);
@@ -269,9 +275,11 @@ fn bar(r: &mut Rows, s: &Settings) {
     r.note("HanzDeck hanya menanyakan ke Windows apakah kolom yang dipakai kolom sandi. Isinya tidak pernah dibaca.");
     r.head("Kegiatan di tengah");
     r.note("Kegiatan yang sedang berlangsung tampil di sebelah isi slot tengah.");
+    r.toggle("Status AI coding", s.show_ai_in_bar, |s, v| s.show_ai_in_bar = v);
     r.toggle("Timer yang berjalan", s.show_timer_in_bar, |s, v| s.show_timer_in_bar = v);
     r.toggle("Lagu yang diputar", s.show_music_in_bar, |s, v| s.show_music_in_bar = v);
     r.toggle("Lirik menggantikan judul lagu", s.lyrics_in_bar, |s, v| s.lyrics_in_bar = v);
+    r.note("Selama lagu diputar, status AI cukup berupa titik, kecuali bila butuh jawabanmu.");
     r.head("Notch minimal");
     r.toggle("Hanya tampilkan jam", s.notch_minimal, |s, v| s.notch_minimal = v);
     r.toggle("Logo kecil di notch minimal dan tipis", s.thin_logo, |s, v| s.thin_logo = v);
@@ -297,7 +305,18 @@ fn pages(r: &mut Rows, a: &App) {
 fn home(r: &mut Rows, s: &Settings) {
     r.head("Beranda");
     r.choice("Isi halaman", &[("Ringkas", false), ("Lengkap", true)], s.home_wide, |s, v| s.home_wide = v);
-    r.note("Mode lengkap menambahkan baris pintasan di bawah jam.");
+    r.note("Mode lengkap menambahkan teks yang terakhir disalin dan baris pintasan di bawah jam.");
+    r.head("Hari ini");
+    let kinds: Vec<(&str, WidgetKind)> = widget_art::FOR_NOTCH.iter().map(|k| (widget_art::name(*k), *k)).collect();
+    // Memilih widget yang sudah tampil di sebelahnya menukar letak keduanya.
+    fn place(s: &mut Settings, at: usize, kind: WidgetKind) {
+        if s.today_widgets.get(1 - at) == Some(&kind) { s.today_widgets.swap(0, 1) } else if let Some(k) = s.today_widgets.get_mut(at) { *k = kind }
+    }
+    if let [first, second] = s.today_widgets[..] {
+        r.choice("Widget pertama", &kinds, first, |s, v| place(s, 0, v));
+        r.choice("Widget kedua", &kinds, second, |s, v| place(s, 1, v));
+    }
+    r.note("Tampil di halaman Hari ini, di sebelah acara pekan ini dan notifikasi terbaru.");
     r.head("Pintasan");
     for (i, x) in s.shortcuts.iter().enumerate() {
         r.listed(&x.name, List::Shortcuts, i, |s, i| drop(s.shortcuts.remove(i)));
@@ -370,12 +389,35 @@ fn time(r: &mut Rows, s: &Settings) {
     r.toggle("Lanjut ke sesi berikutnya otomatis", s.pomodoro_auto_next, |s, v| s.pomodoro_auto_next = v);
     r.head("Saat waktunya habis");
     r.toggle("Bunyikan nada setelah sesi pomodoro", s.pomodoro_sound, |s, v| s.pomodoro_sound = v);
+    r.toggle("Kirim juga sebagai notifikasi Windows", s.pomodoro_desktop, |s, v| s.pomodoro_desktop = v);
+    r.note("Notifikasi Windows berlaku untuk timer dan pomodoro, dan tetap tersimpan di pusat notifikasi.");
 }
 
 fn daily(r: &mut Rows, s: &Settings) {
     r.head("Tugas");
     r.toggle("Ingatkan saat mulai dan tenggat", s.task_alerts, |s, v| s.task_alerts = v);
-    r.range("Jam pengingat tugas seharian", (4, 20, 1), s.task_morning_hour, hour, |s, v| s.task_morning_hour = v);
+    r.range("Pengingat tugas seharian", (4, 20, 1), s.task_morning_hour, hour, |s, v| s.task_morning_hour = v);
+    r.head("Air minum");
+    r.choice("Tampilan", &[("Cincin", WaterStyle::Ring), ("Klasik, gelas", WaterStyle::Classic)], s.water_style, |s, v| s.water_style = v);
+    r.range("Target harian", (500, 6000, 250), s.water_goal, volume, |s, v| s.water_goal = v);
+    r.range("Sekali minum", (50, 1000, 50), s.water_glass, volume, |s, v| s.water_glass = v);
+    r.toggle("Ingatkan minum", s.water_remind, |s, v| s.water_remind = v);
+    r.range("Jarak pengingat", (15, 240, 15), s.water_interval, minutes, |s, v| s.water_interval = v);
+    r.range("Aktif mulai pukul", (0, 22, 1), s.water_from, hour, |s, v| s.water_from = v);
+    r.range("Aktif sampai pukul", (1, 24, 1), s.water_to, hour, |s, v| s.water_to = v);
+    r.toggle("Ulangi bunyi sampai ditanggapi", s.water_repeat, |s, v| s.water_repeat = v);
+    r.toggle("Kirim juga sebagai notifikasi Windows", s.water_desktop, |s, v| s.water_desktop = v);
+    r.call("Catatan air hari ini", "Kosongkan", ("air", "kosongkan", 0));
+    r.head("Keuangan");
+    let symbol = match crate::lang::code() {
+        "id" => "Rp",
+        "ms" => "RM",
+        "ru" => "₽",
+        "es" => "€",
+        _ => "$",
+    };
+    r.entry("Simbol mata uang", &s.currency, symbol, |s, v| s.currency = v, |v| (1..=5).contains(&v.chars().count()));
+    r.note("Catatan keuangan hanya tersimpan di komputer ini dan tidak terhubung ke akun mana pun.");
 }
 
 fn place_row(r: &mut Rows, s: &Settings) {
@@ -426,9 +468,12 @@ fn worship(r: &mut Rows, s: &Settings) {
             r.range("Panjang takbir dari awal berkas", (5, 60, 1), s.prayer_takbir_seconds, seconds, |s, v| s.prayer_takbir_seconds = v);
         }
         r.toggle("Jeda musik selama azan diputar", s.prayer_pause_music, |s, v| s.prayer_pause_music = v);
-        r.range("Volume suara", (0, 100, 5), s.prayer_volume, percent, |s, v| s.prayer_volume = v);
     }
     r.note("HanzDeck tidak menyertakan rekaman azan. Pilih berkas azan milik Anda bila ingin memakainya.");
+    r.toggle("Ucapkan pengingatnya", s.prayer_voice, |s, v| s.prayer_voice = v);
+    if s.prayer_voice || matches!(s.prayer_sound, PrayerSound::File | PrayerSound::Takbir) {
+        r.range("Volume suara", (0, 100, 5), s.prayer_volume, percent, |s, v| s.prayer_volume = v);
+    }
     if s.worship == WorshipMode::Prayer {
         r.head("Koreksi waktu");
         const SET: [fn(&mut Settings, i32); 7] = [
@@ -467,6 +512,25 @@ fn music(r: &mut Rows, s: &Settings) {
     r.note("Judul, artis, album, dan durasi lagu dikirim ke lrclib.net, hanya untuk yang tampak seperti lagu. Lirik yang ditemukan disimpan di komputer ini.");
     r.toggle("Latar notch mengikuti warna sampul", s.lyrics_glow, |s, v| s.lyrics_glow = v);
     r.range("Koreksi waktu lirik", (-5000, 5000, 100), s.lyrics_offset_ms, |v| format!("{v} ms"), |s, v| s.lyrics_offset_ms = v);
+    r.head("Lirik melayang");
+    r.toggle("Tampilkan lirik melayang", s.floating_lyrics, |s, v| s.floating_lyrics = v);
+    r.toggle("Kunci lirik melayang (klik tembus)", s.floating_lyrics_locked, |s, v| s.floating_lyrics_locked = v);
+    r.note("Selama tidak dikunci, liriknya bisa diseret. Saat terkunci, arahkan mouse ke liriknya lalu klik Buka kunci. Pintasan keyboard, halaman Musik, dan klik kanan ikon HanzDeck di dekat jam juga bisa membukanya.");
+    r.toggle("Lirik layar penuh", s.lyrics_full, |s, v| s.lyrics_full = v);
+    r.note("Klik dua kali pada liriknya untuk berganti antara layar penuh dan ukuran biasa. Di layar penuh, tombolnya ada di tengah bawah.");
+    r.choice("Latar lirik", &[("Transparan, hanya teks", LyricsBack::None), ("Warna lagu", LyricsBack::Song), ("Kaca dari sampul lagu", LyricsBack::Glass), ("Polos", LyricsBack::Solid)], s.lyrics_back, |s, v| s.lyrics_back = v);
+    if s.lyrics_back != LyricsBack::None {
+        r.range("Kepekatan latar lirik", (20, 100, 5), s.lyrics_back_opacity, |v| format!("{v}%"), |s, v| s.lyrics_back_opacity = v);
+    }
+    r.choice("Warna huruf", &[("Putih", LyricsInk::White), ("Warna aksen", LyricsInk::Accent), ("Warna sampul", LyricsInk::Cover)], s.lyrics_ink, |s, v| s.lyrics_ink = v);
+    r.choice("Sampul dan tombol musik", &[("Saat ditunjuk", LyricsHeader::Hover), ("Selalu", LyricsHeader::Always), ("Tidak ditampilkan", LyricsHeader::Never)], s.lyrics_header, |s, v| s.lyrics_header = v);
+    r.choice("Baris yang tampil", &[("1", 1), ("3", 3), ("5", 5), ("7", 7)], s.lyrics_lines, |s, v| s.lyrics_lines = v);
+    r.range("Ukuran huruf lirik", (18, 44, 1), s.lyrics_size, |v| format!("{v} px"), |s, v| s.lyrics_size = v);
+    if !s.lyrics_full {
+        r.range("Lebar lirik", (420, 1100, 20), s.lyrics_width, |v| format!("{v} px"), |s, v| s.lyrics_width = v);
+    }
+    r.toggle("Rata tengah", s.lyrics_centered, |s, v| s.lyrics_centered = v);
+    r.toggle("Buramkan baris lain", s.lyrics_blur, |s, v| s.lyrics_blur = v);
 }
 
 fn about(r: &mut Rows) {
@@ -479,6 +543,10 @@ fn about(r: &mut Rows) {
         ("Cuaca", "Koordinat kota yang Anda pilih dikirim ke Open-Meteo, paling sering tiap 30 menit."),
         ("Pencarian kota", "Nama kota yang diketik dikirim ke Open-Meteo."),
         ("Lirik", "Judul, artis, album, dan durasi lagu dikirim ke lrclib.net. Bisa dimatikan di Musik dan lirik."),
+        ("Kalender", "Alamat langganan yang Anda tambahkan dibaca tiap 30 menit."),
+        ("Tanya AI", "Pertanyaan dikirim ke penyedia yang Anda pilih, dengan kunci Anda sendiri."),
+        ("Terjemahan", "Teksnya dikirim ke penyedia AI yang Anda pilih, dengan kunci Anda sendiri."),
+        ("Konversi mata uang", "Kurs harian diambil dari exchangerate-api.com setelah Anda mengetik konversi. Angkanya tidak ikut dikirim."),
     ] {
         r.item(name, Editor::None).note = Some(note);
     }
@@ -556,5 +624,33 @@ mod tests {
     fn jadwal_kustom_dari_teks() {
         let t = read_times("Doa pagi 05.30\n  Tahajud, 3:15 \nbukan jadwal\nsalah 25.00\nlain 7.5");
         assert_eq!(write_times(&t), "Doa pagi 05.30\nTahajud 03.15");
+    }
+
+    #[test]
+    fn pencarian_tidak_memuat_baris_tanpa_nama() {
+        let a = App::trial("cari-pengaturan");
+        let found = a.search(&["kalender".into()]);
+        assert!(found.iter().any(|f| f.1.is_none() && SECTIONS[f.0].title == "Kalender"));
+        assert!(found.iter().any(|f| f.1.as_deref() == Some("Berkas .ics dari komputer ini")));
+        assert!(found.iter().all(|f| f.1.as_deref() != Some("")));
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn widget_hari_ini_bertukar_tempat() {
+        let mut a = App::trial("tukar-widget");
+        let pick = |a: &mut App, row: &str, name: &str| {
+            let at = SECTIONS.iter().position(|s| s.title == "Beranda").unwrap();
+            let set = build(a, at).into_iter().find_map(|r| match r {
+                Row::Item(Item { label, editor: Editor::Choice { options, .. }, .. }) if label == row => options.into_iter().find(|o| o.0 == name).map(|o| o.1),
+                _ => None,
+            });
+            a.change(|s| set.unwrap()(s));
+        };
+        pick(&mut a, "Widget pertama", "Fase bulan");
+        assert_eq!(a.set.today_widgets, [WidgetKind::Moon, WidgetKind::Prayer]);
+        pick(&mut a, "Widget kedua", "Fase bulan");
+        assert_eq!(a.set.today_widgets, [WidgetKind::Prayer, WidgetKind::Moon]);
+        let _ = std::fs::remove_dir_all(a.folder());
     }
 }

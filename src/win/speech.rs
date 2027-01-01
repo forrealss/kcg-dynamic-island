@@ -1,5 +1,8 @@
 //! Membacakan teks dengan suara bawaan Windows; tidak memakai internet.
-use std::sync::mpsc::{Sender, channel};
+use std::{
+    sync::mpsc::{Sender, channel},
+    time::Duration,
+};
 use windows::{
     Media::SpeechSynthesis::{SpeechSynthesizer, VoiceInformation},
     Storage::Streams::{DataReader, IRandomAccessStream},
@@ -26,23 +29,34 @@ pub fn say(text: &str, language: &str) {
 
 /// `volume` dari 0 sampai 1.
 pub fn say_at(text: &str, language: &str, volume: f64) {
-    static TO: std::sync::OnceLock<Sender<(String, String, f64)>> = std::sync::OnceLock::new();
+    say_then(text, language, volume, Duration::ZERO, || true, || {});
+}
+
+/// Membacakan setelah menunggu `wait`, misalnya sampai nada yang sedang berbunyi selesai, selama `still` masih benar.
+/// `done` dijalankan sesudahnya, juga bila tidak ada suara yang bisa dipakai.
+pub fn say_then(text: &str, language: &str, volume: f64, wait: Duration, still: impl Fn() -> bool + Send + 'static, done: impl FnOnce() + Send + 'static) {
+    static TO: std::sync::OnceLock<Sender<Box<dyn FnOnce() + Send>>> = std::sync::OnceLock::new();
     if cfg!(test) || text.is_empty() || volume <= 0.0 {
-        return;
+        return done();
     }
     let to = TO.get_or_init(|| {
-        let (to, from) = channel::<(String, String, f64)>();
+        let (to, from) = channel::<Box<dyn FnOnce() + Send>>();
         std::thread::spawn(move || {
             let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
-            while let Ok((text, language, volume)) = from.recv() {
-                if let Ok(w) = wave(&text, &language, volume) {
-                    let _ = unsafe { PlaySoundW(PCWSTR(w.as_ptr().cast()), None, SND_MEMORY | SND_NODEFAULT) };
-                }
+            while let Ok(job) = from.recv() {
+                job();
             }
         });
         to
     });
-    let _ = to.send((text.into(), language.into(), volume.min(1.0)));
+    let (text, language) = (text.to_owned(), language.to_owned());
+    let _ = to.send(Box::new(move || {
+        std::thread::sleep(wait);
+        if let Some(w) = still().then(|| wave(&text, &language, volume.min(1.0)).ok()).flatten().filter(|_| still()) {
+            let _ = unsafe { PlaySoundW(PCWSTR(w.as_ptr().cast()), None, SND_MEMORY | SND_NODEFAULT) };
+        }
+        done();
+    }));
 }
 
 /// Rekaman WAV.

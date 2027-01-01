@@ -72,16 +72,7 @@ pub fn background() -> Color {
 pub fn blurred(path: &str, blur: i32) -> Option<Picture> {
     let (w, h, mut pixels) = decode(&std::fs::read(path).ok()?, SIDE).ok()?;
     let radius = (blur as f32 * 0.14).round() as usize;
-    for _ in 0..3 {
-        soften(&mut pixels, w as usize, h as usize, radius);
-    }
-    // Warnanya sedikit dikuatkan supaya tidak kusam setelah diratakan.
-    for p in pixels.chunks_exact_mut(4) {
-        let gray = p[0] as f32 * 0.0722 + p[1] as f32 * 0.7152 + p[2] as f32 * 0.2126;
-        for c in &mut p[..3] {
-            *c = (gray + (*c as f32 - gray) * 1.35).round().clamp(0.0, 255.0) as u8;
-        }
-    }
+    soft(&mut pixels, w as usize, h as usize, radius);
     Some(Picture { w, h, pixels, id: crate::clock::unix_ms() as u64 ^ 0x5A5A_0000_0000 })
 }
 
@@ -90,6 +81,19 @@ pub fn tone(p: &Picture) -> Color {
     let top = &p.pixels[..(p.w * p.h / 2 * 4) as usize];
     let most = top.chunks_exact(4).step_by(37).max_by_key(|c| c[0] as u32 + c[1] as u32 * 6 + c[2] as u32 * 3);
     most.map_or(rgb(0), |c| rgb((c[2] as u32) << 16 | (c[1] as u32) << 8 | c[0] as u32))
+}
+
+/// Tiga kali rata-rata bergerak, lalu warnanya sedikit dikuatkan supaya tidak kusam setelah diratakan.
+pub fn soft(pixels: &mut [u8], w: usize, h: usize, radius: usize) {
+    for _ in 0..3 {
+        soften(pixels, w, h, radius);
+    }
+    for p in pixels.chunks_exact_mut(4) {
+        let gray = p[0] as f32 * 0.0722 + p[1] as f32 * 0.7152 + p[2] as f32 * 0.2126;
+        for c in &mut p[..3] {
+            *c = (gray + (*c as f32 - gray) * 1.35).round().clamp(0.0, 255.0) as u8;
+        }
+    }
 }
 
 /// Rata-rata bergerak mendatar lalu tegak; tiga kali sudah mendekati buram Gauss.

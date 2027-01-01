@@ -1,10 +1,15 @@
 //! Logika tanpa tampilan dan tanpa Windows, supaya mudah diuji.
 pub mod agenda;
+pub mod chat;
+pub mod coding;
 pub mod colors;
 pub mod dock;
 pub mod docking;
 pub mod culture;
 pub mod holidays;
+pub mod hardware;
+pub mod country;
+pub mod hooks;
 pub mod lyrics;
 pub mod media;
 pub mod money;
@@ -12,6 +17,7 @@ pub mod moon;
 pub mod notes;
 pub mod pixels;
 pub mod prayer;
+pub mod preview;
 pub mod quick;
 pub mod reminders;
 pub mod repeat;

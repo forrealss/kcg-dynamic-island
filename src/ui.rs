@@ -26,6 +26,8 @@ pub struct Drawn {
     pub lines: bool,
     pub size: f32,
     pub pad: f32,
+    /// Ruang tambahan di kanan, untuk tombol di dalam kolomnya.
+    pub tail: f32,
 }
 
 pub struct Ui<'a> {
@@ -40,12 +42,14 @@ pub struct Ui<'a> {
     /// Daerah yang punya menu klik kanan.
     pub rights: Vec<Hit>,
     pub fields: Vec<Drawn>,
+    /// Petunjuk untuk yang sedang ditunjuk mouse: daerahnya, teksnya, dan berapa lama mouse harus diam.
+    pub tip: Option<(Rect, String, f64)>,
     clip: Option<Rect>,
 }
 
 impl<'a> Ui<'a> {
     pub fn new(g: &'a Gfx, th: Theme, mouse: Option<(f32, f32)>, pressed: Option<Act>, scrolls: &'a HashMap<ScrollId, f32>) -> Ui<'a> {
-        Ui { g, th, mouse, pressed, scrolls, hits: vec![], scrolled: vec![], rights: vec![], fields: vec![], clip: None }
+        Ui { g, th, mouse, pressed, scrolls, hits: vec![], scrolled: vec![], rights: vec![], fields: vec![], tip: None, clip: None }
     }
 
     pub fn over(&self, r: Rect) -> bool {
@@ -64,6 +68,12 @@ impl<'a> Ui<'a> {
         let area = self.clip.map_or(r, |c| c.cross(&r));
         if area.w > 0.0 && area.h > 0.0 {
             self.rights.push(Hit { area, act });
+        }
+    }
+    /// Petunjuk yang muncul bila mouse diam sejenak di kotak ini. Di grafik, `soon` memunculkannya lebih cepat.
+    pub fn tip(&mut self, r: Rect, text: impl Into<String>, soon: bool) {
+        if self.over(r) {
+            self.tip = Some((r, text.into(), if soon { 120.0 } else { 400.0 }));
         }
     }
     pub fn strong(&self, size: f32) -> Txt {
@@ -195,17 +205,18 @@ impl<'a> Ui<'a> {
 
     /// Kolom ketik. `focus` benar bila sedang diketik.
     pub fn field(&mut self, r: Rect, id: FieldId, f: &Field, hint: &str, focus: bool, caret: bool, lines: bool) {
-        self.field_at(Drawn { id, area: r, lines, size: 14.0, pad: 13.0 }, f, hint, focus, caret);
+        self.field_at(Drawn { id, area: r, lines, size: 14.0, pad: 13.0, tail: 0.0 }, f, hint, focus, caret);
     }
     pub fn field_at(&mut self, d: Drawn, f: &Field, hint: &str, focus: bool, caret: bool) {
-        let Drawn { id, area: r, lines, size, pad } = d;
+        let Drawn { id, area: r, lines, size, pad, tail } = d;
         self.g.fill(r, 10.0, self.th.soft);
         if focus {
             self.g.frame(r.inset(0.75, 0.75), 10.0, self.th.accent, 1.5);
         }
         self.hit(r, Act::Focus(id));
         self.fields.push(d);
-        let inner = r.inset(pad, if lines { 9.0 } else { 0.0 });
+        let mut inner = r.inset(pad, if lines { 9.0 } else { 0.0 });
+        inner.cut_right(tail);
         let t = if lines { self.plain(size).wrap().top() } else { self.plain(size) };
         if f.text.is_empty() {
             self.text(hint, inner, Txt { wrap: false, color: self.th.faint, ..t });

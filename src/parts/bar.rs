@@ -150,7 +150,7 @@ impl View {
         let (x, y) = window::cursor();
         let (m, shared) = (&self.monitor, self.shared(a));
         let here = x >= m.left && x < m.left + m.w;
-        let hold = a.flyout_open() || a.menu_open() || a.shade_on(&m.device) || a.start_on_top() == Some(m.device.as_str()) || shared && a.keeps_bar(now);
+        let hold = a.flyout_open() || a.menu_open() || a.load_on(&m.device) || a.shade_on(&m.device) || a.start_on_top() == Some(m.device.as_str()) || shared && a.keeps_bar(now);
         let distance = if here { (y - m.top).max(0) as f32 / m.dpi } else { -1.0 };
         let hide = (a.set.bar_auto_hide || self.maximized) && !self.hover.update(now, distance, a.set.bar_height as f32, hold);
         if shared {
@@ -382,8 +382,8 @@ impl Part for Bar {
         // Isi yang belum dipakai di sisi mana pun bisa ditambahkan ke tiap sisi.
         let free: Vec<BarItem> = BarItem::ALL.iter().copied().filter(|i| !s.bar_left.contains(i) && !s.bar_right.contains(i)).collect();
         for (title, items, list, remove, add) in [
-            ("Isi kiri", &s.bar_left, List::BarLeft, (|s, i| drop(s.bar_left.remove(i))) as fn(&mut Settings, usize), (|s, v| s.bar_left.extend(v)) as fn(&mut Settings, Option<BarItem>)),
-            ("Isi kanan", &s.bar_right, List::BarRight, |s, i| drop(s.bar_right.remove(i)), |s, v| s.bar_right.extend(v)),
+            ("Isi kiri", &s.bar_left, List::BarLeft, (|s, i| _ = s.bar_left.remove(i)) as fn(&mut Settings, usize), (|s, v| s.bar_left.extend(v)) as fn(&mut Settings, Option<BarItem>)),
+            ("Isi kanan", &s.bar_right, List::BarRight, |s, i| _ = s.bar_right.remove(i), |s, v| s.bar_right.extend(v)),
         ] {
             r.head(title);
             for (i, item) in items.iter().enumerate() {

@@ -95,7 +95,6 @@ pub struct Surface {
     old: HGDIOBJ,
     pub w: i32,
     pub h: i32,
-    #[cfg_attr(not(test), allow(dead_code))]
     bits: *mut u8,
 }
 
@@ -114,12 +113,17 @@ impl Surface {
         }
     }
 
-    /// Isi pikselnya (BGRA), untuk pemeriksaan tampilan.
-    #[cfg(test)]
+    /// Isi pikselnya (BGRA), baris atas lebih dulu.
     pub fn pixels(&self) -> &[u8] {
         unsafe {
             let _ = GdiFlush();
-            std::slice::from_raw_parts(self.bits, (self.w * self.h * 4) as usize)
+            std::slice::from_raw_parts(self.bits, self.w as usize * self.h as usize * 4)
+        }
+    }
+    pub fn pixels_mut(&mut self) -> &mut [u8] {
+        unsafe {
+            let _ = GdiFlush();
+            std::slice::from_raw_parts_mut(self.bits, self.w as usize * self.h as usize * 4)
         }
     }
 }
@@ -213,6 +217,36 @@ impl Gfx {
         unsafe { self.target.EndDraw(None, None) }
     }
 
+    /// Melukis ulang sebagian saja (dalam piksel); sisanya tetap seperti gambar sebelumnya. Ditutup dengan `end_part`.
+    pub fn begin_part(&self, s: &Surface, r: Rect) -> Result<()> {
+        unsafe {
+            self.target.BindDC(s.dc, &RECT { left: 0, top: 0, right: s.w, bottom: s.h })?;
+            self.target.BeginDraw();
+            self.target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            self.target.SetTransform(&Matrix3x2::identity());
+            self.target.PushAxisAlignedClip(&area(r), D2D1_ANTIALIAS_MODE_ALIASED);
+            self.target.Clear(Some(&D2D1_COLOR_F::default()));
+            self.alpha.set(1.0);
+        }
+        Ok(())
+    }
+    pub fn end_part(&self) -> Result<()> {
+        self.unclip();
+        self.end()
+    }
+    /// Skala dan geseran yang sedang dipakai.
+    pub fn base(&self) -> (f32, f32, f32) {
+        let mut m = Matrix3x2::identity();
+        unsafe { self.target.GetTransform(&mut m) };
+        (m.m11, m.m31, m.m32)
+    }
+    /// Teks yang menyala bertahap dari kiri: penuh sampai `edge`, lalu meredup ke `rest` sejauh `soft`.
+    pub fn sung(&self, l: &IDWriteTextLayout, x: f32, y: f32, c: Color, edge: f32, soft: f32, rest: f32) {
+        if let Some(b) = self.gradient(c, c.fade(rest), (x + edge, 0.0), (x + edge + soft, 0.0)) {
+            unsafe { self.target.DrawTextLayout(v(x, y), l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) }
+        }
+    }
+
     /// Skala dan geseran untuk semua yang dilukis berikutnya.
     pub fn place(&self, scale: f32, x: f32, y: f32) {
         unsafe { self.target.SetTransform(&Matrix3x2 { m11: scale, m12: 0.0, m21: 0.0, m22: scale, m31: x, m32: y }) }
@@ -289,6 +323,33 @@ impl Gfx {
             },
             |path| unsafe { self.target.DrawGeometry(path, self.ink(c), width, &self.round) },
         );
+    }
+
+    /// Bidang bersudut banyak, misalnya daerah di bawah garis grafik.
+    pub fn polygon(&self, points: &[(f32, f32)], c: Color) {
+        let [first, rest @ ..] = points else { return };
+        let _ = self.path(
+            |p| unsafe {
+                p.BeginFigure(v(first.0, first.1), D2D1_FIGURE_BEGIN_FILLED);
+                for q in rest {
+                    p.AddLine(v(q.0, q.1));
+                }
+                p.EndFigure(D2D1_FIGURE_END_CLOSED);
+            },
+            |path| unsafe { self.target.FillGeometry(path, self.ink(c), None) },
+        );
+    }
+    /// Bola dengan cahaya yang memusat di `from` (bagian dari `glow`, 0 sampai 1), misalnya wajah bulan.
+    pub fn ball(&self, x: f32, y: f32, radius: f32, glow: Rect, from: (f32, f32), colors: [(f32, Color); 3]) {
+        let stops = colors.map(|(position, c)| D2D1_GRADIENT_STOP { position, color: D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a * self.alpha.get() } });
+        unsafe {
+            let Ok(stops) = self.target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+            let offset = v((from.0 - 0.5) * glow.w, (from.1 - 0.5) * glow.h);
+            let round = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: v(glow.cx(), glow.cy()), gradientOriginOffset: offset, radiusX: glow.w / 2.0, radiusY: glow.h / 2.0 };
+            if let Ok(brush) = self.target.CreateRadialGradientBrush(&round, None, &stops) {
+                self.target.FillEllipse(&D2D1_ELLIPSE { point: v(x, y), radiusX: radius, radiusY: radius }, &brush);
+            }
+        }
     }
 
     fn path(&self, build: impl FnOnce(&ID2D1GeometrySink), draw: impl FnOnce(&ID2D1PathGeometry)) -> Result<()> {
@@ -590,6 +651,11 @@ impl Gfx {
         };
         self.formats.borrow_mut().insert(key, made.clone());
         Ok(made)
+    }
+
+    /// Tanda elipsis untuk teks bergaya ini.
+    pub fn ellipsis(&self, t: &Txt) -> Option<IDWriteInlineObject> {
+        self.format(t).ok().map(|f| f.1)
     }
 
     /// Menata teks dalam kotak. Yang tidak muat diakhiri elipsis, kecuali teks yang boleh turun baris.

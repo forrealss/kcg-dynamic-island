@@ -3,84 +3,140 @@ use crate::{
     Act, Page,
     app::App,
     clock,
-    core::weather::degrees,
+    core::media::Track,
     geom::{Rect, rect},
-    gfx::Txt,
-    settings::Shortcut,
+    gfx::{Picture, Txt},
+    lang::t,
+    parts::shelf::Shelf,
+    settings::{self, Shortcut},
     theme::RED,
     ui::Ui,
+    win::icons,
 };
 
+/// Baris bawah pada isi ringkas: salinan terakhir, dan pintasan kecil bila tempatnya sedang dipakai lagu.
+fn has_foot(a: &App) -> bool {
+    !a.set.home_wide && (a.set.clipboard_enabled || a.track.is_some())
+}
 pub fn home_height(a: &App) -> f32 {
-    if a.set.home_wide { 314.0 } else { 248.0 }
+    if !a.set.home_wide {
+        return if has_foot(a) { 248.0 } else { 208.0 };
+    }
+    let strip = if a.set.shortcuts.is_empty() { 0.0 } else { 62.0 };
+    strip + if a.track.is_some() { 236.0 } else { 208.0 }
 }
 
-fn shortcut(ui: &mut Ui, r: Rect, s: &Shortcut) {
-    let web = crate::settings::is_web(&s.target);
-    ui.tile(r, s.glyph.as_deref().unwrap_or(if web { "\u{E774}" } else { "\u{E8A7}" }), &s.name, None, Act::Launch(s.target.clone()), true);
+/// Ikon asli aplikasi atau berkasnya; None untuk pintasan yang sudah punya gambar sendiri dan alamat web.
+fn own_icon(a: &App, s: &Shortcut) -> Option<std::sync::Arc<Picture>> {
+    if s.glyph.is_some() || settings::is_web(&s.target) { None } else { icons::get(&a.link(), "beranda", &s.target, 64) }
+}
+fn glyph(s: &Shortcut) -> &str {
+    s.glyph.as_deref().unwrap_or(if settings::is_web(&s.target) { "\u{E774}" } else { "\u{E8A7}" })
+}
+fn shortcut(a: &App, ui: &mut Ui, r: Rect, s: &Shortcut) {
+    let icon = own_icon(a, s);
+    ui.tile(r, if icon.is_some() { "" } else { glyph(s) }, &t(&s.name), None, Act::Launch(s.target.clone()), true);
+    if let Some(p) = icon {
+        ui.g.picture(&p, icons::inside(&p, rect(r.cx() - 13.0, r.cy() - 25.0, 26.0, 26.0)), 0.0);
+    }
 }
 
 pub fn home(a: &App, ui: &mut Ui, r: Rect) {
     let local = clock::local();
-    let mut r = rect(r.x + 24.0, r.y, r.w - 48.0, r.h - 14.0);
-    let foot = r.cut_bottom(42.0);
-    let strip = if a.set.home_wide { r.cut_bottom(66.0) } else { rect(0.0, 0.0, 0.0, 0.0) };
-    let time = Txt { weight: 600, ..ui.plain(58.0) };
-    ui.text(&clock::hm(local), rect(r.x + 10.0, r.cy() - 44.0, 220.0, 62.0), time);
-    ui.text(&clock::long_date(local), rect(r.x + 13.0, r.cy() + 20.0, 260.0, 22.0), ui.dim(15.0));
-
-    let mut side = r.cut_right(330.0);
-    if let Some(t) = &a.track {
-        let cover = rect(side.x, side.cy() - 36.0, 72.0, 72.0);
-        ui.g.fill(cover, 12.0, ui.th.soft);
-        match &a.cover {
-            Some((pic, _)) => ui.g.picture(pic, cover, 12.0),
-            None => ui.glyph("\u{E8D6}", cover, 24.0, ui.th.faint),
+    let (wide, song) = (a.set.home_wide, a.track.as_ref());
+    let mut r = rect(r.x + 34.0, r.y, r.w - 58.0, r.h - 12.0);
+    if has_foot(a) {
+        let row = r.cut_bottom(44.0);
+        foot(a, ui, rect(row.x - 12.0, row.y, row.w + 14.0, 42.0));
+    } else if wide && !a.set.shortcuts.is_empty() {
+        let row = r.cut_bottom(68.0);
+        let n = a.set.shortcuts.len().min(9);
+        let step = ((row.w + 20.0) / n as f32).min(94.0);
+        for (i, s) in a.set.shortcuts.iter().take(n).enumerate() {
+            shortcut(a, ui, rect(row.x - 12.0 + step * i as f32, row.y + 5.0, step - 8.0, 58.0), s);
         }
-        ui.hit(cover, Act::Nav(Page::Music));
-        side.cut_left(86.0);
-        ui.text(&t.title, rect(side.x, side.cy() - 36.0, side.w, 21.0), ui.strong(15.0));
-        ui.text(&t.artist, rect(side.x, side.cy() - 15.0, side.w, 18.0), ui.dim(13.0));
-        let y = side.cy() + 7.0;
-        ui.icon_button(rect(side.x - 9.0, y, 34.0, 30.0), "\u{E892}", 15.0, ui.th.fg, Act::Previous, t.can_previous);
-        ui.icon_button(rect(side.x + 25.0, y, 34.0, 30.0), if t.playing { "\u{E769}" } else { "\u{E768}" }, 15.0, ui.th.fg, Act::Toggle, true);
-        ui.icon_button(rect(side.x + 59.0, y, 34.0, 30.0), "\u{E893}", 15.0, ui.th.fg, Act::Next, t.can_next);
+    }
+    let (time, date) = (clock::hm(local), clock::long_date(local));
+    let big = Txt { weight: 600, ..ui.plain(58.0) };
+    let w = ui.g.width(&time, big).max(ui.g.width(&date, ui.dim(15.0)) + 3.0) + 1.0;
+    ui.text(&time, rect(r.x, r.cy() - 43.0, w, 62.0), big);
+    ui.text(&date, rect(r.x + 3.0, r.cy() + 21.0, w, 22.0), ui.dim(15.0));
+    r.cut_left(w + 28.0);
+
+    if wide {
+        let w = r.w.min(400.0);
+        clips(a, ui, rect(r.x + (r.w - w) / 2.0, r.y, w, r.h));
+    } else if let Some(t) = song {
+        // Rata kanan menurut lebar isinya.
+        let text = ui.g.width(&t.title, ui.strong(15.0)).max(ui.g.width(&t.artist, ui.dim(13.0))).max(93.0) + 1.0;
+        let w = (86.0 + text).min(320.0).min(r.w);
+        player(a, ui, t, rect(r.right() - w, r.cy() - 36.0, w, 72.0));
     } else {
-        let n = a.set.shortcuts.len().min(if a.set.home_wide { 0 } else { 4 });
+        let n = a.set.shortcuts.len().min(4);
         for s in a.set.shortcuts[..n].iter().rev() {
-            let b = side.cut_right(if n > 3 { 82.0 } else { 92.0 });
-            shortcut(ui, rect(b.x, b.cy() - 32.0, b.w - 8.0, 64.0), s);
+            let b = r.cut_right(if n > 3 { 82.0 } else { 92.0 });
+            shortcut(a, ui, rect(b.x, b.cy() - 32.0, b.w - 8.0, 64.0), s);
         }
     }
-    if a.set.home_wide {
-        let mut x = strip.x;
-        for s in a.set.shortcuts.iter().take(7) {
-            shortcut(ui, rect(x, strip.y, 86.0, 58.0), s);
-            x += 94.0;
-        }
-    }
+}
 
-    // Ringkasan hari ini; tiap bagian membuka halamannya.
-    let left = a.tasks.left_today(local);
-    let degrees = |t: f64| degrees(t, a.set.fahrenheit);
-    let mut parts = vec![(Page::Tasks, "\u{E9D5}", if left == 0 { "Tidak ada tugas hari ini".into() } else { format!("{left} tugas hari ini") })];
-    if let Some(x) = a.worship() {
-        let t = &x.times[x.next];
-        parts.push((Page::Prayer, "\u{E823}", format!("{} {}", t.name, clock::hm(t.at + a.place_offset()))));
+fn player(a: &App, ui: &mut Ui, song: &Track, mut r: Rect) {
+    let cover = r.cut_left(72.0);
+    ui.g.fill(cover, 12.0, ui.th.soft);
+    match &a.cover {
+        Some((pic, _)) => ui.g.picture(pic, cover, 12.0),
+        None => ui.glyph("\u{E8D6}", cover, 24.0, ui.th.faint),
     }
-    if let Some(w) = &a.weather {
-        parts.push((Page::Weather, sky_icon(w.sky, w.day), format!("{} {}", degrees(w.temp), w.sky.name())));
+    ui.hit(cover, Act::Nav(Page::Music));
+    r.cut_left(14.0);
+    ui.text(&song.title, rect(r.x, r.y, r.w, 21.0), ui.strong(15.0));
+    ui.text(&song.artist, rect(r.x, r.y + 21.0, r.w, 18.0), ui.dim(13.0));
+    let (y, fg) = (r.y + 43.0, ui.th.fg);
+    ui.icon_button(rect(r.x - 9.0, y, 34.0, 30.0), "\u{E892}", 15.0, fg, Act::Previous, song.can_previous);
+    ui.icon_button(rect(r.x + 25.0, y, 34.0, 30.0), if song.playing { "\u{E769}" } else { "\u{E768}" }, 15.0, fg, Act::Toggle, true);
+    ui.icon_button(rect(r.x + 59.0, y, 34.0, 30.0), "\u{E893}", 15.0, fg, Act::Next, song.can_next);
+}
+
+/// Isi lengkap: yang terakhir disalin. Saat ada lagu, salinannya pindah ke bawah lagu itu dan cukup dua.
+fn clips(a: &App, ui: &mut Ui, r: Rect) {
+    const ROW: f32 = 38.0;
+    let Some(shelf) = a.part::<Shelf>() else { return };
+    let all: Vec<_> = shelf.history.items.iter().take(if a.track.is_some() { 2 } else { 3 }).collect();
+    let nothing = (t("Teks yang Anda salin akan muncul di sini."), Txt { color: ui.th.faint, ..ui.dim(13.0) }.wrap().top());
+    let below = if all.is_empty() { 6.0 + ui.g.measure(&nothing.0, nothing.1, r.w).1 } else { all.len() as f32 * ROW };
+    let mut r = rect(r.x, r.cy() - (if a.track.is_some() { 80.0 } else { 22.0 } + below) / 2.0, r.w, r.h);
+    match &a.track {
+        Some(song) => player(a, ui, song, Rect { h: 72.0, ..r.cut_top(80.0) }),
+        None => ui.text(&t("Terakhir disalin"), rect(r.x, r.cut_top(22.0).y, r.w, 18.0), ui.plain(13.0)),
     }
-    ui.g.fill(foot, 12.0, ui.th.wash);
-    let wide = foot.w / parts.len() as f32;
-    for (i, (page, icon, text)) in parts.into_iter().enumerate() {
-        let cell = rect(foot.x + wide * i as f32, foot.y, wide, foot.h).inset(2.0, 2.0);
-        ui.row(cell, false, Act::Nav(page));
-        let t = ui.plain(13.0);
-        let w = ui.g.width(&text, t).min(cell.w - 48.0);
-        let x = cell.cx() - (w + 24.0) / 2.0;
-        ui.glyph(icon, rect(x, cell.y, 16.0, cell.h), 14.0, ui.th.accent_text);
-        ui.text(&text, rect(x + 24.0, cell.y, w + 1.0, cell.h), t);
+    for c in &all {
+        let row = r.cut_top(ROW);
+        shelf.paint_clip(ui, c, rect(row.x - 10.0, row.y, row.w + 10.0, ROW), true);
+    }
+    if all.is_empty() {
+        ui.text(&nothing.0, rect(r.x, r.y + 6.0, r.w, 60.0), nothing.1);
+    }
+}
+
+fn foot(a: &App, ui: &mut Ui, r: Rect) {
+    ui.g.fill(r, 12.0, ui.th.wash);
+    let mut r = r.inset(2.0, 2.0);
+    if a.track.is_some() {
+        r.cut_right(4.0);
+        for s in a.set.shortcuts.iter().take(4).rev() {
+            let (b, icon, fg) = (r.cut_right(36.0).center(36.0, 34.0), own_icon(a, s), ui.th.fg);
+            ui.icon_button(b, if icon.is_some() { "" } else { glyph(s) }, 15.0, fg, Act::Launch(s.target.clone()), true);
+            if let Some(p) = icon {
+                ui.g.picture(&p, icons::inside(&p, b.center(18.0, 18.0)), 0.0);
+            }
+        }
+        r.cut_right(6.0);
+    }
+    r.cut_left(13.0);
+    ui.glyph("\u{E8C8}", r.cut_left(13.0), 13.0, ui.th.faint);
+    match a.part::<Shelf>().and_then(|s| Some((s, s.history.items.first()?))) {
+        Some((shelf, clip)) => shelf.paint_clip(ui, clip, r, true),
+        None => ui.text(&t("Teks yang Anda salin akan muncul di sini."), rect(r.x + 10.0, r.y, r.w - 10.0, r.h), Txt { color: ui.th.faint, ..ui.dim(13.0) }),
     }
 }
 
@@ -95,27 +151,45 @@ pub fn sky_icon(sky: crate::core::weather::Sky, day: bool) -> &'static str {
     }
 }
 
+/// Satu baris lebih tinggi bila putaran kipasnya terbaca.
+pub fn height(a: &App) -> f32 {
+    if a.part::<crate::parts::sensor::Sensors>().is_some_and(|s| s.hardware().fan_rpm().is_some()) { 236.0 } else { 214.0 }
+}
+
+/// Beban dan suhu prosesor, kartu grafis, memori, dan baterai.
 pub fn paint(a: &App, ui: &mut Ui, r: Rect) {
-    let s = &a.stats;
-    let mut dials = vec![
-        (s.cpu, "CPU", String::new(), false),
-        (Some(s.ram), "RAM", format!("{:.1}/{:.0} GB", s.ram_used, s.ram_total).replace('.', ","), s.ram >= 95),
-    ];
-    if let Some(b) = s.battery {
-        let text = match (s.plugged, s.minutes_left) {
-            (true, _) => "Tersambung listrik".into(),
-            (false, Some(m)) => format!("Sisa {}", clock::left(m as i64 * 60)),
-            _ => "Memakai baterai".into(),
-        };
-        dials.push((Some(b), "Baterai", text, s.low()));
+    use crate::{
+        core::hardware::{HardwareState, degrees, grouped, joined, number},
+        lang::t,
+        parts::sensor::{MOST_GPUS, Sensors},
+    };
+    let Some(sensors) = a.part::<Sensors>() else { return };
+    sensors.want();
+    let (s, h, gb) = (&a.stats, sensors.hardware(), t("GB"));
+    let detail = |heat, rest: Option<String>| joined([degrees(heat), rest]);
+    let mut dials = vec![(s.cpu.map(i32::from), "CPU".to_owned(), detail(h.temperature, h.cpu_ghz.map(|g| format!("{} GHz", number(g, 1)))), HardwareState::is_hot(h.temperature))];
+    for g in h.gpus.iter().take(MOST_GPUS) {
+        dials.push((g.load, g.short_name(), detail(g.temperature, g.memory_gb.map(|m| format!("{} {gb}", number(m, 1)))), HardwareState::is_hot(g.temperature)));
     }
-    let wide = (r.w - 80.0) / dials.len() as f32;
-    for (i, (value, name, detail, alarm)) in dials.into_iter().enumerate() {
-        let cell = rect(40.0 + wide * i as f32, r.y + 6.0, wide, r.h);
+    dials.push((Some(s.ram as i32), "RAM".into(), format!("{}/{} {gb}", number(s.ram_used as f64, 1), number(s.ram_total as f64, 0)), false));
+    if let Some(b) = s.battery {
+        dials.push((Some(b as i32), t("Baterai"), t(if s.plugged { "Mengisi daya" } else { "Memakai baterai" }), s.low()));
+    }
+
+    let mut body = rect(r.x + 22.0, r.y, r.w - 44.0, r.h - 14.0);
+    let fans = h.fans();
+    if !fans.is_empty() {
+        let all: Vec<String> = fans.iter().map(|rpm| format!("{} RPM", grouped(*rpm))).collect();
+        ui.text(&format!("{}  {}", t("Kipas"), all.join("  ·  ")), body.cut_bottom(17.0), ui.dim(13.0).center());
+        body.cut_bottom(4.0);
+    }
+    let (wide, top) = (body.w / dials.len() as f32, body.cy() - 59.0);
+    for (i, (percent, name, detail, alarm)) in dials.into_iter().enumerate() {
+        let cell = rect(body.x + wide * i as f32, top, wide, 118.0);
         let ring = rect(cell.cx() - 37.0, cell.y, 74.0, 74.0);
-        ui.g.ring(ring, value.unwrap_or(0) as f32 / 100.0, if alarm { RED } else { ui.th.accent }, ui.th.track);
-        ui.text(&value.map_or("–".into(), |v| format!("{v}%")), ring, ui.strong(18.0).center());
-        ui.text(name, rect(cell.x, cell.y + 82.0, wide, 18.0), ui.strong(13.0).center());
-        ui.text(&detail, rect(cell.x, cell.y + 100.0, wide, 17.0), Txt { color: if alarm { RED } else { ui.th.dim }, ..ui.dim(12.0) }.center());
+        ui.g.ring(ring, percent.unwrap_or(0) as f32 / 100.0, if alarm { RED } else { ui.th.accent }, ui.th.track);
+        ui.text(&percent.map_or("–".into(), |p| format!("{p}%")), ring, ui.strong(18.0).center());
+        ui.text(&name, rect(cell.x, cell.y + 83.0, wide, 17.0), ui.strong(13.0).center());
+        ui.text(&detail, rect(cell.x, cell.y + 102.0, wide, 16.0), Txt { color: if alarm { RED } else { ui.th.dim }, ..ui.dim(12.0) }.center());
     }
 }

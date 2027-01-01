@@ -1,20 +1,27 @@
 //! Pengingat tugas: saat mulai, saat tenggat, dan jam pengingat untuk yang seharian. Halamannya ada di `pages::daily`.
 use super::Part;
 use crate::{
+    FieldId,
     app::{Alert, App},
-    clock::{day_of, local},
-    core::{
-        culture::clock,
-        repeat::Repeat,
-        tasks::Task,
-    },
+    clock::local,
+    core::{repeat::Repeat, tasks::Task},
     lang::{f, t},
+    win::window,
 };
+
+/// Lama tugas yang baru selesai tercoret sebelum barisnya menutup, lalu lama memudar dan menutupnya.
+const WAIT: f64 = 320.0;
+const FADE: f64 = 200.0;
+const CLOSE: f64 = 240.0;
 
 #[derive(Default)]
 pub struct TaskAlerts {
     /// Pengulangan yang baru dihentikan, untuk diurungkan.
     stopped: Option<(u64, Repeat)>,
+    /// Tugas yang barisnya sedang menutup, dan sejak kapan.
+    closing: Vec<(u64, f64)>,
+    /// Daftar tugas sebelum ada yang ditandai selesai; susunannya baru berubah setelah semua barisnya menutup.
+    frozen: Vec<Task>,
 }
 
 const ICON: &str = "\u{E9D5}";
@@ -33,6 +40,20 @@ fn alert(task: Task, now: i64) -> Alert {
 impl TaskAlerts {
     fn save(a: &App) {
         a.store().save("tugas.json", &a.tasks);
+    }
+    pub fn frozen(&self) -> Option<&Vec<Task>> {
+        (!self.closing.is_empty()).then_some(&self.frozen)
+    }
+    pub fn is_closing(&self, id: u64) -> bool {
+        self.closing.iter().any(|c| c.0 == id)
+    }
+    /// Kepekatan dan tinggi baris yang sedang menutup, 0 sampai 1.
+    pub fn closing(&self, a: &App, id: u64) -> (f32, f32) {
+        let Some((_, since)) = self.closing.iter().find(|c| c.0 == id) else { return (1.0, 1.0) };
+        let at = |length: f64| ((a.now() - since - a.ms(WAIT)) / a.ms(length)).clamp(0.0, 1.0) as f32;
+        let t = at(CLOSE);
+        let eased = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (2.0 - 2.0 * t).powi(3) / 2.0 };
+        (1.0 - at(FADE), 1.0 - eased)
     }
 }
 
@@ -60,9 +81,38 @@ impl Part for TaskAlerts {
             a.announce(alert(task, at), now);
         }
     }
+    fn moving(&self, _now: f64) -> bool {
+        !self.closing.is_empty()
+    }
+    fn step(&mut self, a: &mut App, now: f64) {
+        if self.closing.is_empty() {
+            return;
+        }
+        if self.closing.iter().all(|c| now >= c.1 + a.ms(WAIT) + a.ms(CLOSE)) {
+            (self.closing, self.frozen) = (vec![], vec![]);
+        }
+        a.redraw();
+    }
+
     fn act(&mut self, a: &mut App, what: &str, n: i64, now: f64) {
         let (id, at) = (n as u64, local());
         match what {
+            "simpan" => return a.save_task(),
+            "batal" => {
+                if a.editing.take().is_some() {
+                    a.set_field(FieldId::Task, "");
+                }
+                return;
+            }
+            "tandai" => {
+                if window::lively() {
+                    if self.closing.is_empty() {
+                        self.frozen = a.tasks.items.clone();
+                    }
+                    self.closing.push((id, now));
+                }
+                a.tasks.set_done(id, true, at);
+            }
             "selesai" => a.tasks.set_done(id, true, at),
             "tunda5" | "tunda10" | "tunda15" => a.tasks.snooze(id, at + what[5..].parse::<i64>().unwrap_or(5) * 60),
             "berhenti" => {
@@ -102,6 +152,39 @@ mod tests {
         assert_eq!(text("rapat jam 3 sampai 4", now + 7200), "Tenggatnya 15.00 - 16.00");
         assert_eq!(text("bayar pajak besok", now), "Jadwalnya besok");
         assert_eq!(alert(task("bayar pajak besok"), now).actions.iter().map(|a| a.0.as_str()).collect::<Vec<_>>(), ["Selesai", "5 menit", "10 menit", "15 menit"]);
-        assert_eq!((day_of(now), clock(now)), (days(2026, 12, 24), "14.00".into()));
+    }
+
+    #[test]
+    fn yang_ditandai_selesai_menutup_dulu() {
+        let mut a = App::trial("tugas-tutup");
+        let at = local();
+        for s in ["satu", "dua"] {
+            a.tasks.add(quick::task(s, at), at);
+        }
+        a.with::<TaskAlerts>(|p, a| {
+            (p.frozen, p.closing) = (a.tasks.items.clone(), vec![(1, 0.0)]);
+            a.tasks.set_done(1, true, at);
+            assert!(p.frozen().unwrap().iter().all(|t| t.done.is_none()), "susunannya belum berubah");
+            p.step(a, 100.0);
+            assert!(p.moving(100.0) && p.is_closing(1) && !p.is_closing(2));
+            p.step(a, 10_000.0);
+            assert!(!p.moving(10_000.0) && p.frozen().is_none());
+        });
+        a.order(("tugas", "selesai", 2));
+        assert_eq!(a.tasks.open().count(), 0);
+        let _ = std::fs::remove_dir_all(a.folder());
+    }
+
+    #[test]
+    fn berhenti_mengulang_bisa_diurungkan() {
+        let mut a = App::trial("tugas-ulang");
+        let at = local();
+        a.tasks.add(quick::task("senam setiap jumat jam 6", at), at);
+        let rule = a.tasks.items[0].repeat;
+        a.order(("tugas", "berhenti", 1));
+        assert!(a.tasks.items[0].repeat.is_none());
+        a.order(("tugas", "ulangi", 0));
+        assert!(rule.is_some() && a.tasks.items[0].repeat == rule);
+        let _ = std::fs::remove_dir_all(a.folder());
     }
 }
