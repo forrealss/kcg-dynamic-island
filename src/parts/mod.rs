@@ -456,8 +456,14 @@ pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str), save: &dyn Fn(&crate::
     capture::photos(a, save);
     preview::photos(a, save);
     intro::photos(a, save);
-    tour::photos(a, shot, save);
-    tray::photos(a, save);
+    let theme = (a.set.theme, a.th);
+    for (light, suffix) in [(false, ""), (true, "-terang")] {
+        a.set.theme = if light { crate::settings::NotchTheme::Light } else { crate::settings::NotchTheme::Dark };
+        a.th = crate::theme::Theme::of(&a.set, light);
+        tour::photos(a, &|a, name| shot(a, &format!("{name}{suffix}")), &|s, name| save(s, &format!("{name}{suffix}")));
+        tray::photos(a, &|s, name| save(s, &format!("{name}{suffix}")));
+    }
+    (a.set.theme, a.th) = theme;
     a.sample();
     kit::photos(a, shot);
 }
