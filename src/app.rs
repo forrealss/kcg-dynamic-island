@@ -872,7 +872,10 @@ impl App {
             self.next_alert(now);
         }
         self.guest = Some(page);
-        self.ctl.peek(now, 20_000.0);
+        self.ctl.peek(now, 12_000.0);
+        if self.look == Look::Hidden {
+            self.refresh_look(now);
+        }
         self.go(page);
         self.on_page(page, |p, a| p.selected(a, now));
     }

@@ -236,7 +236,8 @@ impl App {
         let special = full.is_some_and(|name| s.fullscreen_browsers || !BROWSERS.contains(&name.as_str()));
         let split = s.thin_on_split && !special && window::split(&self.mon);
         let base = match s.fullscreen {
-            FullscreenMode::Hide if special => Look::Hidden,
+            // Halaman yang diminta pengguna tetap tampil di atas aplikasi layar penuh sampai ditutup.
+            FullscreenMode::Hide if special && self.guest.is_none() => Look::Hidden,
             FullscreenMode::Thin if special => Look::Thin,
             _ if split => Look::Thin,
             _ if s.notch_minimal => Look::Minimal,
@@ -262,6 +263,10 @@ impl App {
         self.dirty = true;
         self.idle_seen.clear();
         if look == Look::Hidden {
+            // Peringatan yang sedang tampil ikut hilang sebelum sempat dilihat.
+            if let (false, Some(key)) = (self.alert_seen, self.alert.as_ref().map(|a| a.key)) {
+                self.miss(key);
+            }
             self.ctl.close();
             self.surface = None;
         }
