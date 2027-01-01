@@ -2254,6 +2254,9 @@ fn photos(folder: PathBuf, to: &Path) -> windows::core::Result<()> {
         }
         a.page = Page::Music;
         shot(&mut a, "lirik-halaman");
+        if let Some(s) = parts::standby::photo(&a) {
+            let _ = std::fs::write(to.join("siaga.bmp"), bmp(&s));
+        }
         (a.set.floating_lyrics, a.set.lyrics_full, a.set.floating_lyrics_locked) = (false, false, false);
     }
     for (right, name) in [(false, "kiri"), (true, "kanan")] {

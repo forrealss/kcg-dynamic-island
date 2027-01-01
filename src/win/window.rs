@@ -288,6 +288,10 @@ pub fn lowest_topmost(hwnd: HWND) {
         let _ = SetWindowPos(hwnd, Some(last), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 }
+/// Menyembunyikan kursor di atas jendela milik HanzDeck, atau menampilkannya lagi.
+pub fn show_cursor(on: bool) {
+    unsafe { ShowCursor(on) };
+}
 /// Pilihan "Efek animasi" di Pengaturan Windows.
 pub fn animates() -> bool {
     let mut on = BOOL(1);
