@@ -12,10 +12,10 @@ Ini versi Rust dari KCG Notch, penulisan ulang [versi C#](https://github.com/for
 
 | Komputer | Unduhan |
 |---|---|
-| **Windows 10/11** (64-bit) | [KcgNotch-Rust-0.4.0-windows-x64.exe](https://github.com/forrealss/kcg-notch-rust/releases/download/v0.4.0/KcgNotch-Rust-0.4.0-windows-x64.exe) |
-| **Linux** beta, Intel/AMD | [KcgNotch-Rust-0.4.0-linux-x64.tar.gz](https://github.com/forrealss/kcg-notch-rust/releases/download/beta-v0.4.0/KcgNotch-Rust-0.4.0-linux-x64.tar.gz) |
-| **Linux** beta, ARM | [KcgNotch-Rust-0.4.0-linux-arm64.tar.gz](https://github.com/forrealss/kcg-notch-rust/releases/download/beta-v0.4.0/KcgNotch-Rust-0.4.0-linux-arm64.tar.gz) |
-| **macOS 11** ke atas beta, Intel dan Apple Silicon | [KcgNotch-Rust-0.4.0-macos.zip](https://github.com/forrealss/kcg-notch-rust/releases/download/beta-v0.4.0/KcgNotch-Rust-0.4.0-macos.zip) |
+| **Windows 10/11** (64-bit) | [KcgNotch-Rust-0.5.0-windows-x64.exe](https://github.com/forrealss/kcg-notch-rust/releases/download/v0.5.0/KcgNotch-Rust-0.5.0-windows-x64.exe) |
+| **Linux** beta, Intel/AMD | [KcgNotch-Rust-0.5.0-linux-x64.tar.gz](https://github.com/forrealss/kcg-notch-rust/releases/download/beta-v0.5.0/KcgNotch-Rust-0.5.0-linux-x64.tar.gz) |
+| **Linux** beta, ARM | [KcgNotch-Rust-0.5.0-linux-arm64.tar.gz](https://github.com/forrealss/kcg-notch-rust/releases/download/beta-v0.5.0/KcgNotch-Rust-0.5.0-linux-arm64.tar.gz) |
+| **macOS 11** ke atas beta, Intel dan Apple Silicon | [KcgNotch-Rust-0.5.0-macos.zip](https://github.com/forrealss/kcg-notch-rust/releases/download/beta-v0.5.0/KcgNotch-Rust-0.5.0-macos.zip) |
 
 Versi lain dan sidik SHA-256-nya ada di halaman [Releases](../../releases). Versi berikutnya ditawarkan dari dalam aplikasi.
 
@@ -23,17 +23,17 @@ Versi lain dan sidik SHA-256-nya ada di halaman [Releases](../../releases). Vers
 
 Tampilan, setelan, dan kelakuan kedua versi dibuat sama. Yang paling terasa bedanya ukuran dan RAM. Pilih versi Rust bila ingin yang ringan, dan versi C# bila butuh pembaca layar.
 
-| | C# 1.8.0 | Rust 0.4.0 |
+| | C# 1.8.0 | Rust 0.5.0 |
 |---|---|---|
 | Dibuat dengan | C#, .NET 10, dan WPF | Rust dan Direct2D |
 | Unduhan untuk Windows | pemasang 64 MB | satu `.exe` 5 MB, tanpa dipasang |
 | Setelah terpasang | 227 MB, 362 berkas | 5 MB, satu berkas |
-| RAM, hanya notch | **158 MB** | **32 MB** |
-| RAM, hanya notch, sesudah Spotlight dipakai | **233 MB** | **72 MB** |
-| RAM, dengan Dock, bar atas, Stage Manager, dan tiga widget | **195 MB** | **66 MB** |
-| Ketiga keadaan itu di Task Manager | 43, 81, dan 59 MB | 5, 19, dan 18 MB |
-| Notch muncul setelah dibuka | 1,0 detik | 0,06 detik |
-| CPU saat didiamkan | paling banyak 0,7% dari satu core | paling banyak 0,5% dari satu core |
+| RAM, hanya notch | **144 MB** | **33 MB** |
+| RAM, hanya notch, sesudah Spotlight dipakai | **234 MB** | **72 MB** |
+| RAM, dengan Dock, bar atas, Stage Manager, dan tiga widget | **195 MB** | **68 MB** |
+| Ketiga keadaan itu di Task Manager | 31, 83, dan 58 MB | 5, 20, dan 19 MB |
+| Notch muncul setelah dibuka | 0,8 detik | 0,06 detik |
+| CPU saat didiamkan | paling banyak 0,5% dari satu core | paling banyak 0,4% dari satu core |
 | Sistem | Windows, dan beta untuk Linux | Windows, dan beta untuk Linux dan macOS |
 | Halaman notch, jenis widget, dan bahasa | 22, 17, dan 5 | sama |
 
@@ -76,7 +76,7 @@ Unduhannya 5 sampai 8 MB. Di mesin uji, RAM-nya sekitar 30 MB di Linux dan 85 MB
 ### Linux
 
 ```sh
-tar xzf KcgNotch-Rust-0.4.0-linux-x64.tar.gz
+tar xzf KcgNotch-Rust-0.5.0-linux-x64.tar.gz
 ./kcgnotch/pasang.sh
 ```
 
@@ -262,11 +262,11 @@ Jadwal salatnya diuji terhadap 20 jadwal resmi Kemenag: selisihnya paling banyak
 Naikkan `version` di `Cargo.toml` dan tautan di bagian [Download](#download), lalu push tag-nya. GitHub Actions menjalankan tes, membangun, dan menerbitkannya.
 
 ```powershell
-git tag v0.4.0
-git push origin v0.4.0
+git tag v0.5.0
+git push origin v0.5.0
 ```
 
-Versi Linux dan macOS diterbitkan tersendiri sebagai prarilis, dengan tag `beta-v0.4.0`. Isi pesan commit yang ditandai menjadi daftar perubahan di catatan rilisnya.
+Versi Linux dan macOS diterbitkan tersendiri sebagai prarilis, dengan tag `beta-v0.5.0`. Isi pesan commit yang ditandai menjadi daftar perubahan di catatan rilisnya.
 
 ## Asal-usul
 
