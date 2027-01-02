@@ -145,11 +145,8 @@ impl Mic {
             let (manager, volume): (IAudioSessionManager2, IAudioEndpointVolume) = (device.Activate(CLSCTX_ALL, None)?, device.Activate(CLSCTX_ALL, None)?);
             manager.RegisterSessionNotification(ear)?;
             volume.RegisterControlChangeNotify(&ear.cast::<IAudioEndpointVolumeCallback>()?)?;
-            let mut sessions = vec![];
-            for s in listed(&manager)? {
-                s.0.RegisterAudioSessionNotification(&ear.cast::<IAudioSessionEvents>()?)?;
-                sessions.push(s);
-            }
+            let (events, sessions) = (ear.cast::<IAudioSessionEvents>()?, listed(&manager)?);
+            sessions.iter().for_each(|s| _ = s.0.RegisterAudioSessionNotification(&events));
             Ok(Mic { manager, volume, sessions, ear: ear.clone() })
         }
     }
@@ -185,6 +182,17 @@ fn devices(all: &IMMDeviceEnumerator, flow: EDataFlow) -> Vec<IMMDevice> {
         let Ok(found) = all.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) else { return vec![] };
         (0..found.GetCount().unwrap_or(0)).filter_map(|i| found.Item(i).ok()).collect()
     }
+}
+
+/// Mematikan atau menghidupkan mic yang sedang dipakai, atau semuanya bila tidak ada yang memakainya.
+fn mute(on: bool) -> bool {
+    let Ok(all) = (unsafe { CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) }) else { return false };
+    let (used, idle): (Vec<IMMDevice>, Vec<IMMDevice>) = devices(&all, eCapture).into_iter().partition(|d| {
+        let sessions = unsafe { d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) }.and_then(|m| listed(&m));
+        sessions.is_ok_and(|s| s.iter().any(|s| active(&s.0)))
+    });
+    let to = if used.is_empty() { idle } else { used };
+    !to.is_empty() && to.iter().all(|d| unsafe { d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).and_then(|v| v.SetMute(on, std::ptr::null())) }.is_ok())
 }
 
 // ---------------------------------------------------------------- mengenali aplikasinya
@@ -318,7 +326,8 @@ fn press(path: &str, find: impl Fn(&[Button]) -> Option<&Button>) -> bool {
     // Aplikasi seperti Discord baru menyiapkan daftar tombolnya setelah ditanya pertama kali, dan Zoom menanyakan lagi lewat menunya.
     for _ in 0..6 {
         let all = ui.all(path);
-        let found = all.iter().find_map(|w| find(w));
+        // Yang namanya menyebut panggilan didahulukan: di Zoom, "Leave" membuka menu berisi "Leave meeting".
+        let found = all.iter().filter_map(|w| find(w)).max_by_key(|b| about_calls(&b.name));
         match found {
             Some(b) => pressed |= b.press(),
             None if pressed => return true,
@@ -344,7 +353,7 @@ fn halt(what: Stop, link: Link, to: Sender<Ask>) {
     spawn(move || {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         let done = match &what {
-            Stop::Mic(_) => true,
+            Stop::Mic(on) => mute(*on),
             Stop::Own(w) => Buttons::new().is_ok_and(|ui| ui.all(&w.path).iter().find_map(|all| mic_button(&w.path, all).map(|b| b.0.press())).unwrap_or(false)),
             Stop::Call(w) => press(&w.path, |all| ending(&w.path, all)),
             Stop::Share(w) => {
@@ -416,12 +425,6 @@ impl Watch {
     fn listen(&mut self) {
         self.mics.clear();
         self.mics = devices(&self.all, eCapture).iter().filter_map(|d| Mic::open(d, &self.ear).ok()).collect();
-    }
-    fn mute(&self, on: bool) {
-        let used: Vec<&Mic> = self.mics.iter().filter(|m| m.used_by().next().is_some()).collect();
-        for m in if used.is_empty() { self.mics.iter().collect() } else { used } {
-            let _ = unsafe { m.volume.SetMute(on, std::ptr::null()) };
-        }
     }
 
     /// Aplikasi milik proses-proses ini, tanpa yang berulang dan tanpa KCG Notch sendiri.
@@ -581,7 +584,6 @@ pub fn watch(link: Link) -> Sender<Ask> {
                     Ask::Changed => {}
                     Ask::Devices => renew = true,
                     Ask::Camera(all) => w.camera = all,
-                    Ask::Stop(Stop::Mic(on)) => w.mute(on),
                     Ask::Stop(what) => halt(what, link.clone(), me.clone()),
                     Ask::Again => (w.asked, w.alive) = (None, None),
                     Ask::Quit => return,
@@ -630,6 +632,7 @@ mod tests {
         sleep(Duration::from_millis(400));
         while let Ok(a) = from.try_recv() {
             if let Ask::Camera(all) = a {
+                println!("laporan kamera pertama: {all:?}");
                 w.camera = all;
             }
         }

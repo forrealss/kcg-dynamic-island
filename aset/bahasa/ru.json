@@ -1640,6 +1640,7 @@
   "{0} tidak bisa dihentikan dari sini": "{0} нельзя остановить отсюда",
   "Mic sedang tidak dipakai.": "Микрофон сейчас не используется.",
   "Mic dimatikan di {0}. Klik untuk menghidupkan.": "Микрофон выключен в {0}. Нажмите, чтобы включить.",
+  "Mic tidak bisa diubah dari sini": "Микрофон нельзя переключить отсюда",
   "Pencarian kota": "Поиск города",
   "Nama kota yang diketik dikirim ke Open-Meteo.": "Введённое название города отправляется в Open-Meteo."
 }

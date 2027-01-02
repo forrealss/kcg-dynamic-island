@@ -1640,6 +1640,7 @@
   "{0} tidak bisa dihentikan dari sini": "{0} can't be stopped from here",
   "Mic sedang tidak dipakai.": "The mic isn't in use right now.",
   "Mic dimatikan di {0}. Klik untuk menghidupkan.": "Mic muted in {0}. Click to unmute.",
+  "Mic tidak bisa diubah dari sini": "The mic can't be changed from here",
   "Pencarian kota": "City search",
   "Nama kota yang diketik dikirim ke Open-Meteo.": "The city name you type is sent to Open-Meteo."
 }

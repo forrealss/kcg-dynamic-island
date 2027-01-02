@@ -111,7 +111,8 @@ pub fn sheet(a: &App, s: &mut Sheet) {
     if !n.mic.is_empty() {
         s.item(if c.silent() { "\u{E720}" } else { "\u{F781}" }, t(if c.silent() { "Hidupkan mic" } else { "Matikan mic" }), order("mic"));
     }
-    if let Some(w) = n.call.as_ref().or(n.share.as_ref()) {
+    // Menutup browser ikut membuang semua tabnya, jadi tidak ditawarkan.
+    if let Some(w) = n.call.as_ref().or(n.share.as_ref()).filter(|w| !live::browser(&w.path)) {
         let close = f("Tutup {0}", &[&w.name]);
         s.keep("\u{E8BB}", if a.now() < c.sure { f("Klik lagi untuk {0}", &[&crate::lang::inline(&close)]) } else { close }, order("tutup"));
     }
@@ -200,7 +201,8 @@ impl Part for Calls {
             Heard::Tried(what, done) => {
                 self.busy = None;
                 let hud = match (&what, done) {
-                    (Stop::Mic(_) | Stop::Own(_), _) => None,
+                    (Stop::Mic(_) | Stop::Own(_), true) => None,
+                    (Stop::Mic(_) | Stop::Own(_), false) => Some(Hud { warn: true, ..Hud::text("\u{E783}", t("Mic tidak bisa diubah dari sini")) }),
                     (Stop::Share(_), true) => Some(Hud::text("\u{E71A}", t("Layar tidak lagi dibagikan"))),
                     (Stop::Call(w) | Stop::Close(w), true) => Some(Hud::text("\u{E778}", f("Panggilan {0} diakhiri", &[&w.name]))),
                     (Stop::Call(w) | Stop::Share(w) | Stop::Close(w), false) => Some(Hud { warn: true, ..Hud::text("\u{E783}", f("{0} tidak bisa dihentikan dari sini", &[&w.name])) }),
