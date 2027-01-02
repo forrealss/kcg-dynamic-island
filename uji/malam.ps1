@@ -9,7 +9,7 @@ $Program = (Resolve-Path $Program).Path
 $Foto = (New-Item -ItemType Directory -Force $Foto).FullName
 $data = Join-Path ([IO.Path]::GetTempPath()) "kcgnotch-malam-$PID"
 New-Item -ItemType Directory $data | Out-Null
-@{ Greeting = $false; Language = 'Indonesian'; Pages = @('Control', 'Home'); Fullscreen = 'Keep' } | ConvertTo-Json | Set-Content "$data/pengaturan.json" -Encoding utf8NoBOM
+@{ Greeting = $false; Language = 'Indonesian'; Pages = @('Control', 'Home'); LastPage = 'Control'; Fullscreen = 'Keep' } | ConvertTo-Json | Set-Content "$data/pengaturan.json" -Encoding utf8NoBOM
 $gagal = 0
 function Test-Lulus([string]$apa, $hasil) { if ($hasil) { "lulus: $apa" } else { "GAGAL: $apa; di depan $([Layar]::Depan())"; $script:gagal++ } }
 $akar = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current'
