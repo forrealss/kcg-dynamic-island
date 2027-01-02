@@ -61,5 +61,5 @@ jobs:
 
           SHA-256: \`$HASH\`
           CATATAN
-          # Rilis "Latest" tetap milik versi C#.
+          # "Latest" tidak diberikan, karena repo ini juga memuat versi C#.
           gh release create "$TAG" "$FILE" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title "HanzDeck Rust $VERSION" --notes-file ../catatan.md

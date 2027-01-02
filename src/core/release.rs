@@ -1,4 +1,4 @@
-//! Versi HanzDeck Rust yang sudah dirilis di GitHub. Rilis "latest" di repo itu milik versi C#, jadi yang dibaca daftarnya.
+//! Versi HanzDeck Rust yang sudah dirilis di GitHub. Repo itu juga memuat versi C# dan prarilis, jadi yang dibaca daftarnya.
 use super::sha256::{hex, sha256};
 use serde_json::Value;
 
