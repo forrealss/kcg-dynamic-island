@@ -227,9 +227,9 @@ mod tests {
             for (w, h, px) in marks(light) {
                 let side = w as usize;
                 let at = |x: usize, y: usize| &px[(y * side + x) * 4..][..4];
-                // Titik tengah kesembilan kotaknya: kiri dan kanan penuh, tengahnya hanya baris kedua.
+                // Titik tengah kesembilan kotaknya membentuk huruf K.
                 let tiles: Vec<bool> = (0..9).map(|i| at(side * (i % 3 * 2 + 1) / 6, side * (i / 3 * 2 + 1) / 6)[0] == 255).collect();
-                assert_eq!((h, px.len(), tiles), (w, side * side * 4, vec![true, false, true, true, true, true, true, false, true]));
+                assert_eq!((h, px.len(), tiles), (w, side * side * 4, vec![true, false, true, true, true, false, true, false, true]));
                 assert!(at(side / 6, side / 6)[1] == if light { 0 } else { 255 } && at(0, 0)[3] == 0 && at(side - 1, side - 1)[0] == 0);
             }
         }

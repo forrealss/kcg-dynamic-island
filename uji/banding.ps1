@@ -5,9 +5,12 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $kerja = Join-Path ([IO.Path]::GetTempPath()) "banding-$PID"
 New-Item -ItemType Directory $kerja | Out-Null
-Invoke-WebRequest "https://github.com/forrealss/kcgnotch/releases/download/v$Versi/KcgNotch-$Versi.zip" -OutFile "$kerja\csharp.zip"
-Expand-Archive "$kerja\csharp.zip" "$kerja\csharp"
-$csharp = (Get-ChildItem "$kerja\csharp" -Recurse -Filter KcgNotch.exe | Select-Object -First 1).FullName
+# Versi C# hanya ada sebagai pemasang, jadi dipasang dulu tanpa tampilan. Jangan dijalankan di komputer sendiri.
+$pemasang = "$kerja\pemasang.exe"
+Invoke-WebRequest "https://github.com/forrealss/kcgnotch/releases/download/v$Versi/KcgNotch-$Versi-setup.exe" -OutFile $pemasang
+Start-Process $pemasang -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$kerja\csharp" -Wait
+Get-Process KcgNotch -ErrorAction SilentlyContinue | Stop-Process -Force
+$csharp = (Resolve-Path "$kerja\csharp\KcgNotch.exe").Path
 $Rust = (Resolve-Path $Rust).Path
 
 Add-Type @'
@@ -56,8 +59,8 @@ function Tutup($p) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 function Angka([double]$n, [string]$bentuk = '0.0') { $n.ToString($bentuk, [cultureinfo]'id-ID') }
 
 "mesin: $((Get-CimInstance Win32_OperatingSystem).Caption), $((Get-CimInstance Win32_Processor | Select-Object -First 1).Name.Trim()), kartu grafis $((Get-CimInstance Win32_VideoController).Name -join ' + ')"
-"unduhan: C# $(Angka ((Get-Item "$kerja\csharp.zip").Length / 1MB)) MB, Rust $(Angka ((Get-Item $Rust).Length / 1MB)) MB"
-"di disk: C# $(Angka ((Get-ChildItem "$kerja\csharp" -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)) MB dalam $((Get-ChildItem "$kerja\csharp" -Recurse -File).Count) berkas, Rust satu berkas"
+"unduhan: C# $(Angka ((Get-Item $pemasang).Length / 1MB)) MB, Rust $(Angka ((Get-Item $Rust).Length / 1MB)) MB"
+"setelah terpasang: C# $(Angka ((Get-ChildItem "$kerja\csharp" -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)) MB dalam $((Get-ChildItem "$kerja\csharp" -Recurse -File).Count) berkas, Rust satu berkas"
 foreach ($sisi in @(@('C#', $csharp), @('Rust', $Rust))) {
     $nama, $exe = $sisi
     $waktu = foreach ($i in 1..5) { $b = Buka $exe "$kerja\data-mulai-$($nama[0])" $satu; $b.Tampil; Start-Sleep 2; Tutup $b.Proses }

@@ -422,11 +422,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn logo_tujuh_ubin() {
+    fn logo_enam_ubin() {
         let px = tiles(40);
         let at = |x: usize, y: usize| px[(y * 40 + x) * 4 + 3];
         let tiles: Vec<bool> = (0..9).map(|i| at(6 + i % 3 * 14, 6 + i / 3 * 14) == 255).collect();
-        assert_eq!(tiles, [true, false, true, true, true, true, true, false, true]);
+        assert_eq!(tiles, [true, false, true, true, true, false, true, false, true]);
         assert!(at(13, 6) == 0 && at(0, 0) < 128, "selanya kosong dan sudutnya membulat");
         assert!(mark().is_some_and(|m| m.isTemplate()));
     }
