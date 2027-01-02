@@ -437,6 +437,19 @@ impl Bar {
         a.close_flyout(false);
         s
     }
+    /// Menu tanda mic, kamera, dan panggilan, dibuka dengan menekan tanda kameranya.
+    pub fn calls_photo(a: &mut App) -> Option<Surface> {
+        let mut v = View::new(Monitor { device: "uji".into(), w: 1920, h: 1080, work: (0, 0, 1920, 1020), dpi: 1.5, ..Default::default() })?;
+        v.dress(a);
+        let (x, y) = v.right.sign_at(crate::parts::calls::Sign::Camera)?;
+        let (x, y) = (((v.wide() - SIDE - v.right.width() + x) * 1.5) as i32, (y * 1.5) as i32);
+        v.input(a, Pane::Down(x, y), 0.0);
+        v.input(a, Pane::Up(x, y), 0.0);
+        a.run_soon();
+        let s = a.flyout_photo();
+        a.close_flyout(false);
+        s
+    }
     /// Deretan kanannya saja, tanpa alas.
     pub fn strip_photo(a: &mut App, tall: f32) -> Surface {
         let mut strip = Strip::new("bar", false);

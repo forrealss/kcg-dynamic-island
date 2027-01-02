@@ -2568,6 +2568,9 @@ fn photos(folder: PathBuf, to: &Path) -> crate::gfx::Result<()> {
         if let Some(s) = parts::bar::Bar::photo(&mut a) {
             let _ = std::fs::write(to.join(format!("{name}.bmp")), bmp(&s));
         }
+        if let Some(s) = parts::bar::Bar::calls_photo(&mut a) {
+            let _ = std::fs::write(to.join(format!("{name}-menu.bmp")), bmp(&s));
+        }
     }
     a.with::<parts::calls::Calls>(|c, _| c.now = Default::default());
     {
