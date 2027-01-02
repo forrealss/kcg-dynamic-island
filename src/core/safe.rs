@@ -211,7 +211,7 @@ mod tests {
         let store = Store(dir.clone());
         write_note(&store, "satu");
         let hold = || fs::OpenOptions::new().read(true).share_mode(1).open(dir.join("catatan.json")).unwrap();
-        let (file, wait) = (hold(), Duration::from_millis(60));
+        let (file, wait) = (hold(), Duration::from_millis(25));
         std::thread::spawn(move || {
             std::thread::sleep(wait);
             drop(file);
