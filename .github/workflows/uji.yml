@@ -73,6 +73,9 @@ jobs:
         run: cargo build --release --locked
       - name: Cahaya malam
         run: uji/lapor.sh "Cahaya malam di Windows 11" pwsh -NoProfile -File uji/malam.ps1 target/release/kcgnotch.exe foto
+      - name: Foto
+        if: failure()
+        run: uji/foto.sh foto malam - 2 820 40
 
   linux:
     runs-on: ubuntu-24.04

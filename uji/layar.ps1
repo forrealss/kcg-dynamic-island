@@ -28,6 +28,7 @@ public static class Layar
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr jendela, ref Titik titik);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Titik titik);
     [DllImport("user32.dll")] static extern void mouse_event(uint apa, int x, int y, int data, UIntPtr lain);
     [DllImport("user32.dll")] static extern void keybd_event(byte tombol, byte kode, uint apa, UIntPtr lain);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern short VkKeyScanW(char huruf);
@@ -61,9 +62,12 @@ public static class Layar
     }
 
     /// Jendela yang sedang menerima ketikan: judul, kelas, dan programnya.
-    public static string Depan()
+    public static string Depan() { return Nama(GetForegroundWindow()); }
+    /// Jendela yang akan menerima klik di titik ini.
+    public static string Di(int x, int y) { return Nama(WindowFromPoint(new Titik { X = x, Y = y })); }
+    public static int PemilikDi(int x, int y) { uint milik; GetWindowThreadProcessId(WindowFromPoint(new Titik { X = x, Y = y }), out milik); return (int)milik; }
+    static string Nama(IntPtr h)
     {
-        IntPtr h = GetForegroundWindow();
         uint milik; var judul = new StringBuilder(200); var kelas = new StringBuilder(200);
         GetWindowTextW(h, judul, 200); GetClassNameW(h, kelas, 200); GetWindowThreadProcessId(h, out milik);
         string program = "?";

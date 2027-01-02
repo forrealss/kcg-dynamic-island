@@ -23,8 +23,11 @@ function Get-Windows {
 function Push-Ubin {
     $k = [Layar]::Skala()
     [Layar]::Ke([int]([Layar]::Lebar / 2), 3)
-    $null = Wait-Sampai { (Get-Jendela $p.Id 'KCG Notch').Tinggi -gt 200 } 10; Start-Sleep 1
-    [Layar]::Klik([int]([Layar]::Lebar / 2 + 237 * $k), [int](265 * $k)); Start-Sleep 2
+    $buka = Wait-Sampai { (Get-Jendela $p.Id 'KCG Notch').Tinggi -gt 200 } 10; Start-Sleep 1
+    $x = [int]([Layar]::Lebar / 2 + 237 * $k); $y = [int](265 * $k)
+    # Mesinnya kadang menampilkan jendelanya sendiri di atas semuanya, dan kliknya jatuh ke sana.
+    if (-not (Wait-Sampai { [Layar]::PemilikDi($x, $y) -eq $p.Id } 5)) { "   ubinnya tertutup $([Layar]::Di($x, $y)), terbuka: $buka" }
+    [Layar]::Klik($x, $y); Start-Sleep 2
 }
 
 "mesin: $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion) $((Get-CimInstance Win32_OperatingSystem).BuildNumber), skala $([Layar]::Skala())"
