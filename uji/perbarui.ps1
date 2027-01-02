@@ -23,6 +23,7 @@ $sidik = { try { (Get-FileHash $exe).Hash.ToLower() } catch { $lama } }
 $lama = & $sidik
 "versi lama: $Versi, sidik $lama"
 @{ Greeting = $false; Language = 'Indonesian' } | ConvertTo-Json | Set-Content "$kerja/data/pengaturan.json" -Encoding utf8NoBOM
+(New-Object -ComObject Shell.Application).MinimizeAll()
 $p = Start-Process $exe -ArgumentList '--data', "$kerja/data", '--buka', 'Tentang' -PassThru
 $atur = { Get-Jendela $p.Id 'Pengaturan KCG Notch' }
 if (-not (Wait-Sampai $atur 15)) { 'GAGAL: Pengaturan tidak terbuka'; Save-Layar "$Foto/1.png"; exit 1 }
