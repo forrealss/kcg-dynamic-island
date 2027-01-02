@@ -13,7 +13,7 @@ New-Item -ItemType Directory $data | Out-Null
 
 $gagal = 0
 function Test-Lulus([string]$apa, $hasil) {
-    if ($hasil) { "lulus: $apa" } else { "GAGAL: $apa"; $script:gagal++ }
+    if ($hasil) { "lulus: $apa" } else { "GAGAL: $apa; di depan $([Layar]::Depan())"; $script:gagal++ }
 }
 function Show-Foto([string]$nama) { Save-Layar "$Foto/$nama.png" }
 $Alt, $Spasi, $Enter, $Esc, $Bawah, $Win = 0x12, 0x20, 0x0D, 0x1B, 0x28, 0x5B
@@ -27,6 +27,7 @@ function Open-Spotlight([int[]]$tombol = @($Alt, $Spasi)) {
 function Test-Tertutup { Wait-Sampai { -not (Spotlight) } }
 
 "mesin: $((Get-CimInstance Win32_OperatingSystem).Caption), layar $([Layar]::Lebar)x$([Layar]::Tinggi)"
+(New-Object -ComObject Shell.Application).MinimizeAll()
 $p = Start-Process $Program -ArgumentList '--mulai', '--data', $data -PassThru
 Test-Lulus 'programnya jalan' (Wait-Sampai { Notch } 15)
 Start-Sleep 4; Show-Foto '01-tertutup'
@@ -71,14 +72,15 @@ Test-Lulus 'semua aplikasi memanjangkan panelnya' ((Spotlight).Tinggi -gt 400)
 [Layar]::Klik(30, 300)
 Test-Lulus 'klik di luarnya menutup Spotlight' (Test-Tertutup)
 
-# Tombol Windows, tanpa mengganggu kombinasinya.
+# Tombol Windows, tanpa mengganggu kombinasinya, yang mana pun dilepas lebih dulu.
 Test-Lulus 'tombol Windows membuka Spotlight' (Open-Spotlight $Win)
 Start-Sleep 1; Show-Foto '14-tombol-windows'
 [Layar]::Tekan($Esc); $null = Test-Tertutup
-$sebelum = [Layar]::GetForegroundWindow()
-[Layar]::Tekan(@($Win, 0x52)); Start-Sleep 2
-Test-Lulus 'Win+R tetap milik Windows' (-not (Spotlight) -and [Layar]::GetForegroundWindow() -ne $sebelum)
-Show-Foto '15-win-r'; [Layar]::Tekan($Esc); Start-Sleep 1
+foreach ($urut in $false, $true) {
+    [Layar]::Tekan(@($Win, 0x52), 60, $urut); Start-Sleep 2
+    Test-Lulus "Win+R membuka Run, bukan Spotlight, dengan $(if ($urut) { 'tombol Windows' } else { 'R' }) dilepas lebih dulu" (-not (Spotlight) -and [Layar]::Depan() -match '#32770, explorer')
+    [Layar]::Tekan($Esc); Start-Sleep 1
+}
 
 # Tombol Mulai ada di ujung kiri Dock.
 $dock = Get-Jendela $p.Id 'Dock'

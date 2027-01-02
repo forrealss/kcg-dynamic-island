@@ -255,6 +255,10 @@ pub fn held_now(key: VIRTUAL_KEY) -> bool {
         mask => x.pointer().is_some_and(|p| p.1 & mask != 0),
     }
 }
+/// Di sini setiap tekanan selalu dikabarkan, jadi tidak ada yang perlu ditanyakan.
+pub fn struck(_except: u16) -> bool {
+    false
+}
 /// Salah satu tombol mouse sedang ditekan.
 pub fn pressed() -> bool {
     side().and_then(Server::pointer).is_some_and(|p| p.1 & 0x700 != 0)

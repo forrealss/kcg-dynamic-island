@@ -24,6 +24,7 @@ public static class Layar
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr jendela);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr jendela, out Kotak kotak);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr jendela, StringBuilder teks, int panjang);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr jendela, StringBuilder teks, int panjang);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr jendela, ref Titik titik);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
@@ -53,18 +54,28 @@ public static class Layar
         return semua;
     }
 
+    /// Jendela yang sedang menerima ketikan: judul, kelas, dan programnya.
+    public static string Depan()
+    {
+        IntPtr h = GetForegroundWindow();
+        uint milik; var judul = new StringBuilder(200); var kelas = new StringBuilder(200);
+        GetWindowTextW(h, judul, 200); GetClassNameW(h, kelas, 200); GetWindowThreadProcessId(h, out milik);
+        string program = "?";
+        try { program = System.Diagnostics.Process.GetProcessById((int)milik).ProcessName; } catch { }
+        return "'" + judul + "' (" + kelas + ", " + program + ")";
+    }
+
     static void Satu(int tombol, bool lepas)
     {
         // Tombol Windows, panah, dan sejenisnya bertanda khusus di keyboard sungguhan.
         bool khusus = tombol >= 0x21 && tombol <= 0x2E || tombol >= 0x5B && tombol <= 0x5D;
         keybd_event((byte)tombol, (byte)MapVirtualKeyW((uint)tombol, 0), (khusus ? 1u : 0u) | (lepas ? 2u : 0u), UIntPtr.Zero);
     }
-    /// Ditekan berurutan, ditahan sebentar, lalu dilepas dari yang terakhir.
-    public static void Tekan(int[] tombol)
+    /// Ditekan berurutan dengan jeda sekian milidetik, lalu dilepas dari yang terakhir, atau dari yang pertama bila `urut`.
+    public static void Tekan(int[] tombol, int jeda = 60, bool urut = false)
     {
-        foreach (int t in tombol) { Satu(t, false); Thread.Sleep(15); }
-        Thread.Sleep(60);
-        for (int i = tombol.Length - 1; i >= 0; i--) { Satu(tombol[i], true); Thread.Sleep(15); }
+        foreach (int t in tombol) { Satu(t, false); Thread.Sleep(jeda); }
+        for (int i = 0; i < tombol.Length; i++) { Satu(tombol[urut ? i : tombol.Length - 1 - i], true); Thread.Sleep(15); }
     }
     public static void Ketik(string teks)
     {

@@ -323,6 +323,10 @@ pub fn held_now(key: VIRTUAL_KEY) -> bool {
         _ => keymap::code(key).is_some_and(|c| CGEventSource::key_state(NOW, c)),
     }
 }
+/// Di sini setiap tekanan selalu dikabarkan, jadi tidak ada yang perlu ditanyakan.
+pub fn struck(_except: u16) -> bool {
+    false
+}
 /// Salah satu tombol mouse sedang ditekan.
 pub fn pressed() -> bool {
     [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].into_iter().any(held_now)

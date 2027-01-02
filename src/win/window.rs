@@ -302,6 +302,12 @@ pub fn free_key(hwnd: HWND, id: i32) {
 pub fn held_now(key: VIRTUAL_KEY) -> bool {
     unsafe { GetAsyncKeyState(key.0 as i32) as u16 & 0x8000 != 0 }
 }
+/// Ada tombol lain yang sedang ditekan, atau ditekan sejak terakhir ditanyakan, selain tombol Windows dan `except`.
+pub fn struck(except: u16) -> bool {
+    // Semuanya dibaca sampai habis, karena membaca itulah yang menghapus catatan tekanan sebelumnya.
+    let all = (VK_BACK.0..0xFF).filter(|k| ![VK_LWIN.0, VK_RWIN.0, except].contains(k));
+    !cfg!(test) && all.fold(false, |any, k| any | (unsafe { GetAsyncKeyState(k as i32) } != 0))
+}
 /// Tombol mouse sedang atau baru saja ditekan, juga ketukan touchpad yang selesai di antara dua pemeriksaan.
 pub fn pressed() -> bool {
     [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].map(|k| unsafe { GetAsyncKeyState(k.0 as i32) } != 0).contains(&true)

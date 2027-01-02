@@ -313,6 +313,10 @@ fn tombol_windows_sendirian_membukanya() {
         key(a, VK_LWIN, false);
         assert!(!open(a), "Win+A milik Windows");
         a.with::<Spotlight>(|s, _| s.held = Some(true));
+        key(a, VK_A, false);
+        key(a, VK_LWIN, false);
+        assert!(!open(a), "tekanan A diambil Windows, jadi hanya lepasnya yang dikabarkan");
+        a.with::<Spotlight>(|s, _| s.held = Some(true));
         key(a, VK_LWIN, false);
         assert!(open(a));
         a.with::<Spotlight>(|s, _| s.held = Some(true));

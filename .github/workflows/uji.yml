@@ -31,12 +31,9 @@ jobs:
       - name: Jalankan sungguhan
         if: ${{ !cancelled() }}
         run: uji/lapor.sh "Uji sungguhan di Windows" pwsh -NoProfile -File uji/windows.ps1 target/release/kcgnotch.exe foto
-      - name: Foto pertama
+      - name: Foto
         if: ${{ !cancelled() }}
-        run: uji/foto.sh foto layar-1 - 2 820 0 10 11
-      - name: Foto kedua
-        if: ${{ !cancelled() }}
-        run: uji/foto.sh foto layar-2 - 2 820 12 13 14 16
+        run: uji/foto.sh foto layar - 3 560 0 1
 
   linux:
     runs-on: ubuntu-24.04

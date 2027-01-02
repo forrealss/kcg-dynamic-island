@@ -888,7 +888,8 @@ impl Part for Spotlight {
         self.stale = true;
     }
     /// Menu Mulai Windows hanya terbuka bila tidak ada tombol lain selama tombol Windows ditahan. Satu tombol kosong cukup untuk
-    /// mencegahnya, tanpa memblokir apa pun: Win+E, Win+D, dan pintasan lain tetap bekerja.
+    /// mencegahnya, tanpa memblokir apa pun: Win+E, Win+D, dan pintasan lain tetap bekerja. Tekanan huruf di pintasan itu diambil
+    /// Windows dan tidak pernah dikabarkan ke sini, jadi lepasnya pun dihitung, dan keyboard-nya ditanyai saat tombol Windows dilepas.
     fn raw_key(&mut self, a: &mut App, key: u16, down: bool, now: f64) {
         const NONE: u16 = 0xE8;
         if !a.set.start_windows_key {
@@ -899,13 +900,14 @@ impl Part for Spotlight {
                 // Ctrl, Shift, atau Alt yang sudah ditahan berarti kombinasi untuk aplikasi lain.
                 let alone = ![VK_CONTROL, VK_SHIFT, VK_MENU].iter().any(|k| window::held_now(*k)) && !a.fullscreen();
                 self.held = Some(alone);
+                window::struck(NONE); // yang diketik sebelumnya tidak ikut dihitung
                 if alone && !cfg!(test) {
                     shell::press(&[VIRTUAL_KEY(NONE)]);
                 }
-            } else if !down && self.held.take() == Some(true) {
+            } else if !down && self.held.take() == Some(true) && !window::struck(NONE) {
                 self.toggle(a, now);
             }
-        } else if down && key != NONE && self.held.is_some() {
+        } else if key != NONE && self.held.is_some() {
             self.held = Some(false);
         }
     }
