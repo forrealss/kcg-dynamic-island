@@ -67,7 +67,7 @@ jobs:
         run: |
           rustup toolchain install
           sudo apt-get update -qq
-          sudo apt-get install -yqq --no-install-recommends gnome-shell xwayland python3-gi gir1.2-glib-2.0 libglib2.0-bin dbus adwaita-icon-theme libgl1-mesa-dri x11-utils imagemagick > /dev/null
+          sudo apt-get install -yqq --no-install-recommends gnome-shell xwayland python3-gi gir1.2-glib-2.0 libglib2.0-bin dbus adwaita-icon-theme libgl1-mesa-dri x11-utils xdotool imagemagick > /dev/null
       - name: Bangun
         run: cargo build --release --locked
       - name: Jalankan di GNOME
