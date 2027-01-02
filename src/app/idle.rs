@@ -164,7 +164,8 @@ impl Eyes {
     /// Bukaan kelopak: 1 terbuka, hampir 0 saat berkedip.
     fn lid(&self, now: f64) -> f32 {
         let t = (now - self.blink) / LID;
-        if (0.0..2.0).contains(&t) { 1.0 - 0.94 * (1.0 - (t as f32 - 1.0).abs()) } else { 1.0 }
+        // Menutup cepat lalu mengendap, dan membuka dengan gerak yang sama secara terbalik.
+        if (0.0..2.0).contains(&t) { 1.0 - 0.94 * (1.0 - (t as f32 - 1.0).abs().powi(3)) } else { 1.0 }
     }
     /// `here` letak matanya di layar. Mengembalikan benar bila perlu digambar lagi.
     fn look(&mut self, now: f64, here: (i32, i32), follows: bool) -> bool {
@@ -378,7 +379,15 @@ impl App {
         }
     }
 
+    /// Selama kata sandi diketik, mata yang terpejam menggantikan kegiatan dan isi apa pun di bagian tengah.
+    fn shying(&self) -> bool {
+        self.set.idle_eyes && self.look == Look::Full && self.eyes.shy
+    }
+
     fn activity(&self) -> Option<Activity> {
+        if self.shying() {
+            return None;
+        }
         let (s, unix) = (&self.set, unix_ms());
         let music = self.track.as_ref().filter(|t| t.playing && s.show_music_in_bar);
         let note = if self.cover.is_some() { "" } else { "\u{E8D6}" };
@@ -418,7 +427,7 @@ impl App {
         let (s, local) = (&self.set, clock::local());
         let full = self.look == Look::Full;
         let activity = if full { self.activity() } else { None };
-        let center = if full { self.slot(s.center_slot, local) } else { clock::hm(local) };
+        let center = if self.shying() { String::new() } else if full { self.slot(s.center_slot, local) } else { clock::hm(local) };
         let ring = match s.ring {
             StatusRing::Battery => self.stats.battery.map(|b| (b as f32 / 100.0, self.stats.low(), self.stats.plugged)),
             StatusRing::Tasks => Some((self.tasks.progress(local), false, false)),
@@ -524,15 +533,26 @@ impl App {
         if greeting {
             self.dirty = true;
         }
-        if p.eyes && hud.is_none() && now >= self.eyes.next {
+        // Selama tertutup pesan singkat, notch terbuka, atau animasi Windows mati, matanya diam.
+        self.eyes_on = p.eyes && hud.is_none() && !self.ctl.open && self.motion;
+        if self.eyes_on && now >= self.eyes.next {
             let (k, mid) = (self.k(), self.middle());
             let here = (mid, self.mon.roof + ((self.top() + normal / 2.0) * k) as i32);
             self.dirty |= self.eyes.look(now, here, self.set.eyes_follow);
         }
-        self.eyes_on = p.eyes;
         if !self.ctl.open && p.activity.as_ref().is_some_and(|a| a.sings) && self.sings(now) {
             self.follow_song(self.measure_idle(&self.g, &p).2, now);
         }
+    }
+
+    /// Mata sedang menempati bagian tengahnya.
+    pub fn shows_eyes(&self) -> bool {
+        self.parts().eyes
+    }
+    /// Mata di contoh notch melirik dari letaknya sendiri di layar, dan terpejam bersama mata yang asli. Benar bila perlu digambar lagi.
+    pub fn glance_from(&self, eyes: &mut Eyes, here: (i32, i32), now: f64) -> bool {
+        (eyes.shut, eyes.shy) = (self.eyes.shut, self.eyes.shy);
+        self.motion && now >= eyes.next && eyes.look(now, here, self.set.eyes_follow)
     }
 
     /// Tulisan sapaannya.
@@ -607,7 +627,7 @@ impl App {
     }
 
     /// `r` kotak notch tertutup seukuran tujuannya.
-    pub(super) fn paint_idle(&self, g: &Gfx, r: Rect, now: f64) {
+    pub fn paint_idle(&self, g: &Gfx, r: Rect, now: f64, eyes: &Eyes) {
         let (th, t) = (&self.th, self.text_style());
         if let Some((h, _)) = self.hud.as_ref().filter(|h| now < h.1) {
             return h.paint(g, th, r);
@@ -676,7 +696,7 @@ impl App {
 
         let mid = rect(r.x + side + 14.0, r.y, (r.w - 2.0 * side - 28.0).max(0.0), r.h);
         if p.eyes {
-            return self.eyes.paint(g, th, self.set.eye_style, (mid.cx(), mid.cy()), now);
+            return eyes.paint(g, th, self.set.eye_style, (mid.cx(), mid.cy()), now);
         }
         let Some(a) = &p.activity else { return write(&p.center, self.set.center_slot, mid.cx() - text / 2.0) };
         let lead = a.lead();
@@ -811,5 +831,62 @@ mod shy {
         assert!(!e.look(1200.0, (0, 0), true) && e.shut.at(1200.0) == 1.0, "tetap terpejam tanpa menggambar terus");
         e.shut_for(false, 2000.0, 260.0);
         assert!(e.look(2010.0, (0, 0), true) && e.shut.at(2300.0) == 0.0);
+    }
+
+    #[test]
+    fn kedipnya_menutup_cepat_lalu_membuka_dengan_gerak_yang_sama() {
+        let e = Eyes { blink: 1000.0, ..Default::default() };
+        for (age, open) in [(-1.0, 1.0), (0.0, 1.0), (39.0, 0.1775), (78.0, 0.06), (117.0, 0.1775), (156.0, 1.0)] {
+            assert!((e.lid(1000.0 + age) - open).abs() < 1e-3, "{age} md: {}", e.lid(1000.0 + age));
+        }
+    }
+
+    #[test]
+    fn mata_terpejam_menggantikan_isi_tengah_selama_kata_sandi() {
+        crate::parts::trial("mata-sandi", |a| {
+            a.sample();
+            a.timers = Default::default();
+            (a.look, a.set.idle_eyes, a.set.center_slot) = (Look::Full, true, IdleSlot::Date);
+            let filled = |a: &App| a.parts().activity.is_some() && !a.parts().center.is_empty() && !a.shows_eyes() && a.has_song(10_000.0);
+            assert!(filled(a), "lagu dan tanggalnya tampil, jadi tidak ada tempat untuk matanya");
+            a.shut_eyes(true);
+            assert!(a.shows_eyes() && a.parts().activity.is_none() && a.parts().center.is_empty() && !a.has_song(10_000.0));
+            a.look = Look::Minimal;
+            assert!(!a.shows_eyes() && !a.parts().center.is_empty(), "notch minimal tetap berisi jam");
+            (a.look, a.set.idle_eyes) = (Look::Full, false);
+            assert!(filled(a), "matanya memang tidak dipakai");
+            a.set.idle_eyes = true;
+            a.shut_eyes(false);
+            assert!(filled(a), "isinya kembali");
+            (a.track, a.set.center_slot) = (None, IdleSlot::Empty);
+            crate::parts::coding::sample_off(a, false);
+            assert!(a.shows_eyes(), "tanpa kegiatan dan isi, matanya yang tampil");
+        });
+    }
+
+    #[test]
+    fn mata_hanya_bergerak_selagi_terlihat() {
+        crate::parts::trial("mata-diam", |a| {
+            (a.look, a.set.idle_eyes, a.set.center_slot) = (Look::Full, true, IdleSlot::Empty);
+            crate::parts::coding::sample_off(a, false);
+            // Selama bergerak, giliran berikutnya tidak boleh tertinggal di masa lalu: lingkaran utamanya akan berputar tanpa henti.
+            let moves = |a: &mut App, now: f64| {
+                a.refresh_idle(now);
+                assert!(!a.eyes_on || a.eyes.next > now, "{now}: {}", a.eyes.next);
+                a.eyes_on
+            };
+            assert!(moves(a, 10_000.0));
+            a.hud = Some((Hud::text("", "Pesan"), f64::MAX));
+            assert!(!moves(a, 20_000.0), "tertutup pesan singkat");
+            a.hud = None;
+            a.motion = false;
+            assert!(!moves(a, 30_000.0), "animasi Windows dimatikan");
+            a.motion = true;
+            a.ctl.toggle_pin();
+            assert!(a.ctl.open && !moves(a, 40_000.0), "notch terbuka");
+            a.ctl.toggle_pin();
+            a.ctl.close();
+            assert!(moves(a, 50_000.0));
+        });
     }
 }

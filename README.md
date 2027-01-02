@@ -114,12 +114,17 @@ Izin diminta hanya saat fiturnya dipakai: Perekaman Layar untuk tangkapan layar,
 | Pratinjau berkas dengan tombol spasi | hanya dari notch dan rak | hanya dari notch dan rak |
 | Cast, ikon tersembunyi, dan menu aplikasi lain di bar atas | tidak ada | tidak ada |
 | Mengganti indikator volume bawaan | hanya bila desktopnya belum punya | tidak bisa |
+| Mata di notch terpejam saat kata sandi diketik | tidak, karena jenis kolom di aplikasi lain tidak terbaca | ada |
 
 ## Isinya
 
 **Notch tertutup.** Kedua sisi dan tengahnya bisa diisi jam, tanggal, baterai, CPU, RAM, suhu, GPU, air minum, atau jumlah tugas. Di tengah juga tampil lirik atau judul lagu, timer, dan waktu salat yang sudah dekat.
 
 <p align="center"><img src="docs/gambar/notch.png" width="640" alt="Notch tertutup dengan jam, sampul lagu, baris lirik, dan persen baterai"></p>
+
+**Mata di notch.** Selama tengahnya kosong, di sana bisa tampil sepasang mata yang melirik kursor, berkedip, dan terpejam saat kamu mengetik kata sandi. Bawaannya mati, sama seperti di versi C#. Nyalakan di **Pengaturan → Bilah tertutup → Mata**.
+
+<p align="center"><img src="docs/gambar/mata.png" width="720" alt="Tiga notch: mata bersinar yang melirik ke kiri, mata terpejam, dan mata gaya klasik"></p>
 
 ### Halaman
 

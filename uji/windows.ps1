@@ -94,12 +94,97 @@ if ($dock) {
 }
 
 # Memori dan pemakaian prosesor selama didiamkan.
-[Layar]::Ke([int]([Layar]::Lebar / 2), 400); Start-Sleep 5
-$p.Refresh(); $awal = $p.TotalProcessorTime; Start-Sleep 10; $p.Refresh()
-'RAM {0:n0} MB, CPU {1:n1}% dari satu inti saat diam' -f ($p.WorkingSet64 / 1MB), (($p.TotalProcessorTime - $awal).TotalSeconds * 10)
-$tutup = Start-Process $Program -ArgumentList '--tutup', '--data', $data -Wait -PassThru
-Test-Lulus 'bisa ditutup dari luar' ($tutup.ExitCode -eq 2 -and $p.WaitForExit(5000))
-Test-Lulus 'tidak ada galat yang dicatat' (-not (Test-Path "$data/galat.txt"))
-Get-Content "$data/galat.txt" -ErrorAction SilentlyContinue | Select-Object -First 40
+function Get-Beban([double]$detik, [scriptblock]$sambil = {}) {
+    $p.Refresh(); $awal = $p.TotalProcessorTime; $jam = [Diagnostics.Stopwatch]::StartNew()
+    while ($jam.Elapsed.TotalSeconds -lt $detik) { & $sambil $jam.Elapsed.TotalSeconds; Start-Sleep -Milliseconds 15 }
+    $p.Refresh(); ($p.TotalProcessorTime - $awal).TotalSeconds / $jam.Elapsed.TotalSeconds * 100
+}
+function Stop-Notch {
+    $tutup = Start-Process $Program -ArgumentList '--tutup', '--data', $data -Wait -PassThru
+    Test-Lulus 'bisa ditutup dari luar' ($tutup.ExitCode -eq 2 -and $p.WaitForExit(5000))
+    Test-Lulus 'tidak ada galat yang dicatat' (-not (Test-Path "$data/galat.txt"))
+    Get-Content "$data/galat.txt" -ErrorAction SilentlyContinue | Select-Object -First 40
+}
+$tengah = [int]([Layar]::Lebar / 2)
+[Layar]::Ke($tengah, 400); Start-Sleep 5
+$beban = Get-Beban 10
+'RAM {0:n0} MB, CPU {1:n1}% dari satu inti saat diam' -f ($p.WorkingSet64 / 1MB), $beban
+Stop-Notch
+
+# Mata di notch, di salinan lain supaya angka di atas tetap sebanding dengan sebelumnya.
+$data = Join-Path ([IO.Path]::GetTempPath()) "kcgnotch-mata-$PID"
+New-Item -ItemType Directory $data | Out-Null
+@{ Greeting = $false; Language = 'Indonesian'; IdleEyes = $true; HudCapsLock = $true } | ConvertTo-Json | Set-Content "$data/pengaturan.json" -Encoding utf8NoBOM
+# Piksel putih di daerah ini: sidik gambarnya, banyaknya, dan letak rata-ratanya dari tengah.
+function Get-Putih([int]$x, [int]$y, [int]$lebar, [int]$tinggi) {
+    $b = [Drawing.Bitmap]::new($lebar, $tinggi); $g = [Drawing.Graphics]::FromImage($b)
+    $g.CopyFromScreen($x, $y, 0, 0, $b.Size); $g.Dispose()
+    $n = 0; $jumlah = 0; $sidik = [Text.StringBuilder]::new()
+    for ($i = 0; $i -lt $lebar; $i++) {
+        for ($j = 0; $j -lt $tinggi; $j++) {
+            if ($b.GetPixel($i, $j).GetBrightness() -gt 0.85) { $n++; $jumlah += $i - $lebar / 2; $null = $sidik.Append("$i,$j ") }
+        }
+    }
+    $b.Dispose()
+    [pscustomobject]@{ Sidik = "$sidik"; Banyak = $n; Letak = if ($n) { $jumlah / $n } else { 0 } }
+}
+function Get-Mata { Get-Putih ($tengah - 45) 2 90 30 }
+# Isi tengahnya berganti dalam sedetik, seperti hitungan mundur.
+function Test-Berganti { $awal = (Get-Mata).Sidik; Start-Sleep -Milliseconds 1300; $awal -ne (Get-Mata).Sidik }
+$p = Start-Process $Program -ArgumentList '--mulai', '--data', $data -PassThru
+Test-Lulus 'salinan yang bermata jalan' (Wait-Sampai { Notch } 15)
+Start-Sleep 3
+foreach ($sisi in @{ Nama = 'kiri'; Arah = -1 }, @{ Nama = 'kanan'; Arah = 1 }) {
+    [Layar]::Ke($tengah + $sisi.Arah * ($tengah - 40), 400)
+    Test-Lulus "matanya melirik ke $($sisi.Nama)" (Wait-Sampai { $sisi.Arah * (Get-Mata).Letak -gt 4 })
+    Show-Foto "20-mata-$($sisi.Nama)"
+}
+$diam = Get-Beban 5
+$putar = { param($t) [Layar]::Ke([int]($tengah + 400 * [math]::Cos($t * 3)), [int](400 + 250 * [math]::Sin($t * 2))) }
+$ikut = Get-Beban 5 $putar
+[Layar]::Tekan(0x14); Start-Sleep -Milliseconds 300
+$pesan = Get-Beban 1.1
+[Layar]::Tekan(0x14); Start-Sleep 2
+'CPU dengan mata: {0:n1}% saat diam, {1:n1}% selama mouse berputar terus, {2:n1}% selama pesan singkat menutupinya' -f $diam, $ikut, $pesan
+Test-Lulus 'prosesornya tidak sibuk selama pesan singkat menutupi matanya' ($pesan -lt 25)
+
+# Pratinjaunya di Pengaturan punya mata sendiri, yang melirik dari tempatnya di jendela itu.
+Test-Lulus 'Spotlight terbuka untuk mencari pengaturannya' (Open-Spotlight)
+[Layar]::Ketik('bilah tertutup'); Start-Sleep 1; [Layar]::Tekan($Enter)
+Test-Lulus 'Pengaturan terbuka' (Wait-Sampai { $script:atur = Get-Jendela $p.Id 'Pengaturan KCG Notch'; $atur } 8)
+if ($atur) {
+    Start-Sleep 1
+    $lirik = foreach ($sisi in @{ Nama = 'kiri'; X = 5 }, @{ Nama = 'kanan'; X = [Layar]::Lebar - 5 }) {
+        [Layar]::Ke($sisi.X, [int](($atur.Letak.Atas + $atur.Letak.Bawah) / 2)); Start-Sleep 1
+        Show-Foto "21-pengaturan-$($sisi.Nama)"
+        (Get-Putih ($atur.Letak.Kiri + 300) ($atur.Letak.Atas + 100) ($atur.Lebar - 340) 40).Letak
+    }
+    Test-Lulus "mata di pratinjaunya ikut melirik ($('{0:n1} lalu {1:n1}' -f $lirik))" ($lirik[1] - $lirik[0] -gt 2)
+    'CPU dengan Pengaturan terbuka: {0:n1}% selama mouse berputar terus' -f (Get-Beban 5 $putar)
+    [Layar]::Tekan(@($Alt, 0x73)); Test-Lulus 'Alt+F4 menutup Pengaturan' (Wait-Sampai { -not (Get-Jendela $p.Id 'Pengaturan KCG Notch') })
+}
+
+# Selama kata sandi diketik, mata yang terpejam menggantikan hitungan mundur di tengah notch.
+Test-Lulus 'Spotlight terbuka untuk menyalakan timer' (Open-Spotlight)
+[Layar]::Ketik('timer 10 menit'); Start-Sleep -Milliseconds 700; [Layar]::Tekan($Enter); $null = Test-Tertutup; Start-Sleep 1
+Test-Lulus 'timer yang berjalan menggantikan matanya' (Test-Berganti)
+$kode = @'
+Add-Type -AssemblyName System.Windows.Forms
+$f = New-Object Windows.Forms.Form; $f.Text = 'Kolom sandi'; $f.StartPosition = 'Manual'; $f.SetBounds(200, 250, 320, 160); $f.TopMost = $true
+$biasa = New-Object Windows.Forms.TextBox; $biasa.SetBounds(20, 20, 260, 24)
+$sandi = New-Object Windows.Forms.TextBox; $sandi.SetBounds(20, 60, 260, 24); $sandi.UseSystemPasswordChar = $true
+$f.Controls.AddRange(@($biasa, $sandi)); [Windows.Forms.Application]::Run($f)
+'@
+$kotak = Start-Process powershell -ArgumentList '-NoProfile', '-STA', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($kode))) -PassThru
+Test-Lulus 'contoh kolom sandi tampil' (Wait-Sampai { $script:form = Get-Jendela $kotak.Id 'Kolom sandi'; $form } 30)
+if ($form) {
+    [Layar]::KlikDi($form.Alamat, 100, 72); [Layar]::Ketik('rahasia'); Start-Sleep 1; Show-Foto '22-mata-sandi'
+    $terpejam = (Get-Mata).Banyak
+    Test-Lulus "matanya terpejam selama kata sandi diketik ($terpejam piksel putih)" ($terpejam -gt 10 -and $terpejam -lt 130 -and -not (Test-Berganti))
+    [Layar]::KlikDi($form.Alamat, 100, 32); [Layar]::Ketik('biasa'); Start-Sleep 1; Show-Foto '23-mata-kembali'
+    Test-Lulus 'timernya kembali di kolom biasa' (Test-Berganti)
+}
+Stop-Process $kotak
+Stop-Notch
 "$gagal gagal"
 exit [int]($gagal -gt 0)

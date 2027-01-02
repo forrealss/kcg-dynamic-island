@@ -51,7 +51,8 @@ mod shade;
 pub use first::Launch;
 pub use shade::{Board, View};
 pub use idle::{LYRIC_MOST, Hud, Look};
-use idle::{Eyes, Glancer};
+pub use idle::Eyes;
+use idle::Glancer;
 
 /// Ruang tambahan di bawah dan samping untuk pantulan saat membuka.
 const BOUNCE: f32 = 28.0;
@@ -470,7 +471,7 @@ impl App {
         self.set.style == NotchStyle::Floating
     }
     pub fn paint_closed(&self, g: &Gfx, r: Rect, now: f64) {
-        self.paint_idle(g, r, now);
+        self.paint_idle(g, r, now, &self.eyes);
     }
     pub fn close_notch(&mut self) {
         if !self.ctl.pinned {
@@ -1236,7 +1237,7 @@ impl App {
             g.clip(shape);
             g.alpha.set(closed);
             let (w, h) = (self.closed_w.to(), self.closed_h.to());
-            self.paint_idle(g, rect(-w / 2.0, 0.0, w, h), now);
+            self.paint_idle(g, rect(-w / 2.0, 0.0, w, h), now, &self.eyes);
             g.unclip();
         }
         let shown = ((p - 0.55) / 0.45).clamp(0.0, 1.0);
@@ -2712,10 +2713,8 @@ fn gaya(a: &mut App, to: &Path) {
         ("melayang-buka", true, Page::Home, |a| (a.set.style, a.set.home_wide) = (NotchStyle::Floating, true)),
         ("gradasi", true, Page::Timer, |a| (a.set.theme, a.set.surface_fill, a.set.surface_grain, a.set.pomodoro_style, a.kind) = (NotchTheme::Custom, SurfaceFill::Full, 60, PomodoroStyle::Wheel, Clockwork::Pomodoro)),
         ("kaca", true, Page::Prayer, |a| {
-            (a.set.backdrop, a.set.prayer_style) = (NotchBackdrop::Glass, PrayerStyle::Ring);
-            // Gambar buatan, supaya wallpaper pemilik komputernya tidak ikut terfoto.
-            let pixels = (0..160 * 100u32).flat_map(|i| [(i / 160 * 2 + 40) as u8, (i % 160) as u8, (200 - i / 160) as u8, 255]).collect();
-            a.glass = Some(Picture { w: 160, h: 100, pixels, id: 77 });
+            a.set.prayer_style = PrayerStyle::Ring;
+            a.sample_glass();
         }),
         ("status-ai", false, Page::Home, |a| parts::coding::sample(a, false)),
         ("status-ai-izin", false, Page::Home, |a| parts::coding::sample(a, true)),
@@ -2869,6 +2868,11 @@ impl App {
         let mut a = App::quiet(folder).unwrap();
         a.set.alert_volume = 0;
         a
+    }
+    /// Gaya kaca dengan gambar buatan, supaya wallpaper pemilik komputernya tidak ikut terfoto.
+    pub fn sample_glass(&mut self) {
+        let pixels = (0..160 * 100u32).flat_map(|i| [(i / 160 * 2 + 40) as u8, (i % 160) as u8, (200 - i / 160) as u8, 255]).collect();
+        (self.set.backdrop, self.glass) = (NotchBackdrop::Glass, Some(Picture { w: 160, h: 100, pixels, id: 77 }));
     }
     /// Memutar lingkaran utama sampai `done`, termasuk kabar dari thread latar.
     pub fn until(&mut self, what: &str, done: impl Fn(&App) -> bool) {

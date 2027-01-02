@@ -242,7 +242,7 @@ impl Options {
         g.place(k, 0.0, 0.0);
         self.hits.clear();
         self.entries.clear();
-        self.again = f64::MAX;
+        (self.again, self.gaze) = (f64::MAX, None);
         self.wide = s.w as f32 / k;
         let all = rect(0.0, 0.0, self.wide, s.h as f32 / k);
         let busy = self.menu.is_some() || self.sort.is_some() || self.pulled.is_some();
@@ -273,6 +273,18 @@ impl Options {
         }
         self.tip = p.tip.into_inner();
         g.end()
+    }
+
+    /// Menggambar ulang mata di pratinjau notch saja, karena bergerak jauh lebih sering dari isi jendela lainnya.
+    pub(super) fn draw_eyes(&mut self, app: &App, s: &Surface, k: f32, now: f64) -> crate::gfx::Result<()> {
+        let Some(z) = self.gaze.take() else { return Ok(()) };
+        let (g, look, again) = (app.gfx(), Look::of(&app.th, hex(&app.set.accent)), self.again);
+        g.begin_part(s, z.part)?;
+        g.place(k, 0.0, 0.0);
+        self.draw_preview(app, &self.paper(g, &look, k, z.view), z.row, now);
+        // Jamnya tetap menunggu gilirannya, dan kegiatan yang baru saja menggantikan matanya butuh tempat yang lebih lebar.
+        (self.again, self.dirty) = (again, self.gaze.is_none());
+        g.end_part()
     }
 
     fn draw_side(&mut self, app: &App, p: &Paper, r: Rect, now: f64) {
@@ -873,14 +885,23 @@ impl Options {
         let (room, wide) = (r.w - 28.0, (w + 18.0) * z);
         let fit = (room / wide).min(1.0);
         let top = if app.floating() { p.px.at(app.set.top_margin as f32 * z) } else { 0.0 };
+        let (zoom, x, y) = (k * z * fit, (r.x + 14.0 + p.px.mid(room, wide * fit) + wide * fit / 2.0) * k, (r.y + top) * k);
         g.clip(r);
-        g.place(k * z * fit, (r.x + 14.0 + p.px.mid(room, wide * fit) + wide * fit / 2.0) * k, (r.y + top) * k);
+        g.place(zoom, x, y);
         let shape = rect(-w / 2.0, 0.0, w, h);
         let mut skin = app.skin(None);
         skin.glass = skin.glass.map(|(p, _)| (p, rect(-r.w / 2.0 / z, 0.0, r.w / z, r.w * 0.6 / z)));
         g.notch(shape, 0.0, &skin);
+        if app.shows_eyes() {
+            let (mid, (cx, cy), view) = ((x as i32, (y + h / 2.0 * zoom) as i32), self.frame.corner(), p.view.get());
+            app.glance_from(&mut self.eyes, (cx + mid.0, cy + mid.1), now);
+            // Selebar lirikan terjauhnya, berikut sinar di sekelilingnya.
+            let (left, right) = ((x - 42.0 * zoom).max(view.x * k).floor(), (x + 42.0 * zoom).min(view.right() * k).ceil());
+            let (up, down) = (y.max(view.y * k).floor(), (y + h * zoom).min(view.bottom() * k).ceil());
+            self.gaze = (app.ms(1.0) > 0.0 && right > left && down > up).then_some(Gaze { row: r, view, part: rect(left, up, right - left, down - up), mid });
+        }
         // Pesan singkat dan sapaan hanya untuk notch aslinya.
-        app.paint_closed(g, shape, if app.replaced(now) { now + 1e7 } else { now });
+        app.paint_idle(g, shape, if app.replaced(now) { now + 1e7 } else { now }, &self.eyes);
         g.place(k, 0.0, 0.0);
         g.unclip();
     }

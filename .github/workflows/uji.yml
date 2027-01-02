@@ -34,6 +34,16 @@ jobs:
       - name: Foto
         if: ${{ !cancelled() }}
         run: uji/foto.sh foto layar - 3 560 0 1
+      - name: Foto mata di notch
+        if: ${{ !cancelled() }}
+        env:
+          BATAS: 20000
+        run: uji/foto.sh foto mata 480x60 2 720 20 22 23
+      - name: Foto mata di Pengaturan
+        if: ${{ !cancelled() }}
+        env:
+          BATAS: 25000
+        run: uji/foto.sh foto atur - 2 640 21
 
   linux:
     runs-on: ubuntu-24.04

@@ -9,7 +9,7 @@ mod sort;
 
 use crate::{
     Field, FieldId,
-    app::App,
+    app::{App, Eyes},
     field::Go,
     geom::{Rect, rect},
     lang::t,
@@ -253,6 +253,17 @@ struct Flip {
     light: Anim,
 }
 
+/// Tempat mata di pratinjau notch.
+#[derive(Clone, Copy)]
+struct Gaze {
+    /// Kotak pratinjaunya, dan bagian halaman yang terlihat.
+    row: Rect,
+    view: Rect,
+    /// Daerah matanya saja dan titik tengahnya, dalam piksel dari sudut jendela ini.
+    part: Rect,
+    mid: (i32, i32),
+}
+
 pub struct Options {
     frame: Frame,
     surface: Option<Surface>,
@@ -305,6 +316,9 @@ pub struct Options {
     moved: bool,
     /// Kapan jam dan lirik di pratinjau notch perlu digambar lagi.
     again: f64,
+    /// Mata di pratinjau itu, dan tempatnya selama terlihat.
+    eyes: Eyes,
+    gaze: Option<Gaze>,
     /// Kotak tiap baris saat terakhir digambar.
     rows_at: Vec<Rect>,
     /// Kolom ketik yang tampil, juga yang terpotong tepi jendela.
@@ -387,6 +401,8 @@ impl App {
             slide: Anim::still(0.0),
             moved: false,
             again: f64::MAX,
+            eyes: Eyes::default(),
+            gaze: None,
             tip: None,
             asked: Asked::default(),
             at: None,
@@ -451,12 +467,16 @@ impl App {
             (o.offered, o.undo, o.said, o.dirty) = (None, None, None, true);
         }
         o.tick(now, |length| self.ms(length));
+        let glance = o.gaze.is_some_and(|z| {
+            let (x, y) = o.frame.corner();
+            self.glance_from(&mut o.eyes, (x + z.mid.0, y + z.mid.1), now)
+        });
         if o.dirty {
             o.dirty = false;
             o.frame.dress(!self.th.light, || Look::of(&self.th, hex(&self.set.accent)).title(o.frame.active()));
             let (w, h) = o.frame.size();
             // Selama diperkecil tidak ada yang perlu digambar lagi sampai jendelanya kembali.
-            o.again = f64::MAX;
+            (o.again, o.gaze) = (f64::MAX, None);
             if w > 0 && h > 0 {
                 if o.surface.as_ref().is_none_or(|s| (s.w, s.h) != (w, h)) {
                     o.surface = None;
@@ -475,6 +495,12 @@ impl App {
                     o.surface = Some(s);
                 }
             }
+        } else if glance && let Some(s) = o.surface.take() {
+            let k = o.frame.scale();
+            if self.as_demo(|a| o.draw_eyes(a, &s, k, now).is_ok()) {
+                o.frame.present(&s);
+            }
+            o.surface = Some(s);
         }
         self.options = Some(o);
     }
@@ -1012,7 +1038,7 @@ impl Options {
         let caret = self.typing.map(|_| now + 530.0 - (now - self.typed) % 530.0);
         // Batas FPS-nya sama dengan layar biasa; gerakannya pendek dan kecil.
         let frame = (self.moving(now) || self.moved).then_some(now + 1000.0 / 60.0);
-        [caret, frame, Some(self.again), self.said.as_ref().map(|s| s.1), self.mark.as_ref().map(|m| m.until)].into_iter().flatten().reduce(f64::min)
+        [caret, frame, Some(self.again), self.gaze.map(|_| self.eyes.next), self.said.as_ref().map(|s| s.1), self.mark.as_ref().map(|m| m.until)].into_iter().flatten().reduce(f64::min)
     }
     fn moving(&self, now: f64) -> bool {
         self.slide.moving(now)
@@ -1240,6 +1266,50 @@ mod tests {
 
     fn rows(a: &App) -> Vec<Row> {
         a.option_rows()
+    }
+
+    #[test]
+    fn mata_di_pratinjau_digambar_ulang_tanpa_sisa_jendelanya() {
+        crate::parts::trial("mata-pratinjau", |a| {
+            crate::parts::coding::sample_off(a, false);
+            a.change(|s| (s.idle_eyes, s.center_slot) = (true, crate::settings::IdleSlot::Empty));
+            let at = SECTIONS.iter().position(|s| s.title == "Bilah tertutup").unwrap();
+            let (size, now) = ((974, 743), 5000.0);
+            for (k, opacity, glass) in [(1.0, 100, false), (1.25, 60, false), (1.5, 100, true)] {
+                a.change(|s| s.opacity_percent = opacity);
+                if glass {
+                    a.sample_glass();
+                }
+                let s = a.option_photo_of(at, 0.0, size, k).unwrap();
+                let draw = |a: &mut App, s: &Surface, sight: (f32, f32), part: bool| {
+                    let mut o = a.options.take().unwrap();
+                    o.eyes.face(sight.0, sight.1);
+                    o.slide = Anim::still(0.0);
+                    if part { assert!(a.as_demo(|a| o.draw_eyes(a, s, k, now).is_ok())) } else { assert!(a.draw_options(&mut o, s, k, now)) }
+                    let z = o.gaze.expect("matanya terlihat");
+                    assert!(z.part.w < size.0 as f32 / 4.0 && z.part.h < 80.0 * k, "{:?}", z.part);
+                    a.options = Some(o);
+                    crate::app::bmp(s)
+                };
+                let (ahead, aside) = (draw(a, &s, (0.0, 0.0), false), draw(a, &s, (-0.95, 0.9), true));
+                let (whole, again) = (Surface::new(size.0, size.1).unwrap(), Surface::new(size.0, size.1).unwrap());
+                assert!(ahead != aside, "lirikannya terlihat");
+                assert!(aside == draw(a, &whole, (-0.95, 0.9), false), "sama persis dengan menggambar seluruh jendelanya ({k})");
+                assert!(draw(a, &s, (0.95, -0.9), true) == draw(a, &again, (0.95, -0.9), false), "tanpa bekas lirikan sebelumnya ({k})");
+            }
+            // Kegiatan yang menggantikan matanya butuh tempat yang lebih lebar, jadi seluruh jendelanya digambar lagi.
+            let s = a.option_photo_of(at, 0.0, size, 1.0).unwrap();
+            let mut o = a.options.take().unwrap();
+            let wake = o.wake(now).unwrap();
+            a.set.center_slot = crate::settings::IdleSlot::Clock;
+            o.dirty = false;
+            assert!(a.as_demo(|a| o.draw_eyes(a, &s, 1.0, now).is_ok()) && o.dirty && o.gaze.is_none());
+            assert!(wake <= now + 140.0);
+            a.options = Some(o);
+            a.set.idle_eyes = false;
+            a.option_photo_of(at, 0.0, size, 1.0).unwrap();
+            assert!(a.options.as_ref().unwrap().gaze.is_none(), "tanpa mata, pratinjaunya kembali digambar sekali sedetik");
+        });
     }
     fn is(r: &Row, label: &str) -> bool {
         matches!(r, Row::Item(i) if i.label == label)
