@@ -1,11 +1,10 @@
-name: Rilis KCGNotch untuk Windows
+name: Rilis KCG Notch untuk Windows
 
-# Push tag kcgnotch-vX.Y.Z: jalankan tes, bangun .exe, lalu terbitkan di halaman Releases repo ini.
-# Dengan tag lama, hanzdeck-rust-vX.Y.Z, rilisnya juga memuat berkas bernama lama: HanzDeck Rust 0.2.0 hanya mengenali yang itu.
-# Tag vX.Y.Z milik versi C#, jadi awalannya sengaja berbeda.
+# Push tag vX.Y.Z: jalankan tes, bangun .exe, lalu terbitkan di halaman Releases repo ini.
+# Isi pesan commit yang ditandai menjadi daftar perubahannya.
 on:
   push:
-    tags: ["kcgnotch-v[0-9]+.[0-9]+.[0-9]+", "hanzdeck-rust-v[0-9]+.[0-9]+.[0-9]+"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions: {}
 
@@ -27,7 +26,7 @@ jobs:
 
       - name: Cocokkan versi dengan tag
         run: |
-          VERSION="${TAG##*-v}"
+          VERSION="${TAG#v}"
           grep -qx "version = \"$VERSION\"" Cargo.toml || { echo "::error::Tag $TAG tidak cocok dengan versi di Cargo.toml"; exit 1; }
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
@@ -44,18 +43,21 @@ jobs:
             echo "::error::Programnya masih butuh Visual C++ Redistributable"; exit 1
           fi
           mkdir rilis
-          cp target/release/kcgnotch.exe "rilis/KCGNotch-$VERSION-windows-x64.exe"
-          case "$TAG" in hanzdeck-*) cp target/release/kcgnotch.exe "rilis/HanzDeck-Rust-$VERSION-windows-x64.exe" ;; esac
+          cp target/release/kcgnotch.exe "rilis/KcgNotch-Rust-$VERSION-windows-x64.exe"
 
       - name: Terbitkan
         env:
           GH_TOKEN: ${{ github.token }}
+          PESAN: ${{ github.event.head_commit.message }}
         run: |
           cd rilis
-          FILE="KCGNotch-$VERSION-windows-x64.exe"
+          FILE="KcgNotch-Rust-$VERSION-windows-x64.exe"
           HASH=$(sha256sum "$FILE" | cut -d' ' -f1)
+          PERUBAHAN=$(printf '%s\n' "$PESAN" | tail -n +3 | sed '/^Co-Authored-By:/d')
           cat > ../catatan.md <<CATATAN
-          Notch ringan untuk Windows 10/11 (64-bit), ditulis dengan Rust. Dulu bernama HanzDeck Rust; berkas yang masih memakai nama itu isinya sama, dan hanya dipakai pembaruan otomatis dari versi lamanya.
+          Notch ringan untuk Windows 10/11 (64-bit), ditulis dengan Rust.
+
+          $PERUBAHAN
 
           Unduh \`$FILE\`, taruh di folder tetap, lalu klik dua kali. Tidak ada yang perlu dipasang. Programnya belum bertanda tangan digital; kalau SmartScreen muncul, klik **More info → Run anyway**.
 
@@ -63,5 +65,4 @@ jobs:
 
           SHA-256: \`$HASH\`
           CATATAN
-          # "Latest" tidak diberikan, karena repo ini juga memuat versi C#.
-          gh release create "$TAG" *.exe --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title "KCGNotch $VERSION" --notes-file ../catatan.md
+          gh release create "$TAG" "$FILE" --repo "$GITHUB_REPOSITORY" --verify-tag --latest --title "KCG Notch Rust $VERSION" --notes-file ../catatan.md

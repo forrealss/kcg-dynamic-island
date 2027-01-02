@@ -2,7 +2,7 @@ name: Uji KCG Notch
 
 on:
   push:
-    branches: [master, hanzdeck-rust]
+    branches: [master]
 
 permissions: {}
 

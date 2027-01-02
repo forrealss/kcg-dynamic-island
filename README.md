@@ -2,26 +2,50 @@
 
 Notch di tengah atas layar yang terbuka menjadi panel saat ditunjuk, ditambah Dock, bar atas, Menu Mulai, widget, dan perkakas lain. Untuk **Windows 10/11**, dengan versi beta untuk **Linux** dan **macOS**.
 
-KCG Notch adalah penulisan ulang [HanzDeck](https://github.com/forrealss/kcgnotch) (C# + WPF) dengan Rust supaya jauh lebih ringan. Di Windows hanya satu berkas `.exe` sekitar 5 MB, dengan RAM sekitar 40 MB saat hanya notch yang tampil, dan sekitar 75 MB dengan Dock, bar atas, Stage Manager, dan tiga widget menyala sekaligus.
+Ini versi Rust dari KCG Notch, penulisan ulang [versi C#](https://github.com/forrealss/kcgnotch) supaya jauh lebih ringan: satu berkas `.exe` 5 MB yang tidak perlu dipasang, dengan RAM 30 sampai 40 MB saat hanya notch yang tampil. Perbandingannya ada [di bawah](#dibanding-versi-c).
 
 <p align="center">
   <img src="docs/gambar/demo.gif" width="720" alt="Notch tertutup menampilkan jam, lirik, dan baterai, lalu terbuka dan berpindah ke Beranda, Hari ini, Pusat Kontrol, Musik, Kalender, Salat, Cuaca, dan Sistem">
 </p>
 
-> Dulu bernama **HanzDeck Rust**, jadi branch-nya masih `hanzdeck-rust`. Kode HanzDeck versi C# ada di branch [`master`](../../tree/master).
-
 ## Download
 
 | Komputer | Unduhan |
 |---|---|
-| **Windows 10/11** (64-bit) | [HanzDeck-Rust-0.2.0-windows-x64.exe](https://github.com/forrealss/kcg-notch-rust/releases/download/hanzdeck-rust-v0.2.0/HanzDeck-Rust-0.2.0-windows-x64.exe) |
-| **Linux** beta, Intel/AMD | [HanzDeck-Rust-0.2.0-linux-x64.tar.gz](https://github.com/forrealss/kcg-notch-rust/releases/download/hanzdeck-rust-beta-v0.2.0/HanzDeck-Rust-0.2.0-linux-x64.tar.gz) |
-| **Linux** beta, ARM | [HanzDeck-Rust-0.2.0-linux-arm64.tar.gz](https://github.com/forrealss/kcg-notch-rust/releases/download/hanzdeck-rust-beta-v0.2.0/HanzDeck-Rust-0.2.0-linux-arm64.tar.gz) |
-| **macOS 11** ke atas beta, Intel dan Apple Silicon | [HanzDeck-Rust-0.2.0-macos.zip](https://github.com/forrealss/kcg-notch-rust/releases/download/hanzdeck-rust-beta-v0.2.0/HanzDeck-Rust-0.2.0-macos.zip) |
-
-Berkas versi 0.2.0 masih memakai nama lama, HanzDeck. Nama KCG Notch muncul mulai versi berikutnya.
+| **Windows 10/11** (64-bit) | [KcgNotch-Rust-0.3.0-windows-x64.exe](https://github.com/forrealss/kcg-notch-rust/releases/download/v0.3.0/KcgNotch-Rust-0.3.0-windows-x64.exe) |
+| **Linux** beta, Intel/AMD | [KcgNotch-Rust-0.3.0-linux-x64.tar.gz](https://github.com/forrealss/kcg-notch-rust/releases/download/beta-v0.3.0/KcgNotch-Rust-0.3.0-linux-x64.tar.gz) |
+| **Linux** beta, ARM | [KcgNotch-Rust-0.3.0-linux-arm64.tar.gz](https://github.com/forrealss/kcg-notch-rust/releases/download/beta-v0.3.0/KcgNotch-Rust-0.3.0-linux-arm64.tar.gz) |
+| **macOS 11** ke atas beta, Intel dan Apple Silicon | [KcgNotch-Rust-0.3.0-macos.zip](https://github.com/forrealss/kcg-notch-rust/releases/download/beta-v0.3.0/KcgNotch-Rust-0.3.0-macos.zip) |
 
 Versi lain dan sidik SHA-256-nya ada di halaman [Releases](../../releases). Versi berikutnya ditawarkan dari dalam aplikasi.
+
+## Dibanding versi C#
+
+Tampilan, setelan, dan kelakuan kedua versi dibuat sama. Yang paling terasa bedanya ukuran dan RAM. Pilih versi Rust bila ingin yang ringan, dan versi C# bila butuh Spotlight atau pembaca layar.
+
+| | C# 1.8.0 | Rust 0.3.0 |
+|---|---|---|
+| Dibuat dengan | C#, .NET 10, dan WPF | Rust dan Direct2D |
+| Unduhan untuk Windows | pemasang 64 MB | satu `.exe` 5 MB, tanpa dipasang |
+| Setelah terpasang | 227 MB, 362 berkas | 5 MB, satu berkas |
+| RAM, hanya notch | **144 MB** | **33 MB** |
+| RAM, ditambah Dock, bar atas, Stage Manager, dan tiga widget | **192 MB** | **66 MB** |
+| Kedua keadaan itu di Task Manager | 31 dan 56 MB | 5 dan 18 MB |
+| Notch muncul setelah dibuka | 1,0 detik | 0,06 detik |
+| CPU saat didiamkan, hanya notch | 0,16% dari satu core | 0,08% dari satu core |
+| Sistem | Windows, dan beta untuk Linux | Windows, dan beta untuk Linux dan macOS |
+| Halaman notch, jenis widget, dan bahasa | 22, 17, dan 5 | sama |
+
+RAM, waktu buka, dan CPU diukur di mesin yang sama: Windows Server 2025 milik GitHub, tanpa kartu grafis, dengan [`uji/banding.ps1`](uji/banding.ps1). Angka RAM-nya termasuk pustaka Windows yang dipakai bersama aplikasi lain, sedangkan Task Manager hanya menghitung yang milik aplikasinya sendiri. Di laptopmu angkanya bisa berbeda.
+
+**Hanya ada di versi C#:**
+
+- **Spotlight**, kolom cari di tengah layar dengan `Alt+Spasi`, yang sejak 1.8.0 juga menggantikan Menu Mulai. Di sini pencariannya ada di halaman Cari.
+- Nama tombol untuk pembaca layar, dan petunjuk tombol saat dipilih dengan keyboard.
+
+**Hanya ada di versi Rust:** macOS (beta), serta Menu Mulai klasik dan selayar penuh.
+
+**Pindah dari versi C#?** Keduanya bisa dipasang berdampingan, tetapi buka salah satu saja supaya notch-nya tidak bertumpuk. Datanya terpisah. Setelan bisa dibawa lewat kode atau berkas di **Pengaturan → Umum**; tugas, catatan, kunci API, kalender langganan, dan sambungan Claude Code perlu dimasukkan lagi, dan cadangan dari versi C# belum bisa dipulihkan di sini.
 
 ## Cara pakai
 
@@ -54,11 +78,11 @@ Unduhannya 5 sampai 8 MB. Di mesin uji, RAM-nya sekitar 30 MB di Linux dan 85 MB
 ### Linux
 
 ```sh
-tar xzf HanzDeck-Rust-0.2.0-linux-x64.tar.gz
-./hanzdeck/pasang.sh
+tar xzf KcgNotch-Rust-0.3.0-linux-x64.tar.gz
+./kcgnotch/pasang.sh
 ```
 
-Pemasangannya hanya untuk pengguna ini, tanpa `sudo`. Bukanya dari menu aplikasi, menghapusnya dengan `./hanzdeck/pasang.sh --hapus`.
+Pemasangannya hanya untuk pengguna ini, tanpa `sudo`. Bukanya dari menu aplikasi, menghapusnya dengan `./kcgnotch/pasang.sh --hapus`.
 
 KCG Notch memakai X11. Di Wayland ia berjalan lewat XWayland, jadi letak mouse, pintasan global, dan jendela aplikasi hanya terbaca selama jendela XWayland yang dipakai. Di GNOME, ikonnya di panel butuh ekstensi AppIndicator (sudah ada di Ubuntu).
 
@@ -77,7 +101,7 @@ Sebagian fitur memakai program yang biasanya sudah terpasang. Yang tidak ada han
 
 ### macOS
 
-1. Buka berkas zip-nya, lalu pindahkan aplikasinya ke folder **Applications**.
+1. Buka berkas zip-nya, lalu pindahkan **KCG Notch** ke folder **Applications**.
 2. Programnya belum ditandatangani Apple, jadi saat pertama dibuka macOS menolaknya. Buka **Pengaturan Sistem → Privasi & Keamanan**, lalu klik **Buka Juga**.
 3. Ikonnya ada di bar menu. Klik kanan untuk membuka Pengaturan atau menutupnya.
 
@@ -130,7 +154,7 @@ Lainnya: tangkapan layar (daerah, layar penuh, atau menyalin teksnya), pratinjau
 
 ### Pengaturan
 
-Susunan, nama, dan perilakunya mengikuti HanzDeck versi C#. Tampilannya tersedia dalam bahasa Indonesia, Inggris, Melayu, Rusia, dan Spanyol, mengikuti bahasa Windows atau dipilih sendiri. Semuanya juga bisa dijalankan dengan keyboard: Tab, spasi, dan tombol panah.
+Susunan, nama, dan perilakunya mengikuti versi C#. Tampilannya tersedia dalam bahasa Indonesia, Inggris, Melayu, Rusia, dan Spanyol, mengikuti bahasa Windows atau dipilih sendiri. Semuanya juga bisa dijalankan dengan keyboard: Tab, spasi, dan tombol panah.
 
 Susunannya bisa dibagikan lewat berkas, atau lewat kode yang ditempel di obrolan. Kodenya bisa dipakai bolak-balik dengan versi C#, dan tidak memuat data pribadi.
 
@@ -138,15 +162,9 @@ Susunannya bisa dibagikan lewat berkas, atau lewat kode yang ditempel di obrolan
 
 Semua gambar memakai data dan ikon contoh.
 
-### Yang belum sama dengan versi C#
-
-- Nama tombol belum dikabarkan ke pembaca layar.
-- Kunci API, kalender langganan, dan sambungan Claude Code dari versi C# perlu dimasukkan lagi, karena kedua versi menyimpan datanya terpisah. Cadangan dari versi C# juga tidak bisa dipulihkan di sini.
-- Petunjuk tombol hanya muncul saat ditunjuk mouse, belum saat dipilih dengan keyboard.
-
 ## Data dan privasi
 
-- Tugas, catatan, dan pengaturan disimpan di `%LOCALAPPDATA%\KCG Notch`, terpisah dari versi C#. Di Linux di `~/.local/share/kcgnotch`, dan di macOS di `~/Library/Application Support/KCG Notch`. Data dari saat aplikasinya masih bernama HanzDeck Rust tetap dipakai di foldernya yang lama. Folder lain bisa dipilih dengan `--data <folder>`.
+- Tugas, catatan, dan pengaturan disimpan di `%LOCALAPPDATA%\KCG Notch Rust`, terpisah dari versi C#. Di Linux di `~/.local/share/kcgnotch-rust`, dan di macOS di `~/Library/Application Support/KCG Notch Rust`. Folder lain bisa dipilih dengan `--data <folder>`.
 - Jadwal salat dihitung di komputer, tanpa internet.
 - Kunci API dan alamat langganan kalender disimpan di Credential Manager Windows, Keychain macOS, atau keyring Linux, tidak di berkas pengaturan.
 - Datanya dicadangkan sekali sehari ke satu berkas ZIP, dan 14 yang terakhir disimpan. Kunci API dan alamat langganan kalender tidak ikut. Memulihkan dan mengganti foldernya ada di **Pengaturan → Umum**.
@@ -206,12 +224,12 @@ Jadwal salatnya diuji terhadap 20 jadwal resmi Kemenag: selisihnya paling banyak
 Naikkan `version` di `Cargo.toml` dan tautan di bagian [Download](#download), lalu push tag-nya. GitHub Actions menjalankan tes, membangun, dan menerbitkannya.
 
 ```powershell
-git tag kcgnotch-v0.3.0
-git push origin kcgnotch-v0.3.0
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
-Versi Linux dan macOS diterbitkan tersendiri sebagai prarilis, dengan tag `kcgnotch-beta-v0.3.0`. HanzDeck Rust 0.2.0 hanya mengenali tag lama, `hanzdeck-rust-v…` dan `hanzdeck-rust-beta-v…`; tag itu juga diterima, dan rilisnya ikut memuat berkas bernama lama.
+Versi Linux dan macOS diterbitkan tersendiri sebagai prarilis, dengan tag `beta-v0.3.0`. Isi pesan commit yang ditandai menjadi daftar perubahan di catatan rilisnya.
 
 ## Asal-usul
 
-Rancangan, ikon, dan data ujinya berasal dari [HanzDeck](https://github.com/forrealss/kcgnotch) oleh hanzhighmekaniq. Lisensi pustaka Rust yang dipakai ada di [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+Rancangan, ikon, dan data ujinya berasal dari [versi C#](https://github.com/forrealss/kcgnotch), yang dulu bernama HanzDeck, oleh hanzhighmekaniq. Salinan lama kode C#-nya ada di branch [`csharp`](../../tree/csharp). Lisensi pustaka Rust yang dipakai ada di [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

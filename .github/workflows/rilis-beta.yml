@@ -1,10 +1,10 @@
-name: Rilis beta KCGNotch untuk Linux dan macOS
+name: Rilis beta KCG Notch untuk Linux dan macOS
 
-# Push tag kcgnotch-beta-vX.Y.Z: uji, bangun, dan kemas di Linux dan macOS, lalu terbitkan bersama sebagai prarilis.
-# Dengan tag lama, hanzdeck-rust-beta-vX.Y.Z, rilisnya juga memuat program bernama lama: beta 0.2.0 hanya mengenali yang itu.
+# Push tag beta-vX.Y.Z: uji, bangun, dan kemas di Linux dan macOS, lalu terbitkan bersama sebagai prarilis.
+# Isi pesan commit yang ditandai menjadi daftar perubahannya.
 on:
   push:
-    tags: ["kcgnotch-beta-v[0-9]+.[0-9]+.[0-9]+", "hanzdeck-rust-beta-v[0-9]+.[0-9]+.[0-9]+"]
+    tags: ["beta-v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions: {}
 
@@ -22,7 +22,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          grep -qx "version = \"${TAG##*-v}\"" Cargo.toml || { echo "::error::Tag $TAG tidak cocok dengan versi di Cargo.toml"; exit 1; }
+          grep -qx "version = \"${TAG#beta-v}\"" Cargo.toml || { echo "::error::Tag $TAG tidak cocok dengan versi di Cargo.toml"; exit 1; }
 
   bangun:
     needs: cocokkan
@@ -45,22 +45,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          PESAN: ${{ github.event.head_commit.message }}
         run: |
           cd rilis
-          V="${TAG##*-v}"
-          case "$TAG" in hanzdeck-*) for f in kcgnotch-"$V"-*; do cp "$f" "hanzdeck${f#kcgnotch}"; done ;; esac
+          V="${TAG#beta-v}"
+          PERUBAHAN=$(printf '%s\n' "$PESAN" | tail -n +3 | sed '/^Co-Authored-By:/d')
           cat > ../catatan.md <<CATATAN
           Versi **beta** untuk Linux dan macOS. Sudah dijalankan dan diuji di mesin milik GitHub (Ubuntu, GNOME di Wayland, dan macOS 15), tetapi belum pernah dicoba di komputer sungguhan. Versi Windows ada di rilis tersendiri.
 
+          $PERUBAHAN
+
           | Komputer | Unduh |
           |---|---|
-          | Linux, prosesor Intel/AMD | \`KCGNotch-$V-linux-x64.tar.gz\` |
-          | Linux, prosesor ARM | \`KCGNotch-$V-linux-arm64.tar.gz\` |
-          | Mac, Intel maupun Apple Silicon | \`KCGNotch-$V-macos.zip\` |
+          | Linux, prosesor Intel/AMD | \`KcgNotch-Rust-$V-linux-x64.tar.gz\` |
+          | Linux, prosesor ARM | \`KcgNotch-Rust-$V-linux-arm64.tar.gz\` |
+          | Mac, Intel maupun Apple Silicon | \`KcgNotch-Rust-$V-macos.zip\` |
 
-          Berkas \`kcgnotch-$V-...\` dan \`hanzdeck-$V-...\` tanpa akhiran dipakai pembaruan otomatis; tidak perlu diunduh.
+          Berkas \`kcgnotch-rust-$V-...\` tanpa akhiran dipakai pembaruan otomatis; tidak perlu diunduh.
 
-          **Linux:** buka arsipnya, lalu jalankan \`./pasang.sh\` di dalamnya (tanpa sudo). **Mac:** pindahkan KCGNotch ke folder Applications. Programnya belum ditandatangani Apple, jadi saat pertama dibuka pilih **Pengaturan Sistem → Privasi & Keamanan → Buka Juga**.
+          **Linux:** buka arsipnya, lalu jalankan \`./pasang.sh\` di dalamnya (tanpa sudo). **Mac:** pindahkan KCG Notch ke folder Applications. Programnya belum ditandatangani Apple, jadi saat pertama dibuka pilih **Pengaturan Sistem → Privasi & Keamanan → Buka Juga**.
 
           Cara pakai dan yang belum ada: [README](https://github.com/${GITHUB_REPOSITORY}/blob/$TAG/README.md).
 
@@ -68,4 +71,4 @@ jobs:
           $(sha256sum *)
           \`\`\`
           CATATAN
-          gh release create "$TAG" * --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false --title "KCGNotch $V beta untuk Linux dan macOS" --notes-file ../catatan.md
+          gh release create "$TAG" * --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false --title "KCG Notch Rust $V beta untuk Linux dan macOS" --notes-file ../catatan.md
