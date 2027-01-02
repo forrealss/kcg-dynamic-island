@@ -17,6 +17,7 @@ pub mod film;
 mod hotkeys;
 pub mod icons;
 mod ioreport;
+mod night;
 pub mod keyboards;
 pub mod keyhook;
 pub mod keymap;

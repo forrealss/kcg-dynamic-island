@@ -233,6 +233,8 @@ pub struct App {
     pub power_menu: bool,
     pub armed: Option<(Daya, f64)>,
     pub hotspot: Option<bool>,
+    /// Cahaya malam sistemnya; None bila tidak tersedia.
+    pub night: Option<bool>,
     plugged: Option<bool>,
     warned: u8,
     adzan: Option<Sound>,
@@ -405,6 +407,7 @@ impl App {
             power_menu: false,
             armed: None,
             hotspot: None,
+            night: None,
             plugged: None,
             warned: 100,
             adzan: None,
@@ -2079,6 +2082,7 @@ impl App {
                 self.turn(Change::Airplane { wifi: on(self.wifi, w), bluetooth: on(self.bluetooth, b) });
             }
             Act::Hotspot(on) => self.turn(Change::Hotspot(on)),
+            Act::Night(on) => self.turn(Change::Night(on)),
             Act::Quiet(on) => {
                 self.set.quiet_mode = on;
                 self.save();
@@ -2303,8 +2307,8 @@ impl App {
                     self.brightness = b;
                 }
             }
-            News::Radios { wifi, bluetooth, network, hotspot, turned } => {
-                (self.wifi, self.bluetooth, self.network, self.hotspot) = (wifi, bluetooth, network, hotspot);
+            News::Radios { wifi, bluetooth, network, hotspot, night, turned } => {
+                (self.wifi, self.bluetooth, self.network, self.hotspot, self.night) = (wifi, bluetooth, network, hotspot, night);
                 if let Some((change, done)) = turned {
                     let module = pages::control::turned_by(change);
                     self.turning.retain(|m| *m != module);
@@ -2895,7 +2899,7 @@ impl App {
         self.cover = Some((Picture { w: 300, h: 300, pixels, id: 1 }, tone));
         self.track = Some(Track { app: "Spotify".into(), title: "Lagu Contoh yang Judulnya Cukup Panjang".into(), artist: "Penyanyi Contoh".into(), album: "Album Contoh".into(), playing: true, can_seek: true, can_next: true, can_previous: true, length: 245_000, position: 83_000, at: unix, rate: 1.0 });
         self.lyrics = lyrics::Lyrics::lrc("[01:10.00]Baris lirik sebelumnya\n[01:20.00]Ini baris yang sedang dinyanyikan\n[02:50.00]Lalu ini baris berikutnya").map_or(Found::Missing, Found::Ready);
-        (self.volume, self.brightness, self.wifi, self.bluetooth, self.hotspot, self.network) = (Some(0.64), Some(70), Some(true), Some(false), Some(false), "Rumah 5G".into());
+        (self.volume, self.brightness, self.wifi, self.bluetooth, self.hotspot, self.night, self.network) = (Some(0.64), Some(70), Some(true), Some(false), Some(false), Some(true), "Rumah 5G".into());
         if self.tasks.items.is_empty() {
             // Isinya selalu bahasa Indonesia, apa pun bahasa tampilannya.
             let _bahasa = lang::only("id");

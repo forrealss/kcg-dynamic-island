@@ -3,6 +3,7 @@ mod bus;
 mod chooser;
 mod desktop;
 mod entries;
+mod night;
 mod panel;
 mod scheme;
 mod tools;

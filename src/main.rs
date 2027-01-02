@@ -155,6 +155,7 @@ pub enum Act {
     Bluetooth(bool),
     Airplane(bool),
     Hotspot(bool),
+    Night(bool),
     Quiet(bool),
     Light(bool),
     WinKey(u16),

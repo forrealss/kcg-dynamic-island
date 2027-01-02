@@ -36,7 +36,7 @@ choices! {
     AlertDuration { Short, Normal, Long }
     AlertSound { None, Bell, Soft, Rise }
     PrayerSound { Tone, Takbir, File, None }
-    ControlModule { Wifi, Bluetooth, Hotspot, Airplane, Mute, Quiet, DarkMode, Lock, Capture, Power, Display, Sound, Music, Cast, Project }
+    ControlModule { Wifi, Bluetooth, Hotspot, Airplane, Mute, Quiet, DarkMode, Lock, Capture, Power, Display, Sound, Music, Cast, Project, NightLight }
     ControlSize { Small, Medium, Large }
     AppLanguage { Windows, Indonesian, Malay, English, Arabic, Russian, Spanish, Portuguese, Turkish, Polish }
     PartTheme { Same, Dark, Light }

@@ -38,6 +38,7 @@ pub fn module_name(m: ControlModule) -> &'static str {
         Music => "Musik",
         Cast => "Cast",
         Project => "Proyeksi",
+        NightLight => "Cahaya malam",
     }
 }
 
@@ -64,10 +65,15 @@ fn modules(a: &App) -> Vec<ControlModule> {
 /// Letak tiap modul: kolom, baris, dan lebarnya dalam satuan ubin. Yang tidak muat turun ke baris berikutnya.
 fn flow(modules: &[ControlModule], columns: usize) -> (Vec<(ControlModule, usize, usize, usize)>, usize) {
     let (mut all, mut column, mut row) = (vec![], 0, 0);
-    for m in modules {
-        let n = units(*m, columns);
+    for (i, m) in modules.iter().enumerate() {
+        let mut n = units(*m, columns);
         if column + n > columns {
             (column, row) = (0, row + 1);
+        }
+        // Di notch, musik mengalah satu ubin bila dengan begitu semua ubin kecil sesudahnya tetap sebaris.
+        let small = modules[i + 1..].iter().take_while(|m| units(**m, columns) == 1).count();
+        if *m == ControlModule::Music && columns == 6 && column + n + small == columns + 1 && small > 0 {
+            n -= 1;
         }
         all.push((*m, column, row, n));
         column += n;
@@ -126,6 +132,7 @@ fn about(m: ControlModule) -> &'static str {
         Power => "Tidur, mulai ulang, atau matikan",
         Cast => "Menampilkan layar ini di perangkat lain",
         Project => "Memilih tampilan saat memakai monitor kedua",
+        NightLight => "Night light: warna layar lebih hangat dan nyaman di mata",
         _ => "",
     }
 }
@@ -146,6 +153,7 @@ pub fn turned_by(c: Change) -> ControlModule {
         Change::Bluetooth(_) => ControlModule::Bluetooth,
         Change::Airplane { .. } => ControlModule::Airplane,
         Change::Hotspot(_) => ControlModule::Hotspot,
+        Change::Night(_) => ControlModule::NightLight,
     }
 }
 
@@ -158,6 +166,7 @@ fn module(a: &App, ui: &mut Ui, m: ControlModule, r: Rect) {
         Hotspot => a.hotspot.is_none(),
         Airplane => flying.is_none(),
         Mute => a.volume.is_none(),
+        NightLight => a.night.is_none(),
         _ => false,
     };
     let about = if missing { "Tidak tersedia di perangkat ini sekarang" } else { about(m) };
@@ -187,6 +196,7 @@ fn module(a: &App, ui: &mut Ui, m: ControlModule, r: Rect) {
         Power => tile("\u{E7E8}", None, Act::PowerMenu(true)),
         Cast => tile("\u{EC15}", None, Act::WinKey(0x4B)),
         Project => tile("\u{EBC6}", None, Act::Part("daftar", "proyeksi-pilih", 0)),
+        NightLight => tile("\u{F08C}", a.night, Act::Night(a.night != Some(true))),
         Display => slider(ui, r, "\u{E706}", a.brightness.map(|b| b as f32 / 100.0), Act::Brightness, Act::Open("ms-settings:display"), None),
         Sound => slider(ui, r, if a.muted { "\u{E74F}" } else { volume_icon(a.volume.unwrap_or(0.0)) }, a.volume, Act::Volume, Act::Part("daftar", "suara-pilih", 0), Some(a.muted)),
         Music => music(a, ui, r),
@@ -289,5 +299,10 @@ mod tests {
         assert!(all.iter().all(|(_, c, _, n)| c + n <= 6));
         assert_eq!(rows, 4);
         assert_eq!(flow(&[ControlModule::Music, ControlModule::Sound], 6).0[1], (ControlModule::Sound, 0, 1, 3));
+        // Tanpa cahaya malam, susunannya sama dengan versi C#; di panel samping musiknya selalu selebar panelnya.
+        use ControlModule::{Cast, Music, NightLight, Project, Sound};
+        let wide = |modules: &[ControlModule], columns| flow(modules, columns).0.iter().find(|m| m.0 == Music).map(|m| (m.1, m.2, m.3)).unwrap();
+        assert_eq!([wide(&[Music, Cast, Project], 6), wide(&[Music, Cast, Project, NightLight], 6)], [(0, 0, 4), (0, 0, 3)]);
+        assert_eq!([wide(&[Sound, Music, Cast, Project, NightLight], 6), wide(&[Music, NightLight], 4)], [(0, 1, 3), (0, 0, 4)]);
     }
 }

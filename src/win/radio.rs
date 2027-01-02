@@ -1,5 +1,6 @@
 //! Wi-Fi dan Bluetooth.
 pub use crate::shared::radio::*;
+use super::night;
 use crate::news::{Link, News};
 use windows::{
     Devices::Radios::{Radio, RadioAccessStatus, RadioKind, RadioState},
@@ -26,11 +27,12 @@ pub fn run(link: Link, change: Option<Change>) {
                     each(RadioKind::Bluetooth, bluetooth) && done
                 }
                 Change::Hotspot(on) => share(on).unwrap_or(false),
+                Change::Night(on) => night::set(on),
             };
             (c, done)
         });
         let state = |kind| all.iter().filter(|r| r.Kind().is_ok_and(|k| k == kind)).filter_map(|r| r.State().ok()).filter(|s| *s != RadioState::Disabled).map(|s| s == RadioState::On).reduce(|a, b| a || b);
-        link.send(News::Radios { wifi: state(RadioKind::WiFi), bluetooth: state(RadioKind::Bluetooth), network: network().map(|n| if n.wifi { n.name } else { String::new() }).unwrap_or_default(), hotspot: hotspot(), turned });
+        link.send(News::Radios { wifi: state(RadioKind::WiFi), bluetooth: state(RadioKind::Bluetooth), network: network().map(|n| if n.wifi { n.name } else { String::new() }).unwrap_or_default(), hotspot: hotspot(), night: night::on(), turned });
     });
 }
 

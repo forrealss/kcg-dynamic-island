@@ -822,7 +822,7 @@ mod shy {
             assert_eq!((a.wifi, &a.turning[..]), (Some(true), &[ControlModule::Airplane][..]), "ubinnya baru berganti setelah radionya benar-benar mati");
             a.act(Act::Airplane(true));
             assert_eq!(a.turning.len(), 1, "klik berikutnya diabaikan selama masih diubah");
-            let heard = |a: &mut App, wifi, c, done| a.heard(News::Radios { wifi: Some(wifi), bluetooth: Some(false), network: String::new(), hotspot: None, turned: Some((c, done)) }, 0.0);
+            let heard = |a: &mut App, wifi, c, done| a.heard(News::Radios { wifi: Some(wifi), bluetooth: Some(false), network: String::new(), hotspot: None, night: None, turned: Some((c, done)) }, 0.0);
             heard(a, false, Change::Airplane { wifi: Some(false), bluetooth: None }, true);
             assert!(a.turning.is_empty() && a.wifi == Some(false) && a.hud.is_none());
             a.act(Act::Wifi(true));
