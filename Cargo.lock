@@ -680,7 +680,7 @@ dependencies = [
 
 [[package]]
 name = "kcgnotch"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "block2",
  "cosmic-text",

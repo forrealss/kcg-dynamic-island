@@ -2,7 +2,7 @@
 
 Notch di tengah atas layar yang terbuka menjadi panel saat ditunjuk, ditambah Spotlight, Dock, bar atas, widget, dan perkakas lain. Untuk **Windows 10/11**, dengan versi beta untuk **Linux** dan **macOS**.
 
-Ini versi Rust dari KCG Notch, penulisan ulang [versi C#](https://github.com/forrealss/kcgnotch) supaya jauh lebih ringan: satu berkas `.exe` 5 MB yang tidak perlu dipasang, dengan RAM 30 sampai 40 MB saat hanya notch yang tampil. Perbandingannya ada [di bawah](#dibanding-versi-c).
+Ini versi Rust dari KCG Notch, penulisan ulang [versi C#](https://github.com/forrealss/kcgnotch) supaya jauh lebih ringan: satu berkas `.exe` 5 MB yang tidak perlu dipasang, dengan RAM 30 sampai 40 MB saat hanya notch yang tampil, atau 70 sampai 80 MB sesudah Spotlight dipakai. Perbandingannya ada [di bawah](#dibanding-versi-c).
 
 <p align="center">
   <img src="docs/gambar/demo.gif" width="720" alt="Notch tertutup menampilkan jam, lirik, dan baterai, lalu terbuka dan berpindah ke Beranda, Hari ini, Pusat Kontrol, Musik, Kalender, Salat, Cuaca, dan Sistem">
@@ -12,10 +12,10 @@ Ini versi Rust dari KCG Notch, penulisan ulang [versi C#](https://github.com/for
 
 | Komputer | Unduhan |
 |---|---|
-| **Windows 10/11** (64-bit) | [KcgNotch-Rust-0.3.0-windows-x64.exe](https://github.com/forrealss/kcg-notch-rust/releases/download/v0.3.0/KcgNotch-Rust-0.3.0-windows-x64.exe) |
-| **Linux** beta, Intel/AMD | [KcgNotch-Rust-0.3.0-linux-x64.tar.gz](https://github.com/forrealss/kcg-notch-rust/releases/download/beta-v0.3.0/KcgNotch-Rust-0.3.0-linux-x64.tar.gz) |
-| **Linux** beta, ARM | [KcgNotch-Rust-0.3.0-linux-arm64.tar.gz](https://github.com/forrealss/kcg-notch-rust/releases/download/beta-v0.3.0/KcgNotch-Rust-0.3.0-linux-arm64.tar.gz) |
-| **macOS 11** ke atas beta, Intel dan Apple Silicon | [KcgNotch-Rust-0.3.0-macos.zip](https://github.com/forrealss/kcg-notch-rust/releases/download/beta-v0.3.0/KcgNotch-Rust-0.3.0-macos.zip) |
+| **Windows 10/11** (64-bit) | [KcgNotch-Rust-0.4.0-windows-x64.exe](https://github.com/forrealss/kcg-notch-rust/releases/download/v0.4.0/KcgNotch-Rust-0.4.0-windows-x64.exe) |
+| **Linux** beta, Intel/AMD | [KcgNotch-Rust-0.4.0-linux-x64.tar.gz](https://github.com/forrealss/kcg-notch-rust/releases/download/beta-v0.4.0/KcgNotch-Rust-0.4.0-linux-x64.tar.gz) |
+| **Linux** beta, ARM | [KcgNotch-Rust-0.4.0-linux-arm64.tar.gz](https://github.com/forrealss/kcg-notch-rust/releases/download/beta-v0.4.0/KcgNotch-Rust-0.4.0-linux-arm64.tar.gz) |
+| **macOS 11** ke atas beta, Intel dan Apple Silicon | [KcgNotch-Rust-0.4.0-macos.zip](https://github.com/forrealss/kcg-notch-rust/releases/download/beta-v0.4.0/KcgNotch-Rust-0.4.0-macos.zip) |
 
 Versi lain dan sidik SHA-256-nya ada di halaman [Releases](../../releases). Versi berikutnya ditawarkan dari dalam aplikasi.
 
@@ -23,16 +23,17 @@ Versi lain dan sidik SHA-256-nya ada di halaman [Releases](../../releases). Vers
 
 Tampilan, setelan, dan kelakuan kedua versi dibuat sama. Yang paling terasa bedanya ukuran dan RAM. Pilih versi Rust bila ingin yang ringan, dan versi C# bila butuh pembaca layar.
 
-| | C# 1.8.0 | Rust 0.3.0 |
+| | C# 1.8.0 | Rust 0.4.0 |
 |---|---|---|
 | Dibuat dengan | C#, .NET 10, dan WPF | Rust dan Direct2D |
 | Unduhan untuk Windows | pemasang 64 MB | satu `.exe` 5 MB, tanpa dipasang |
 | Setelah terpasang | 227 MB, 362 berkas | 5 MB, satu berkas |
-| RAM, hanya notch | **144 MB** | **33 MB** |
-| RAM, ditambah Dock, bar atas, Stage Manager, dan tiga widget | **192 MB** | **66 MB** |
-| Kedua keadaan itu di Task Manager | 31 dan 56 MB | 5 dan 18 MB |
+| RAM, hanya notch | **158 MB** | **32 MB** |
+| RAM, hanya notch, sesudah Spotlight dipakai | **233 MB** | **72 MB** |
+| RAM, dengan Dock, bar atas, Stage Manager, dan tiga widget | **195 MB** | **66 MB** |
+| Ketiga keadaan itu di Task Manager | 43, 81, dan 59 MB | 5, 19, dan 18 MB |
 | Notch muncul setelah dibuka | 1,0 detik | 0,06 detik |
-| CPU saat didiamkan, hanya notch | 0,16% dari satu core | 0,08% dari satu core |
+| CPU saat didiamkan | paling banyak 0,7% dari satu core | paling banyak 0,5% dari satu core |
 | Sistem | Windows, dan beta untuk Linux | Windows, dan beta untuk Linux dan macOS |
 | Halaman notch, jenis widget, dan bahasa | 22, 17, dan 5 | sama |
 
@@ -41,8 +42,6 @@ RAM, waktu buka, dan CPU diukur di mesin yang sama: Windows Server 2025 milik Gi
 **Hanya ada di versi C#:** nama tombol untuk pembaca layar, dan petunjuk tombol saat dipilih dengan keyboard.
 
 **Hanya ada di versi Rust:** macOS (beta).
-
-Spotlight sudah ada di kode versi Rust, tetapi belum di 0.3.0: di sana tombol Mulai masih membuka Menu Mulai.
 
 **Pindah dari versi C#?** Keduanya bisa dipasang berdampingan, tetapi buka salah satu saja supaya notch-nya tidak bertumpuk. Datanya terpisah. Setelan bisa dibawa lewat kode atau berkas di **Pengaturan → Umum**; tugas, catatan, kunci API, kalender langganan, dan sambungan Claude Code perlu dimasukkan lagi, dan cadangan dari versi C# belum bisa dipulihkan di sini.
 
@@ -77,7 +76,7 @@ Unduhannya 5 sampai 8 MB. Di mesin uji, RAM-nya sekitar 30 MB di Linux dan 85 MB
 ### Linux
 
 ```sh
-tar xzf KcgNotch-Rust-0.3.0-linux-x64.tar.gz
+tar xzf KcgNotch-Rust-0.4.0-linux-x64.tar.gz
 ./kcgnotch/pasang.sh
 ```
 
@@ -233,7 +232,7 @@ cargo test
 | Volume, kecerahan, dan mulai saat masuk Windows; diubah sekejap lalu dikembalikan | `cargo test laptop -- --ignored` |
 | Memotret semua halaman dengan data contoh | isi `KCGNOTCH_FOTO` dengan folder tujuan, lalu `cargo test foto` |
 
-Di GitHub Actions, semua tes dijalankan di Windows, Linux, dan macOS. Di Linux dan macOS programnya juga dibuka sungguhan, dicoba dengan mouse tiruan, lalu dipotret (`uji/linux.sh` dan `uji/mac.sh`).
+Di GitHub Actions, semua tes dijalankan di Windows, Linux, dan macOS. Programnya juga dibuka sungguhan di ketiganya, dicoba dengan mouse dan keyboard tiruan, lalu dipotret (`uji/windows.ps1`, `uji/linux.sh`, dan `uji/mac.sh`). Setiap rilis dicoba sekali lagi sebagai pembaruan dari rilis sebelumnya.
 
 Jadwal salatnya diuji terhadap 20 jadwal resmi Kemenag: selisihnya paling banyak satu menit, atau dua menit untuk waktu terbit di dataran tinggi.
 
@@ -242,11 +241,11 @@ Jadwal salatnya diuji terhadap 20 jadwal resmi Kemenag: selisihnya paling banyak
 Naikkan `version` di `Cargo.toml` dan tautan di bagian [Download](#download), lalu push tag-nya. GitHub Actions menjalankan tes, membangun, dan menerbitkannya.
 
 ```powershell
-git tag v0.3.0
-git push origin v0.3.0
+git tag v0.4.0
+git push origin v0.4.0
 ```
 
-Versi Linux dan macOS diterbitkan tersendiri sebagai prarilis, dengan tag `beta-v0.3.0`. Isi pesan commit yang ditandai menjadi daftar perubahan di catatan rilisnya.
+Versi Linux dan macOS diterbitkan tersendiri sebagai prarilis, dengan tag `beta-v0.4.0`. Isi pesan commit yang ditandai menjadi daftar perubahan di catatan rilisnya.
 
 ## Asal-usul
 
