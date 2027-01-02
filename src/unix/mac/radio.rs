@@ -1,7 +1,7 @@
 //! Sakelar Wi-Fi dan Bluetooth. macOS tidak menyediakan sakelar hotspot untuk aplikasi.
 use super::{
     cfkit::{declared, private},
-    net, night, wifi,
+    net, wifi,
 };
 use crate::{
     news::{Link, News},
@@ -35,13 +35,12 @@ pub fn run(link: Link, change: Option<Change>) {
                         bluetooth.is_none_or(turn) && done
                     }
                     Change::Hotspot(_) => false,
-                    Change::Night(on) => night::set(on),
                 };
                 (c, done)
             });
             let tell = |bluetooth, turned| {
                 let network = wifi::joined().map(|w| w.name).unwrap_or_default();
-                link.send(News::Radios { wifi: wifi::power(), bluetooth, network, hotspot: None, night: night::on(), turned });
+                link.send(News::Radios { wifi: wifi::power(), bluetooth, network, hotspot: None, turned });
             };
             static LAST: Mutex<Option<(Instant, Option<bool>)>> = Mutex::new(None);
             let last = || LAST.lock().unwrap_or_else(|e| e.into_inner());

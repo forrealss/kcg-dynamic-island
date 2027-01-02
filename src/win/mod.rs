@@ -31,7 +31,7 @@ pub mod layer;
 pub mod live;
 pub mod media;
 pub mod net;
-mod night;
+pub mod night;
 pub mod outputs;
 pub mod places;
 pub mod program;

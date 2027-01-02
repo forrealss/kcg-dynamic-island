@@ -153,7 +153,6 @@ pub fn turned_by(c: Change) -> ControlModule {
         Change::Bluetooth(_) => ControlModule::Bluetooth,
         Change::Airplane { .. } => ControlModule::Airplane,
         Change::Hotspot(_) => ControlModule::Hotspot,
-        Change::Night(_) => ControlModule::NightLight,
     }
 }
 

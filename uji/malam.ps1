@@ -22,7 +22,8 @@ function Get-Windows {
 }
 function Push-Ubin {
     $k = [Layar]::Skala()
-    [Layar]::Ke([int]([Layar]::Lebar / 2), 3); Start-Sleep 2
+    [Layar]::Ke([int]([Layar]::Lebar / 2), 3)
+    $null = Wait-Sampai { (Get-Jendela $p.Id 'KCG Notch').Tinggi -gt 200 } 10; Start-Sleep 1
     [Layar]::Klik([int]([Layar]::Lebar / 2 + 237 * $k), [int](265 * $k)); Start-Sleep 2
 }
 
@@ -36,10 +37,11 @@ Test-Lulus 'halaman Night light milik Windows terbuka' (Wait-Sampai { (Get-Windo
 $p = Start-Process $Program -ArgumentList '--mulai', '--data', $data -PassThru
 Test-Lulus 'programnya jalan' (Wait-Sampai { Get-Jendela $p.Id 'KCG Notch' } 15)
 Start-Sleep 4
-foreach ($mau in 'menyala', 'mati', 'menyala', 'mati') {
+foreach ($kali in 1..4) {
+    $mau = if ((Get-Windows) -eq 'menyala') { 'mati' } else { 'menyala' }
     Get-Process WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force
-    Push-Ubin; Save-Layar "$Foto/40-malam-$mau.png"
-    Test-Lulus "ubinnya ditekan, dan menurut Windows cahaya malamnya $mau" (Wait-Sampai { (Get-Windows) -eq $mau } 8 300)
+    Push-Ubin; Save-Layar "$Foto/40-malam-$kali.png"
+    Test-Lulus "ubinnya ditekan ke-$kali, dan menurut Windows cahaya malamnya $mau" (Wait-Sampai { (Get-Windows) -eq $mau } 8 300)
     "   catatan: $(Get-Catatan)"
     [Layar]::Ke([int]([Layar]::Lebar / 2), 620); Start-Sleep 2
 }

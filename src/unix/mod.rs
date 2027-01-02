@@ -29,7 +29,7 @@ pub mod tone;
 pub mod window;
 pub mod wording;
 pub mod words;
-pub use os::{appbar, apps, appwindows, ask, audio, bluetooth, brightness, camera, capture, clip, drop, files, film, icons, keyboards, keyhook, net, notices, outputs, pdf, places, project, radio, senses, sensors, shell, shortcuts, snapshot, sound, speech, system, tray, user, vault, wallpaper, wifi};
+pub use os::{appbar, apps, appwindows, ask, audio, bluetooth, brightness, camera, capture, clip, drop, files, film, icons, keyboards, keyhook, net, night, notices, outputs, pdf, places, project, radio, senses, sensors, shell, shortcuts, snapshot, sound, speech, system, tray, user, vault, wallpaper, wifi};
 use os::{locale, pictures};
 
 /// COM hanya ada di Windows.

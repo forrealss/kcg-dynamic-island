@@ -3,7 +3,6 @@ use super::{
     bluetooth,
     bus::{self, Look, System},
     net::{self, NM, NM_PATH, WIRELESS},
-    night,
     system::text,
     wifi,
 };
@@ -29,7 +28,7 @@ pub fn run(link: Link, change: Option<Change>) {
         }
         let turned = change.map(|c| (c, turn(c)));
         let now = net::read();
-        link.send(News::Radios { wifi: wifi_on(), bluetooth: bluetooth_on(), network: if now.wifi { now.name } else { String::new() }, hotspot: hotspot(), night: night::on(), turned });
+        link.send(News::Radios { wifi: wifi_on(), bluetooth: bluetooth_on(), network: if now.wifi { now.name } else { String::new() }, hotspot: hotspot(), turned });
     });
 }
 /// Benar bila perangkatnya benar-benar berubah.
@@ -42,7 +41,6 @@ fn turn(c: Change) -> bool {
             bluetooth.is_none_or(set_bluetooth) && done
         }
         Change::Hotspot(on) => share(on).unwrap_or(false),
-        Change::Night(on) => night::set(on),
     }
 }
 /// Menunggu perangkatnya menyusul; salah bila tidak berubah juga.

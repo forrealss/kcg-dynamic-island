@@ -19,10 +19,10 @@ use crate::{
     pages,
     parts::{self, Call, Part},
     options::Options,
-    settings::{AlertDuration, AlertSound, NotchBackdrop, NotchStyle, Place, PrayerSound, Settings, Store, WorshipMode},
+    settings::{AlertDuration, AlertSound, ControlModule, NotchBackdrop, NotchStyle, Place, PrayerSound, Settings, Store, WorshipMode},
     theme::{BLUE, Color, Theme},
     ui::{Drawn, Hit, Scrolled, Ui},
-    win::{audio, brightness, icons, keys::{*}, media as player, radio::{self, Change}, shell, shell::Tray, sound::Sound, speech, system::{Reader, Stats}, tone, wallpaper, window::{self, Handle, Input, Monitor, Window}},
+    win::{audio, brightness, icons, keys::{*}, media as player, night, radio::{self, Change}, shell, shell::Tray, sound::Sound, speech, system::{Reader, Stats}, tone, wallpaper, window::{self, Handle, Input, Monitor, Window}},
 };
 #[cfg(test)]
 use crate::{core::media, settings::NotchTheme};
@@ -192,7 +192,7 @@ pub struct App {
     /// Tempat tombol mouse mulai ditekan, selama belum menjadi seretan.
     pressed_at: Option<(f32, f32)>,
     /// Ubin Pusat Kontrol yang perangkatnya sedang diubah, dan keadaan Wi-Fi serta Bluetooth sebelum mode pesawat.
-    pub turning: Vec<crate::settings::ControlModule>,
+    pub turning: Vec<ControlModule>,
     grounded: (Option<bool>, Option<bool>),
     drag: Option<Drag>,
     /// Batang gulir yang sedang diseret, dan letak mouse di pegangannya.
@@ -951,6 +951,7 @@ impl App {
                     None => self.screen = Some(brightness::start(self.link.clone())),
                 }
                 radio::run(self.link.clone(), None);
+                self.ask_night(None);
                 self.light = shell::light();
             }
             Page::Weather => self.ensure_weather(false),
@@ -1081,6 +1082,17 @@ impl App {
     }
     pub fn read_radios(&self) {
         radio::run(self.link.clone(), None);
+        self.ask_night(None);
+    }
+    /// Membaca cahaya malam, setelah mengubahnya bila diminta. Terpisah dari radionya, yang bisa butuh beberapa detik untuk dibaca.
+    fn ask_night(&self, to: Option<bool>) {
+        let link = self.link.clone();
+        if !cfg!(test) {
+            std::thread::spawn(move || {
+                let done = to.map(night::set);
+                link.send(News::Night(night::on(), done));
+            });
+        }
     }
     /// Mengubah radio dari ubinnya. Ubinnya baru berganti setelah perangkatnya benar-benar berubah, dan tidak menerima klik selama itu.
     fn turn(&mut self, c: Change) {
@@ -1088,6 +1100,14 @@ impl App {
         if !self.turning.contains(&module) {
             self.turning.push(module);
             self.change_radio(c);
+        }
+    }
+    /// Ubinnya menerima klik lagi, dan yang ditolak sistemnya dikabarkan.
+    fn turned(&mut self, module: ControlModule, done: bool, now: f64) {
+        self.turning.retain(|m| *m != module);
+        if !done {
+            let text = lang::f("Windows menolak mengubah {0}", &[&lang::t(pages::control::module_name(module))]);
+            self.show_hud(Hud { warn: true, ..Hud::text("\u{E783}", text) }, now);
         }
     }
     pub fn change_radio(&self, c: Change) {
@@ -2082,7 +2102,12 @@ impl App {
                 self.turn(Change::Airplane { wifi: on(self.wifi, w), bluetooth: on(self.bluetooth, b) });
             }
             Act::Hotspot(on) => self.turn(Change::Hotspot(on)),
-            Act::Night(on) => self.turn(Change::Night(on)),
+            Act::Night(on) => {
+                if !self.turning.contains(&ControlModule::NightLight) {
+                    self.turning.push(ControlModule::NightLight);
+                    self.ask_night(Some(on));
+                }
+            }
             Act::Quiet(on) => {
                 self.set.quiet_mode = on;
                 self.save();
@@ -2307,15 +2332,16 @@ impl App {
                     self.brightness = b;
                 }
             }
-            News::Radios { wifi, bluetooth, network, hotspot, night, turned } => {
-                (self.wifi, self.bluetooth, self.network, self.hotspot, self.night) = (wifi, bluetooth, network, hotspot, night);
+            News::Radios { wifi, bluetooth, network, hotspot, turned } => {
+                (self.wifi, self.bluetooth, self.network, self.hotspot) = (wifi, bluetooth, network, hotspot);
                 if let Some((change, done)) = turned {
-                    let module = pages::control::turned_by(change);
-                    self.turning.retain(|m| *m != module);
-                    if !done {
-                        let text = lang::f("Windows menolak mengubah {0}", &[&lang::t(pages::control::module_name(module))]);
-                        self.show_hud(Hud { warn: true, ..Hud::text("\u{E783}", text) }, now);
-                    }
+                    self.turned(pages::control::turned_by(change), done, now);
+                }
+            }
+            News::Night(on, done) => {
+                self.night = on;
+                if let Some(done) = done {
+                    self.turned(ControlModule::NightLight, done, now);
                 }
             }
             News::Network(n) => {
