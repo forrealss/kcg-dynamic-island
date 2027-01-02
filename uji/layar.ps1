@@ -33,9 +33,13 @@ public static class Layar
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern short VkKeyScanW(char huruf);
     [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint tombol, uint jenis);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int apa);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint apa, uint nilai, IntPtr isi, uint kabar);
 
     public static int Lebar { get { return GetSystemMetrics(0); } }
     public static int Tinggi { get { return GetSystemMetrics(1); } }
+
+    /// Pilihan "Efek animasi" di Pengaturan Windows, yang di server bawaannya mati. Program yang berjalan ikut dikabari.
+    public static void Animasi(bool nyala) { SystemParametersInfoW(0x1043, 0, new IntPtr(nyala ? 1 : 0), 3); }
 
     /// Jendela milik program ini yang sedang tampil, tanpa yang hanya beberapa piksel.
     public static List<Jendela> Milik(int proses)

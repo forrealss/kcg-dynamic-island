@@ -21,7 +21,7 @@ use crate::{
     win::{shell, window::{self as keys, Handle, Pane}},
 };
 pub use look::{Paper, SMALL, SWITCH, TALL, word};
-use look::{Look, thumb};
+use look::{Look, Watch, thumb};
 pub use sections::{Rows, SECTIONS, filled, least};
 use sort::Sort;
 use std::{borrow::Cow, cell::{Cell, RefCell}, rc::Rc};
@@ -325,6 +325,8 @@ pub struct Options {
     entries: Vec<Entry>,
     /// Bagian jendela tempat barisnya terlihat, dari atas ke bawah.
     room: (f32, f32),
+    /// Daerah yang tampilannya berubah selama ditunjuk, menurut gambar terakhirnya.
+    watch: Watch,
     /// Petunjuk untuk yang sedang ditunjuk mouse, dan yang terakhir diminta.
     tip: Option<(Rect, String)>,
     asked: Asked,
@@ -403,6 +405,7 @@ impl App {
             again: f64::MAX,
             eyes: Eyes::default(),
             gaze: None,
+            watch: Watch::default(),
             tip: None,
             asked: Asked::default(),
             at: None,
@@ -591,7 +594,9 @@ impl App {
             Pane::Move(x, y) => {
                 o.frame.track();
                 let m = at(x, y);
-                (o.mouse, o.dirty) = (Some(m), true);
+                // Yang ditahan dan menu yang terbuka mengikuti mouse; selain itu, cukup digambar ulang bila yang ditunjuk berganti.
+                o.dirty |= o.pressed.is_some() || o.pulled.is_some() || o.sort.is_some() || o.menu.is_some() || o.mouse.is_none_or(|was| o.watch.borrow().iter().any(|r| r.has(was) != r.has(m)));
+                o.mouse = Some(m);
                 let lifted = o.sort.as_ref().is_some_and(Sort::held);
                 keys::cursor_over(o.frame.hwnd, match o.hit(m) {
                     _ if lifted => keys::Shape::UpDown,
@@ -1266,6 +1271,35 @@ mod tests {
 
     fn rows(a: &App) -> Vec<Row> {
         a.option_rows()
+    }
+
+    #[test]
+    fn gerak_mouse_menggambar_ulang_hanya_bila_yang_ditunjuk_berganti() {
+        crate::parts::trial("tunjuk", |a| {
+            a.change(|s| (s.left_slot, s.right_slot) = (crate::settings::IdleSlot::Empty, crate::settings::IdleSlot::Empty));
+            let (size, mut still, mut drawn) = ((974, 743), 0, 0);
+            let shot = |a: &mut App| {
+                let (mut o, s) = (a.options.take().unwrap(), Surface::new(size.0, size.1).unwrap());
+                assert!(a.draw_options(&mut o, &s, 1.0, 5000.0));
+                a.options = Some(o);
+                crate::app::bmp(&s)
+            };
+            for title in ["Umum", "Tampilan", "Halaman", "Wallpaper"] {
+                a.option_photo_of(SECTIONS.iter().position(|s| s.title == title).unwrap(), 0.0, size, 1.0).unwrap();
+                let (k, mut last) = (a.options.as_ref().unwrap().frame.scale(), shot(a));
+                // Turun menyusuri daftar kiri, lalu naik menyusuri isi halamannya sampai ke tombol di kanannya.
+                for i in 0..20 {
+                    let (x, y) = if i < 6 { (120.0, 130.0 + i as f32 * 17.0) } else { (420.0 + (i - 6) as f32 * 38.0, 640.0 - (i - 6) as f32 * 31.0) };
+                    a.options.as_mut().unwrap().dirty = false;
+                    a.options_input(Pane::Move((x * k).round() as i32, (y * k).round() as i32));
+                    let dirty = a.options.as_ref().unwrap().dirty;
+                    let now = shot(a);
+                    assert!(dirty || now == last, "{title}: gambarnya berganti di {x}, {y}");
+                    (still, drawn, last) = (still + !dirty as u32, drawn + dirty as u32, now);
+                }
+            }
+            assert!(still >= 20 && drawn >= 20, "{still} gerakan tanpa menggambar, {drawn} dengan menggambar");
+        });
     }
 
     #[test]

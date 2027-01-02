@@ -242,6 +242,7 @@ impl Options {
         g.place(k, 0.0, 0.0);
         self.hits.clear();
         self.entries.clear();
+        self.watch.borrow_mut().clear();
         (self.again, self.gaze) = (f64::MAX, None);
         self.wide = s.w as f32 / k;
         let all = rect(0.0, 0.0, self.wide, s.h as f32 / k);
@@ -860,7 +861,7 @@ impl Options {
         }
     }
     fn paper<'a>(&self, g: &'a Gfx, look: &'a Look, k: f32, view: Rect) -> Paper<'a> {
-        Paper { g, look, px: Grid(k), mouse: self.mouse, pressed: self.pressed, focus: self.at.filter(|_| !self.quiet), view: Cell::new(view), tip: RefCell::default() }
+        Paper { g, look, px: Grid(k), mouse: self.mouse, pressed: self.pressed, focus: self.at.filter(|_| !self.quiet), view: Cell::new(view), tip: RefCell::default(), watch: self.watch.clone() }
     }
 
     /// Bentuk dan isi notch tertutup yang sebenarnya, di atas lengkung layar.

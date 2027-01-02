@@ -175,7 +175,11 @@ pub struct Paper<'a> {
     /// Bagian jendela yang sedang digambar; yang tergulir keluar tidak menanggapi mouse.
     pub(super) view: Cell<Rect>,
     pub(super) tip: RefCell<Option<(Rect, String)>>,
+    /// Semua daerah yang tampilannya berubah selama ditunjuk.
+    pub(super) watch: Watch,
 }
+/// Dicatat selama menggambar, supaya jendelanya tidak perlu digambar ulang setiap kali mouse bergerak.
+pub(super) type Watch = std::rc::Rc<RefCell<Vec<Rect>>>;
 
 impl Paper<'_> {
     /// Petunjuk yang muncul bila mouse diam di daerah ini.
@@ -190,7 +194,9 @@ impl Paper<'_> {
         r.bottom() > view.y && r.y < view.bottom()
     }
     pub fn over(&self, r: Rect) -> bool {
-        self.mouse.is_some_and(|m| r.has(m) && self.view.get().has(m))
+        let r = r.cross(&self.view.get());
+        self.watch.borrow_mut().push(r);
+        self.mouse.is_some_and(|m| r.has(m))
     }
     /// Sedang ditunjuk. Selama tombol mouse ditahan, hanya yang ditekan yang menanggapinya.
     fn lit(&self, r: Rect, hit: Hit) -> bool {

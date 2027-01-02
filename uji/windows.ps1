@@ -25,15 +25,24 @@ function Open-Spotlight([int[]]$tombol = @($Alt, $Spasi)) {
     Wait-Sampai { ($s = Spotlight) -and [Layar]::GetForegroundWindow() -eq $s.Alamat }
 }
 function Test-Tertutup { Wait-Sampai { -not (Spotlight) } }
+# Pemakaian prosesor, dalam persen satu inti, selama sekian detik sambil melakukan sesuatu.
+function Get-Beban([double]$detik, [scriptblock]$sambil = {}) {
+    $p.Refresh(); $awal = $p.TotalProcessorTime; $jam = [Diagnostics.Stopwatch]::StartNew()
+    while ($jam.Elapsed.TotalSeconds -lt $detik) { & $sambil $jam.Elapsed.TotalSeconds; Start-Sleep -Milliseconds 15 }
+    $p.Refresh(); ($p.TotalProcessorTime - $awal).TotalSeconds / $jam.Elapsed.TotalSeconds * 100
+}
+$tengah = [int]([Layar]::Lebar / 2)
 
 "mesin: $((Get-CimInstance Win32_OperatingSystem).Caption), layar $([Layar]::Lebar)x$([Layar]::Tinggi)"
 (New-Object -ComObject Shell.Application).MinimizeAll()
+[Layar]::Animasi($true)
 $p = Start-Process $Program -ArgumentList '--mulai', '--data', $data -PassThru
 Test-Lulus 'programnya jalan' (Wait-Sampai { Notch } 15)
 Start-Sleep 4; Show-Foto '01-tertutup'
 [Layar]::Ke([int]([Layar]::Lebar / 2), 3)
 Test-Lulus 'notch terbuka saat ditunjuk' (Wait-Sampai { (Notch).Tinggi -gt 150 })
 Start-Sleep 1; Show-Foto '02-terbuka'
+'CPU saat mouse berputar di atas notch yang terbuka: {0:n1}%' -f (Get-Beban 3 { param($t) [Layar]::Ke([int]($tengah + 180 * [math]::Cos($t * 3)), [int](110 + 50 * [math]::Sin($t * 2))) })
 [Layar]::Ke([int]([Layar]::Lebar / 2), 500)
 Test-Lulus 'notch tertutup saat ditinggalkan' (Wait-Sampai { (Notch).Tinggi -lt 150 })
 
@@ -91,21 +100,16 @@ if ($dock) {
     Test-Lulus 'tombol Mulai di Dock membuka Spotlight' (Spotlight)
     Start-Sleep 1; Show-Foto '16-tombol-mulai'
     [Layar]::Tekan($Esc); $null = Test-Tertutup
+    'CPU saat mouse bolak-balik di atas Dock: {0:n1}%' -f (Get-Beban 3 { param($t) [Layar]::Ke([int]($dock.Letak.Kiri + $dock.Lebar * (0.5 + 0.4 * [math]::Sin($t * 3))), $dock.Letak.Bawah - 34) })
 }
 
-# Memori dan pemakaian prosesor selama didiamkan.
-function Get-Beban([double]$detik, [scriptblock]$sambil = {}) {
-    $p.Refresh(); $awal = $p.TotalProcessorTime; $jam = [Diagnostics.Stopwatch]::StartNew()
-    while ($jam.Elapsed.TotalSeconds -lt $detik) { & $sambil $jam.Elapsed.TotalSeconds; Start-Sleep -Milliseconds 15 }
-    $p.Refresh(); ($p.TotalProcessorTime - $awal).TotalSeconds / $jam.Elapsed.TotalSeconds * 100
-}
 function Stop-Notch {
     $tutup = Start-Process $Program -ArgumentList '--tutup', '--data', $data -Wait -PassThru
     Test-Lulus 'bisa ditutup dari luar' ($tutup.ExitCode -eq 2 -and $p.WaitForExit(5000))
     Test-Lulus 'tidak ada galat yang dicatat' (-not (Test-Path "$data/galat.txt"))
     Get-Content "$data/galat.txt" -ErrorAction SilentlyContinue | Select-Object -First 40
 }
-$tengah = [int]([Layar]::Lebar / 2)
+# Memori dan pemakaian prosesor selama didiamkan.
 [Layar]::Ke($tengah, 400); Start-Sleep 5
 $beban = Get-Beban 10
 'RAM {0:n0} MB, CPU {1:n1}% dari satu inti saat diam' -f ($p.WorkingSet64 / 1MB), $beban
@@ -131,9 +135,12 @@ function Get-Putih([int]$x, [int]$y, [int]$lebar, [int]$tinggi) {
 function Get-Mata { Get-Putih ($tengah - 45) 2 90 30 }
 # Isi tengahnya berganti dalam sedetik, seperti hitungan mundur.
 function Test-Berganti { $awal = (Get-Mata).Sidik; Start-Sleep -Milliseconds 1300; $awal -ne (Get-Mata).Sidik }
+[Layar]::Animasi($false); [Layar]::Ke(40, 400)
 $p = Start-Process $Program -ArgumentList '--mulai', '--data', $data -PassThru
 Test-Lulus 'salinan yang bermata jalan' (Wait-Sampai { Notch } 15)
 Start-Sleep 3
+Test-Lulus 'matanya tampil, dan diam selama animasi Windows mati' ((Get-Mata).Banyak -gt 150 -and [math]::Abs((Get-Mata).Letak) -lt 1)
+[Layar]::Animasi($true); Start-Sleep 1
 foreach ($sisi in @{ Nama = 'kiri'; Arah = -1 }, @{ Nama = 'kanan'; Arah = 1 }) {
     [Layar]::Ke($tengah + $sisi.Arah * ($tengah - 40), 400)
     Test-Lulus "matanya melirik ke $($sisi.Nama)" (Wait-Sampai { $sisi.Arah * (Get-Mata).Letak -gt 4 })
