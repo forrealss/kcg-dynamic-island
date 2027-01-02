@@ -631,11 +631,12 @@ impl View {
             self.send(x, d.gc, pix, s, (left, top, w, h), opacity);
         }
         let _ = x.conn.change_window_attributes(self.id, &ChangeWindowAttributesAux::new().background_pixmap(pix));
-        if part.is_none() && !self.kind.framed() {
-            self.cut(d, s);
-        }
         if before != (l, t, s.w, s.h) && !self.kind.framed() {
             let _ = x.conn.configure_window(self.id, &ConfigureWindowAux::new().x(l).y(t).width(s.w as u32).height(s.h as u32));
+        }
+        // Sesudah ukurannya: GNOME memotong daerah kliknya dengan ukuran jendela yang ia ketahui saat itu, dan tidak menghitungnya lagi.
+        if part.is_none() && !self.kind.framed() {
+            self.cut(d, s);
         }
         let _ = x.conn.clear_area(false, self.id, left as i16, top as i16, w.max(0) as u16, h.max(0) as u16);
         let _ = x.conn.flush();
