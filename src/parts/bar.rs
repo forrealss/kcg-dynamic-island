@@ -1,6 +1,8 @@
 //! Bar tipis di atas layar, di balik notch: satu untuk tiap layar.
 use super::{
-    Part, glass,
+    Part,
+    calls::Calls,
+    glass,
     glass::Glass,
     running::Running,
     status::{self, Here, Status, Strip},
@@ -159,7 +161,7 @@ impl View {
         let (x, y) = window::cursor();
         let (m, shared) = (&self.monitor, self.shared(a));
         let here = x >= m.left && x < m.left + m.w;
-        let hold = a.flyout_open() || a.menu_open() || a.load_on(&m.device) || a.shade_on(&m.device) || shared && a.keeps_bar(now);
+        let hold = a.part::<Calls>().is_some_and(|c| c.notice(now)) || a.flyout_open() || a.menu_open() || a.load_on(&m.device) || a.shade_on(&m.device) || shared && a.keeps_bar(now);
         let distance = if here { (y - m.roof).max(0) as f32 / m.dpi } else { -1.0 };
         let hide = (a.set.bar_auto_hide || self.maximized) && !self.hover.update(now, distance, a.set.bar_height as f32, hold);
         if shared {
@@ -464,7 +466,7 @@ mod tests {
 
     #[test]
     fn tanda_panggilan_bisa_ditekan_dan_tidak_pernah_terpotong() {
-        use crate::{parts::calls::{Calls, Sign}, win::live::Ask};
+        use crate::{parts::calls::Sign, win::live::Ask};
         crate::parts::trial("bar-panggilan", |a| {
             let (to, from) = std::sync::mpsc::channel();
             // Layar kecil dengan semua ikon yang mungkin dipasang.

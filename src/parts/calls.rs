@@ -23,6 +23,8 @@ pub enum Sign {
     Mic,
 }
 
+/// Lama bar yang bersembunyi muncul sendiri begitu ada tanda baru.
+const NOTICE: f64 = 3500.0;
 /// Lama tandanya redup selagi aplikasinya diminta berhenti, bila tidak ada jawaban.
 const PATIENCE: f64 = 8000.0;
 
@@ -33,6 +35,8 @@ pub struct Calls {
     busy: Option<(Sign, f64)>,
     /// Sampai kapan klik kedua menutup aplikasinya.
     sure: f64,
+    /// Sampai kapan bar yang bersembunyi ikut terlihat.
+    fresh: f64,
 }
 
 /// Bar atasnya disusun lagi.
@@ -64,6 +68,10 @@ impl Calls {
             Sign::Mic if n.hushed => f("Mic dimatikan di {0}. Klik untuk menghidupkan.", &[&name(&n.call)]),
             Sign::Mic => f("Mic dipakai {0}. Klik untuk mematikan mic.", &[&names(&n.mic)]),
         }
+    }
+    /// Baru saja ada yang mulai memakai mic, kamera, atau layarnya, jadi bar yang bersembunyi perlu terlihat sebentar.
+    pub fn notice(&self, now: f64) -> bool {
+        now < self.fresh
     }
     /// Tidak ada suara yang keluar: dimatikan di Windows, di dalam aplikasinya, atau mic-nya memang sedang dilepas.
     pub fn silent(&self) -> bool {
@@ -197,7 +205,13 @@ impl Part for Calls {
             }
         };
         match news {
-            Heard::Now(n) => self.now = n,
+            Heard::Now(n) => {
+                let before = self.signs();
+                self.now = n;
+                if self.signs().iter().any(|s| !before.contains(s)) {
+                    self.fresh = now + NOTICE;
+                }
+            }
             Heard::Tried(what, done) => {
                 self.busy = None;
                 let hud = match (&what, done) {
@@ -279,7 +293,12 @@ mod tests {
             press(a, "tutup", 9500.0);
             assert_eq!(sent(&from), Some(Stop::Close(who("Discord"))));
             let version = a.part::<Status>().unwrap().version;
-            heard(a, Heard::Now(Live::default()), 9600.0);
+            let notice = |a: &App, now: f64| a.part::<Calls>().unwrap().notice(now);
+            heard(a, Heard::Now(Live { mic: vec![who("Discord")], camera: vec![who("Discord")], ..Default::default() }), 9550.0);
+            assert!(notice(a, 9600.0) && !notice(a, 9550.0 + NOTICE), "kamera yang baru menyala memunculkan bar yang bersembunyi");
+            heard(a, Heard::Now(Live { mic: vec![who("Discord")], ..Default::default() }), 20_000.0);
+            assert!(!notice(a, 20_001.0), "yang berhenti tidak");
+            heard(a, Heard::Now(Live::default()), 20_100.0);
             assert!(a.part::<Calls>().unwrap().signs().is_empty() && a.part::<Status>().unwrap().version > version, "barnya ikut disusun lagi");
             press(a, "akhiri", 9700.0);
             assert!(sent(&from).is_none(), "tanpa panggilan tidak ada yang diakhiri");
