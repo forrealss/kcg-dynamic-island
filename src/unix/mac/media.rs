@@ -1,7 +1,7 @@
 //! Lagu yang sedang diputar.
 //!
 //! Sejak macOS 15.4, MediaRemote (yang mengenal semua pemutar, seperti Pusat Kontrol) hanya menjawab program milik macOS sendiri.
-//! Jadi yang mendengarkannya `osascript` bawaan macOS dengan naskah media.js, satu proses selama KCGNotch hidup dan tanpa izin apa pun.
+//! Jadi yang mendengarkannya `osascript` bawaan macOS dengan naskah media.js, satu proses selama KCG Notch hidup dan tanpa izin apa pun.
 //! Bila itu pun suatu saat ditutup, dipakai kabar yang disiarkan Music dan Spotify, dan keduanya ditanyai lewat Apple event.
 use super::cfkit::{Dict, dict, number, private, text};
 use crate::{
@@ -94,8 +94,8 @@ pub fn start(link: Link) -> Sender<Ask> {
     }
     if let Some(center) = CFNotificationCenter::distributed_center() {
         for name in ["com.apple.Music.playerInfo", "com.spotify.client.PlaybackStateChanged"] {
-            // Tanpa pilihan terakhir ini, kabarnya ditahan selama KCGNotch bukan aplikasi yang sedang aktif.
-            unsafe { center.add_observer(c"HanzDeck".as_ptr().cast(), Some(played), Some(&CFString::from_str(name)), null(), CFNotificationSuspensionBehavior::DeliverImmediately) };
+            // Tanpa pilihan terakhir ini, kabarnya ditahan selama KCG Notch bukan aplikasi yang sedang aktif.
+            unsafe { center.add_observer(c"KCG Notch".as_ptr().cast(), Some(played), Some(&CFString::from_str(name)), null(), CFNotificationSuspensionBehavior::DeliverImmediately) };
         }
     }
     std::thread::spawn(listen);
@@ -105,7 +105,7 @@ pub fn start(link: Link) -> Sender<Ask> {
 
 // ---------------------------------------------------------------- sumbernya
 
-/// Menjalankan media.js dan mencatat yang ditulisnya. Naskahnya berhenti sendiri begitu KCGNotch tidak ada lagi.
+/// Menjalankan media.js dan mencatat yang ditulisnya. Naskahnya berhenti sendiri begitu KCG Notch tidak ada lagi.
 fn listen() {
     loop {
         let start = Instant::now();
@@ -319,7 +319,7 @@ fn picture(bytes: &[u8]) -> Option<(Picture, Color)> {
 
 // ---------------------------------------------------------------- Apple event ke Music dan Spotify
 
-/// Menanyai atau menyuruh pemutarnya lewat Apple event. Pertama kalinya, macOS menanyakan ke pengguna apakah KCGNotch boleh
+/// Menanyai atau menyuruh pemutarnya lewat Apple event. Pertama kalinya, macOS menanyakan ke pengguna apakah KCG Notch boleh
 /// mengendalikannya. Pemutar yang sudah ditutup tidak boleh ikut terbuka lagi, jadi diperiksa dulu.
 fn script(player: &str, what: &str) -> Option<String> {
     program::output("osascript", &["-l", "JavaScript", "-e", &format!("const a = Application('{player}'); a.running() ? (a.{what}) : null")])

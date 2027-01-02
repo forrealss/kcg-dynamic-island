@@ -6,7 +6,7 @@ use std::{io::Write, process::Stdio, thread::sleep, time::Duration};
 fn engine() -> Option<&'static str> {
     tools::first(&["espeak-ng", "espeak", "spd-say"])
 }
-/// Ada suara terpasang untuk bahasa ini, misalnya "id". Keduanya mengenal semua bahasa KCGNotch.
+/// Ada suara terpasang untuk bahasa ini, misalnya "id". Keduanya mengenal semua bahasa KCG Notch.
 pub fn has(_language: &str) -> bool {
     engine().is_some()
 }

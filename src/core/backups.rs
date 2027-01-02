@@ -23,7 +23,7 @@ use std::{
 /// Cadangan yang disimpan; yang lebih tua dihapus.
 pub const KEEP: usize = 14;
 /// Berbeda dari versi C#, supaya keduanya bisa memakai folder yang sama tanpa saling menghapus.
-const PREFIX: &str = "KCGNotch ";
+const PREFIX: &str = "KCG Notch Rust ";
 /// Dari sebelum aplikasinya berganti nama; cadangannya tetap dikenali.
 const OLD_PREFIX: &str = "HanzDeck Rust ";
 const SETTINGS: &str = "pengaturan.json";
@@ -95,7 +95,7 @@ fn time_of(name: &str) -> Option<i64> {
     (stamp(at) == text).then_some(at)
 }
 
-/// Terbaru lebih dulu. Hanya berkas yang namanya dibuat KCGNotch ini yang dihitung.
+/// Terbaru lebih dulu. Hanya berkas yang namanya dibuat KCG Notch ini yang dihitung.
 pub fn list(folder: &Path) -> Vec<Backup> {
     let Ok(files) = fs::read_dir(folder) else { return vec![] };
     let mut all: Vec<Backup> = files
@@ -186,7 +186,7 @@ pub enum Refusal {
     Other,
 }
 
-/// Membuka cadangan ke folder tunggu. Datanya sedang dipakai, jadi baru ditukar oleh `apply` saat KCGNotch dimulai lagi.
+/// Membuka cadangan ke folder tunggu. Datanya sedang dipakai, jadi baru ditukar oleh `apply` saat KCG Notch dimulai lagi.
 /// Yang ditolak tidak mengubah apa pun.
 pub fn prepare(data: &Path, file: &Path) -> Result<(), Refusal> {
     let done = unpack(&data.join(WAITING), file);
@@ -304,7 +304,7 @@ mod tests {
     struct Dir(PathBuf);
     impl Dir {
         fn new(name: &str) -> Dir {
-            let p = std::env::temp_dir().join(format!("hanzdeck-arsip-{name}-{}", std::process::id()));
+            let p = std::env::temp_dir().join(format!("kcgnotch-arsip-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&p);
             fs::create_dir_all(&p).unwrap();
             let d = Dir(p);
@@ -381,7 +381,7 @@ mod tests {
         let secrets = Secrets::of(&d.0);
         assert!(secrets.write("ai/Claude", "RAHASIA-KUNCI") && secrets.write("kalender/a1b2", "https://contoh.test/RAHASIA-ALAMAT.ics"));
         let b = d.back_up(NOW);
-        assert_eq!((b.path.file_name().unwrap().to_str().unwrap(), b.at, list(&d.safe())), ("KCGNotch 2026-12-24 140500.zip", NOW, vec![b.clone()]));
+        assert_eq!((b.path.file_name().unwrap().to_str().unwrap(), b.at, list(&d.safe())), ("KCG Notch Rust 2026-12-24 140500.zip", NOW, vec![b.clone()]));
         let all = contents(&b);
         let names: Vec<&str> = all.iter().map(|x| x.0.as_str()).collect();
         assert_eq!(names, ["pengaturan.json", "tugas.json", "catatan.json", "uang.json", "air.json", "baterai.json", "pengingat.json", "rak.json", "waktu.json", "naskah.txt", "kalender/a1b2.ics", KERJA]);
@@ -416,7 +416,7 @@ mod tests {
     fn yang_tertua_dibuang_dan_berkas_orang_lain_tidak_disentuh() {
         let d = Dir::new("putar");
         // Foto pengguna, dan cadangan versi C# di folder yang sama.
-        let others = ["HanzDeck foto liburan.zip", "HanzDeck 2020-01-01 120000.zip", "HanzDeck Rust 2020-13-01 120000.zip", "HanzDeck Rust 2020-01-01 120000.zip.bak"];
+        let others = ["KCG Notch foto liburan.zip", "KCG Notch 2020-01-01 120000.zip", "HanzDeck 2020-01-01 120000.zip", "HanzDeck Rust 2020-13-01 120000.zip", "HanzDeck Rust 2020-01-01 120000.zip.bak"];
         others.iter().for_each(|n| d.put(&format!("cadangan/{n}"), "milik orang lain"));
         (0..KEEP as i64 + 3).for_each(|i| drop(d.back_up(NOW + i * DAY)));
         let all = list(&d.safe());
@@ -481,7 +481,7 @@ mod tests {
             ("setelan rusak", &pack(&[(SETTINGS, "[]")]), Refusal::Broken),
             ("versi C#", &pack(&[(OTHER, "SQLite format 3"), (SETTINGS, &settings)]), Refusal::Other),
         ];
-        let bad = std::env::temp_dir().join(format!("hanzdeck-bukan-cadangan-{}.zip", std::process::id()));
+        let bad = std::env::temp_dir().join(format!("kcgnotch-bukan-cadangan-{}.zip", std::process::id()));
         for (name, bytes, why) in cases {
             fs::write(&bad, bytes).unwrap();
             assert_eq!(prepare(&d.0, &bad), Err(why), "{name}");

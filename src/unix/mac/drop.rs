@@ -1,4 +1,4 @@
-//! Berkas yang diseret ke jendela KCGNotch, dan dari sana ke aplikasi lain.
+//! Berkas yang diseret ke jendela KCG Notch, dan dari sana ke aplikasi lain.
 pub use crate::shared::drop::*;
 use super::{
     clip,

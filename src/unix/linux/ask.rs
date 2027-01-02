@@ -21,7 +21,7 @@ pub enum Mark {
     Info,
     Warning,
 }
-const TITLE: &str = "KCGNotch";
+const TITLE: &str = "KCG Notch";
 
 /// Memberi tahu sesuatu.
 pub fn tell(_owner: isize, text: &str, mark: Mark) {
@@ -38,11 +38,11 @@ pub fn agree(_owner: isize, text: &str) -> bool {
     let kdialog = ["--title", TITLE, "--yesno", text].map(str::to_owned);
     show(&zenity, &kdialog).is_some_and(|a| a.0 == 0)
 }
-/// Notifikasi desktop milik KCGNotch.
+/// Notifikasi desktop milik KCG Notch.
 pub(super) fn notify(title: &str, text: &str) {
-    let hints: HashMap<&str, Value> = [("desktop-entry", Value::from("hanzdeck"))].into();
+    let hints: HashMap<&str, Value> = [("desktop-entry", Value::from("kcgnotch-rust"))].into();
     let none: Vec<&str> = vec![];
-    bus::send(Session, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", &(TITLE, 0u32, "hanzdeck", title, text, none, hints, -1i32));
+    bus::send(Session, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", &(TITLE, 0u32, "kcgnotch-rust", title, text, none, hints, -1i32));
 }
 
 /// Kode keluar dan isi jawaban dialognya, atau None bila tidak ada program yang bisa menampilkannya.
@@ -50,7 +50,7 @@ pub(super) fn show(zenity: &[String], kdialog: &[String]) -> Option<(i32, String
     let names = if desktop::now() == desktop::Kde { ["kdialog", "zenity", "qarma", "matedialog"] } else { ["zenity", "qarma", "matedialog", "kdialog"] };
     let name = tools::first(&names)?;
     let mut c = tools::plain(name)?;
-    // Tombolnya memakai bahasa KCGNotch, bukan bahasa desktopnya.
+    // Tombolnya memakai bahasa KCG Notch, bukan bahasa desktopnya.
     tools::tie(c.args(if name == "kdialog" { kdialog } else { zenity }).env("LANGUAGE", code()).stdout(Stdio::piped()));
     let mut child = c.spawn().ok()?;
     let mut out = child.stdout.take()?;
@@ -63,7 +63,7 @@ pub(super) fn show(zenity: &[String], kdialog: &[String]) -> Option<(i32, String
     let text = wait(&from).unwrap_or_default();
     Some((child.wait().ok().and_then(|s| s.code()).unwrap_or(1), text))
 }
-/// Menunggu jawaban tanpa membuat jendela KCGNotch tampak macet. Yang diklik dan diketik selama dialognya terbuka dibuang, seperti
+/// Menunggu jawaban tanpa membuat jendela KCG Notch tampak macet. Yang diklik dan diketik selama dialognya terbuka dibuang, seperti
 /// jendela yang terkunci oleh dialognya di Windows.
 pub(super) fn wait<T>(from: &Receiver<T>) -> Option<T> {
     // Kejadian jendela hanya milik thread utama.

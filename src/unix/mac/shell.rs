@@ -39,7 +39,7 @@ impl Tray {
                 let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSSquareStatusItemLength);
                 if let Some(b) = item.button(d.mtm) {
                     b.setImage(mark().as_deref());
-                    b.setToolTip(Some(&ns("KCGNotch")));
+                    b.setToolTip(Some(&ns("KCG Notch")));
                     unsafe {
                         b.setTarget(Some(&d.ear));
                         b.setAction(Some(sel!(clicked:)));
@@ -47,7 +47,7 @@ impl Tray {
                     b.sendActionOn(NSEventMask::LeftMouseUp | NSEventMask::RightMouseUp);
                 }
                 // Letak pilihan pengguna diingat menurut nama ini.
-                item.setAutosaveName(Some(&ns("HanzDeck")));
+                item.setAutosaveName(Some(&ns("KCG Notch")));
                 item
             })
         }))
@@ -117,16 +117,16 @@ pub fn script(text: String) {
     });
 }
 
-/// Logo KCGNotch dalam satu warna: tujuh ubin bersudut bulat yang membentuk huruf H, sama seperti `Gfx::logo`.
+/// Logo KCG Notch dalam satu warna, dengan ubin bersudut bulat seperti `Gfx::logo`.
 fn tiles(side: usize) -> Vec<u8> {
     let k = side as f32 / 20.0;
     let cover = |x: f32, y: f32| {
-        let one = |(column, row): (u8, u8)| {
+        let one = |(column, row): (usize, usize)| {
             // Jarak ke tepi ubinnya; negatif di dalam.
-            let far = |v: f32, n: u8| ((v - (f32::from(n) * 7.0 + 3.0) * k).abs() - 1.5 * k).max(0.0);
+            let far = |v: f32, n: usize| ((v - (n as f32 * 7.0 + 3.0) * k).abs() - 1.5 * k).max(0.0);
             0.5 - (far(x, column).hypot(far(y, row)) - 1.5 * k)
         };
-        [(0, 0), (0, 1), (0, 2), (1, 1), (2, 0), (2, 1), (2, 2)].into_iter().map(one).fold(0.0, f32::max).min(1.0)
+        crate::gfx::LOGO.into_iter().map(one).fold(0.0, f32::max).min(1.0)
     };
     (0..side * side).flat_map(|i| [0, 0, 0, (cover((i % side) as f32 + 0.5, (i / side) as f32 + 0.5) * 255.0).round() as u8]).collect()
 }
@@ -141,7 +141,7 @@ fn mark() -> Option<Retained<NSImage>> {
 
 // ---------------------------------------------------------------- mulai otomatis
 
-const LABEL: &str = "hanzdeck.rust";
+const LABEL: &str = "id.kcgnotch.rust";
 fn agent() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
     Some(PathBuf::from(home).join("Library/LaunchAgents").join(format!("{LABEL}.plist")))
@@ -439,8 +439,8 @@ mod tests {
 
     #[test]
     fn berkas_mulai_otomatis() {
-        let text = plist("/Applications/A & B.app/Contents/MacOS/hanzdeck");
-        assert!(text.contains("<string>/Applications/A &amp; B.app/Contents/MacOS/hanzdeck</string>\n\t\t<string>--mulai</string>"));
+        let text = plist("/Applications/A & B.app/Contents/MacOS/kcgnotch");
+        assert!(text.contains("<string>/Applications/A &amp; B.app/Contents/MacOS/kcgnotch</string>\n\t\t<string>--mulai</string>"));
         assert!(!starts() && set_starts(true), "tes tidak menulis apa pun");
     }
 }

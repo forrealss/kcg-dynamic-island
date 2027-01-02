@@ -145,7 +145,7 @@ pub trait Part: Any {
     fn display(&mut self, a: &mut App, now: f64) {}
     /// Explorer dimulai ulang; tempat yang dipesan di tepi layar hilang.
     fn explorer(&mut self, a: &mut App, now: f64) {}
-    /// Aplikasi akan ditutup: simpan dan kembalikan yang pernah diubah di luar KCGNotch.
+    /// Aplikasi akan ditutup: simpan dan kembalikan yang pernah diubah di luar KCG Notch.
     fn quit(&mut self, a: &mut App) {}
 
     /// Kegiatan yang tampil di tengah notch tertutup: ikon dan teks.
@@ -351,7 +351,7 @@ mod tests {
 
     #[test]
     fn perintah_untuk_diri_sendiri_menunggu_giliran() {
-        let folder = std::env::temp_dir().join(format!("hanzdeck-gema-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kcgnotch-gema-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&folder);
         let mut a = App::quiet(folder).unwrap();
         a.parts.push(Some(Box::new(Echo::default())));
@@ -367,7 +367,7 @@ mod tests {
 /// Menguji perilaku fitur pada aplikasi yang jendelanya tidak tampil, dengan folder data sementara.
 #[cfg(test)]
 pub fn trial(name: &str, test: impl FnOnce(&mut App)) {
-    let folder = std::env::temp_dir().join(format!("hanzdeck-uji-{name}-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("kcgnotch-uji-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     test(&mut App::quiet(folder.clone()).unwrap());

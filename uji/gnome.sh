@@ -1,5 +1,5 @@
 #!/bin/bash
-# Menjalankan KCGNotch di GNOME Shell sungguhan di Wayland, tempat ia berjalan lewat XWayland, lalu memotretnya.
+# Menjalankan KCG Notch di GNOME Shell sungguhan di Wayland, tempat ia berjalan lewat XWayland, lalu memotretnya.
 #   uji/gnome.sh <program> <folder foto>
 # Butuh gnome-shell, xwayland, python3-gi, dan dbus. Tidak perlu layar atau kartu grafis.
 set -u
@@ -35,7 +35,7 @@ tutup
 mulai; sleep 5
 # Bar GNOME setinggi 32 di atas; notch-nya menempel di bawahnya.
 # Tinggi jendela notch-nya menurut XWayland; yang terbuka jauh lebih tinggi.
-tinggi() { xwininfo -root -tree | sed -n 's/.*"KCGNotch": .* \([0-9]*\)x\([0-9]*\)+.*/\2/p' | sort -n | tail -1; }
+tinggi() { xwininfo -root -tree | sed -n 's/.*"KCG Notch": .* \([0-9]*\)x\([0-9]*\)+.*/\2/p' | sort -n | tail -1; }
 layar foto:02-tertutup ke:720,44 tunggu:1.6 foto:03-terbuka
 cek "terbuka saat ditunjuk" '[ "$(tinggi)" -gt 150 ]'
 layar ke:500,54 klik tunggu:0.8 foto:04-halaman ke:564,54 klik tunggu:0.8 ketik:12x12 tunggu:1.2 foto:05-cari tombol:Escape tunggu:0.5 tombol:Escape ke:720,700 tunggu:1.5 foto:06-tertutup

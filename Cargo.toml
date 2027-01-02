@@ -2,7 +2,7 @@
 name = "kcgnotch"
 version = "0.2.0"
 edition = "2024"
-description = "KCGNotch: notch ringan untuk Windows, Linux, dan macOS"
+description = "KCG Notch: notch ringan untuk Windows, Linux, dan macOS"
 
 [features]
 # Mesin gambar Linux dan macOS, untuk membandingkannya dengan Direct2D di Windows.

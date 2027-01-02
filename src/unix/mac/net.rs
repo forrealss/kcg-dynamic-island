@@ -78,16 +78,16 @@ pub(super) fn changes() -> Receiver<()> {
         ears.push(to);
     }
     ONCE.call_once(|| unsafe {
-        let Some(store) = SCDynamicStore::new(None, &CFString::from_str("HanzDeck"), Some(heard), null_mut()) else { return };
+        let Some(store) = SCDynamicStore::new(None, &CFString::from_str("KCG Notch"), Some(heard), null_mut()) else { return };
         let of = |all: &[&str]| {
             let all: Vec<_> = all.iter().map(|k| CFString::from_str(k)).collect();
             CFArray::from_retained_objects(&all)
         };
         let (keys, patterns) = (of(&["State:/Network/Global/IPv4", "State:/Network/Global/IPv6"]), of(&["State:/Network/Interface/[^/]+/(Link|AirPort)"]));
-        let queue = DispatchQueue::new("hanzdeck.jaringan", None);
+        let queue = DispatchQueue::new("kcgnotch.jaringan", None);
         store.set_notification_keys(Some(keys.as_opaque()), Some(patterns.as_opaque()));
         store.set_dispatch_queue(Some(&queue));
-        // Langganannya berakhir bila dibuang, padahal dibutuhkan selama KCGNotch berjalan.
+        // Langganannya berakhir bila dibuang, padahal dibutuhkan selama KCG Notch berjalan.
         std::mem::forget((store, queue));
     });
     from

@@ -20,7 +20,7 @@ pub fn write(target: &str, value: &str) -> bool {
     if blob.len() > CRED_MAX_CREDENTIAL_BLOB_SIZE as usize {
         return false;
     }
-    let (target, user) = (HSTRING::from(target), HSTRING::from("HanzDeck"));
+    let (target, user) = (HSTRING::from(target), HSTRING::from("KCG Notch Rust"));
     let c = CREDENTIALW {
         Type: CRED_TYPE_GENERIC,
         TargetName: PWSTR(target.as_ptr().cast_mut()),

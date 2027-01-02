@@ -1,8 +1,8 @@
-# KCGNotch
+# KCG Notch
 
 Notch di tengah atas layar yang terbuka menjadi panel saat ditunjuk, ditambah Dock, bar atas, Menu Mulai, widget, dan perkakas lain. Untuk **Windows 10/11**, dengan versi beta untuk **Linux** dan **macOS**.
 
-KCGNotch adalah penulisan ulang [HanzDeck](https://github.com/hanzhighmekaniq/Lekuk) (C# + WPF) dengan Rust supaya jauh lebih ringan. Di Windows hanya satu berkas `.exe` sekitar 5 MB, dengan RAM sekitar 40 MB saat hanya notch yang tampil, dan sekitar 75 MB dengan Dock, bar atas, Stage Manager, dan tiga widget menyala sekaligus.
+KCG Notch adalah penulisan ulang [HanzDeck](https://github.com/forrealss/kcgnotch) (C# + WPF) dengan Rust supaya jauh lebih ringan. Di Windows hanya satu berkas `.exe` sekitar 5 MB, dengan RAM sekitar 40 MB saat hanya notch yang tampil, dan sekitar 75 MB dengan Dock, bar atas, Stage Manager, dan tiga widget menyala sekaligus.
 
 <p align="center">
   <img src="docs/gambar/demo.gif" width="720" alt="Notch tertutup menampilkan jam, lirik, dan baterai, lalu terbuka dan berpindah ke Beranda, Hari ini, Pusat Kontrol, Musik, Kalender, Salat, Cuaca, dan Sistem">
@@ -19,7 +19,7 @@ KCGNotch adalah penulisan ulang [HanzDeck](https://github.com/hanzhighmekaniq/Le
 | **Linux** beta, ARM | [HanzDeck-Rust-0.2.0-linux-arm64.tar.gz](https://github.com/forrealss/kcg-notch-rust/releases/download/hanzdeck-rust-beta-v0.2.0/HanzDeck-Rust-0.2.0-linux-arm64.tar.gz) |
 | **macOS 11** ke atas beta, Intel dan Apple Silicon | [HanzDeck-Rust-0.2.0-macos.zip](https://github.com/forrealss/kcg-notch-rust/releases/download/hanzdeck-rust-beta-v0.2.0/HanzDeck-Rust-0.2.0-macos.zip) |
 
-Berkas versi 0.2.0 masih memakai nama lama, HanzDeck. Nama KCGNotch muncul mulai versi berikutnya.
+Berkas versi 0.2.0 masih memakai nama lama, HanzDeck. Nama KCG Notch muncul mulai versi berikutnya.
 
 Versi lain dan sidik SHA-256-nya ada di halaman [Releases](../../releases). Versi berikutnya ditawarkan dari dalam aplikasi.
 
@@ -27,7 +27,7 @@ Versi lain dan sidik SHA-256-nya ada di halaman [Releases](../../releases). Vers
 
 Di Linux dan macOS, lihat dulu [cara memasangnya](#linux-dan-macos-beta). Di Windows:
 
-1. Taruh file `.exe`-nya di folder tetap, misalnya `Dokumen\KCGNotch`, lalu klik dua kali. Tidak ada yang perlu dipasang.
+1. Taruh file `.exe`-nya di folder tetap, misalnya `Dokumen\KCG Notch`, lalu klik dua kali. Tidak ada yang perlu dipasang.
 2. Programnya belum bertanda tangan digital, jadi SmartScreen bisa menampilkan *"Windows protected your PC"*: klik **More info → Run anyway**.
 3. Saat pertama dibuka, ada perkenalan empat langkah untuk memilih bahasa, susunan, dan tampilannya, lalu tur singkat.
 4. Notch muncul di **tengah atas layar utama**. Arahkan mouse ke sana untuk membukanya.
@@ -38,10 +38,10 @@ Di Linux dan macOS, lihat dulu [cara memasangnya](#linux-dan-macos-beta). Di Win
 |---|---|
 | Notch tetap terbuka | Klik ikon pin di kanan atas |
 | Pindah halaman | Klik ikon di baris atas |
-| Membuka Pengaturan | Klik ikon roda gigi, atau klik kanan ikon KCGNotch di dekat jam |
+| Membuka Pengaturan | Klik ikon roda gigi, atau klik kanan ikon KCG Notch di dekat jam |
 | Jalan sendiri saat laptop menyala | **Pengaturan → Umum → Mulai saat masuk Windows** |
 | Mengulang perkenalan atau turnya | **Pengaturan → Umum → Pengenalan** |
-| Menutup aplikasi | Klik kanan ikon KCGNotch di dekat jam → **Tutup KCGNotch** |
+| Menutup aplikasi | Klik kanan ikon KCG Notch di dekat jam → **Tutup KCG Notch** |
 
 Kalau file `.exe`-nya dipindah, matikan lalu nyalakan lagi **Mulai saat masuk Windows**.
 
@@ -60,7 +60,7 @@ tar xzf HanzDeck-Rust-0.2.0-linux-x64.tar.gz
 
 Pemasangannya hanya untuk pengguna ini, tanpa `sudo`. Bukanya dari menu aplikasi, menghapusnya dengan `./hanzdeck/pasang.sh --hapus`.
 
-KCGNotch memakai X11. Di Wayland ia berjalan lewat XWayland, jadi letak mouse, pintasan global, dan jendela aplikasi hanya terbaca selama jendela XWayland yang dipakai. Di GNOME, ikonnya di panel butuh ekstensi AppIndicator (sudah ada di Ubuntu).
+KCG Notch memakai X11. Di Wayland ia berjalan lewat XWayland, jadi letak mouse, pintasan global, dan jendela aplikasi hanya terbaca selama jendela XWayland yang dipakai. Di GNOME, ikonnya di panel butuh ekstensi AppIndicator (sudah ada di Ubuntu).
 
 Sebagian fitur memakai program yang biasanya sudah terpasang. Yang tidak ada hanya mematikan fiturnya sendiri:
 
@@ -88,7 +88,7 @@ Izin diminta hanya saat fiturnya dipakai: Perekaman Layar untuk tangkapan layar,
 | | Linux | macOS |
 |---|---|---|
 | Dock, bar atas, Stage Manager | ada; panel bawaan desktopnya tetap tampil | tidak ada, karena milik macOS tidak bisa diganti |
-| Notifikasi aplikasi lain | yang datang sejak KCGNotch berjalan | tidak dibuka macOS untuk aplikasi lain |
+| Notifikasi aplikasi lain | yang datang sejak KCG Notch berjalan | tidak dibuka macOS untuk aplikasi lain |
 | Pratinjau berkas dengan tombol spasi | hanya dari notch dan rak | hanya dari notch dan rak |
 | Cast, ikon tersembunyi, dan menu aplikasi lain di bar atas | tidak ada | tidak ada |
 | Mengganti indikator volume bawaan | hanya bila desktopnya belum punya | tidak bisa |
@@ -146,7 +146,7 @@ Semua gambar memakai data dan ikon contoh.
 
 ## Data dan privasi
 
-- Tugas, catatan, dan pengaturan disimpan di `%LOCALAPPDATA%\KCGNotch`, terpisah dari versi C#. Di Linux di `~/.local/share/kcgnotch`, dan di macOS di `~/Library/Application Support/KCGNotch`. Data dari saat aplikasinya masih bernama HanzDeck Rust tetap dipakai di foldernya yang lama. Folder lain bisa dipilih dengan `--data <folder>`.
+- Tugas, catatan, dan pengaturan disimpan di `%LOCALAPPDATA%\KCG Notch`, terpisah dari versi C#. Di Linux di `~/.local/share/kcgnotch`, dan di macOS di `~/Library/Application Support/KCG Notch`. Data dari saat aplikasinya masih bernama HanzDeck Rust tetap dipakai di foldernya yang lama. Folder lain bisa dipilih dengan `--data <folder>`.
 - Jadwal salat dihitung di komputer, tanpa internet.
 - Kunci API dan alamat langganan kalender disimpan di Credential Manager Windows, Keychain macOS, atau keyring Linux, tidak di berkas pengaturan.
 - Datanya dicadangkan sekali sehari ke satu berkas ZIP, dan 14 yang terakhir disimpan. Kunci API dan alamat langganan kalender tidak ikut. Memulihkan dan mengganti foldernya ada di **Pengaturan → Umum**.
@@ -214,4 +214,4 @@ Versi Linux dan macOS diterbitkan tersendiri sebagai prarilis, dengan tag `kcgno
 
 ## Asal-usul
 
-Rancangan, ikon, dan data ujinya berasal dari [HanzDeck](https://github.com/hanzhighmekaniq/Lekuk) oleh hanzhighmekaniq. Lisensi pustaka Rust yang dipakai ada di [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+Rancangan, ikon, dan data ujinya berasal dari [HanzDeck](https://github.com/forrealss/kcgnotch) oleh hanzhighmekaniq. Lisensi pustaka Rust yang dipakai ada di [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

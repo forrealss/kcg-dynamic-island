@@ -1,5 +1,5 @@
 //! Pengenalan: pilihan awal dalam empat langkah. Notch di bagian atasnya hidup, jadi setiap pilihan langsung terlihat.
-//! Muncul sendiri hanya setelah KCGNotch baru dipasang; selain itu dibuka dari Pengaturan, bagian Umum.
+//! Muncul sendiri hanya setelah KCG Notch baru dipasang; selain itu dibuka dari Pengaturan, bagian Umum.
 use super::{
     Part,
     coding::{Coding, Connection},
@@ -48,7 +48,7 @@ const GREETINGS: [&str; 8] = ["Halo", "Hello", "Hola", "Olá", "Привет", "
 const GREET: f64 = 2200.0;
 const WRITE: f64 = 900.0;
 const STEPS: [(&str, &str); 4] = [
-    ("Selamat datang di KCGNotch", "Notch di tepi atas layar, berisi jam, musik, tugas, dan alat lain yang sering dipakai. Mulai dengan memilih bahasa."),
+    ("Selamat datang di KCG Notch", "Notch di tepi atas layar, berisi jam, musik, tugas, dan alat lain yang sering dipakai. Mulai dengan memilih bahasa."),
     ("Pilih titik awalnya", "Setiap susunan bisa diubah lagi kapan saja di Pengaturan."),
     ("Sesuaikan tampilannya", "Contoh di atas langsung berubah mengikuti pilihan Anda."),
     ("Terakhir", "Hanya cara membuka yang perlu dipilih. Yang lain boleh dilewati dan bisa diatur nanti."),
@@ -159,7 +159,7 @@ impl Demo {
 pub struct Intro {
     window: Option<Plain>,
     board: Board,
-    /// KCGNotch baru dipasang, jadi belum ada pilihan yang perlu dipertahankan.
+    /// KCG Notch baru dipasang, jadi belum ada pilihan yang perlu dipertahankan.
     first: bool,
     /// Setelan sebelum susunan siap pakai dipilih, dan susunan yang dipilih: 0 berarti tanpa susunan.
     base: Option<Settings>,
@@ -217,7 +217,7 @@ impl Intro {
             return self.front();
         }
         let look = Fluent::of(a.light);
-        let Ok(window) = Plain::new(&Kind { title: "KCGNotch", size: SIZE, least: None, dialog: None, back: look.back(), dark: !a.light }) else { return };
+        let Ok(window) = Plain::new(&Kind { title: "KCG Notch", size: SIZE, least: None, dialog: None, back: look.back(), dark: !a.light }) else { return };
         let now = a.now();
         *self = Intro { window: Some(window), first, look: Some(look), ..Default::default() };
         self.board.set_tip(look.tip());
@@ -366,7 +366,7 @@ impl Intro {
         }
         let y = SIZE.1 - 20.0 - BUTTON;
         ui.text(&f("Langkah {0} dari {1}", &[&(self.step + 1), &STEPS.len()]), rect(28.0, y, 300.0, BUTTON), word(12.0, look.ink().fade(0.72)));
-        let next = t(if self.step + 1 == STEPS.len() { "Mulai pakai KCGNotch" } else { "Lanjut" });
+        let next = t(if self.step + 1 == STEPS.len() { "Mulai pakai KCG Notch" } else { "Lanjut" });
         let w = Fluent::button_width(g, &next).max(120.0);
         let b = rect(SIZE.0 - 20.0 - w, y, w, BUTTON);
         if self.step > 0 {

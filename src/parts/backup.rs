@@ -98,7 +98,7 @@ impl Backup {
         std::thread::spawn(move || {
             let make = |to: &PathBuf| match backups::create(&data, to, local()) {
                 Ok(Some(b)) => Some(Ok(b.at)),
-                Ok(None) => Some(Err("Data KCGNotch rusak. Cadangan lama tetap disimpan.")),
+                Ok(None) => Some(Err("Data KCG Notch rusak. Cadangan lama tetap disimpan.")),
                 Err(_) => None,
             };
             let made = folders.iter().find_map(make).unwrap_or(Err("Foldernya tidak bisa ditulis."));
@@ -131,7 +131,7 @@ impl Backup {
         a.repaint_options();
     }
 
-    /// Menyiapkan cadangan ini, mencadangkan data sekarang, lalu memulai ulang KCGNotch. Yang ditolak tidak mengubah apa pun.
+    /// Menyiapkan cadangan ini, mencadangkan data sekarang, lalu memulai ulang KCG Notch. Yang ditolak tidak mengubah apa pun.
     pub fn restore(&mut self, a: &mut App, file: PathBuf) {
         if self.busy {
             return a.say(t("Cadangan lain sedang dibuat. Coba lagi sebentar."), None);
@@ -147,8 +147,8 @@ impl Backup {
             // Yang hanya ada di memori tidak bisa ikut dicadangkan.
             Ok(()) if safe::locked(&self.data) => self.start_again(a),
             Ok(()) => self.make(a, Why::Restore),
-            Err(Refusal::Broken) => a.say(t("Ini bukan cadangan KCGNotch yang utuh. Tidak ada yang diubah."), None),
-            Err(Refusal::Other) => a.say(t("Cadangan ini dibuat HanzDeck versi C#, dan belum bisa dibaca di versi ini. Tidak ada yang diubah."), None),
+            Err(Refusal::Broken) => a.say(t("Ini bukan cadangan KCG Notch yang utuh. Tidak ada yang diubah."), None),
+            Err(Refusal::Other) => a.say(t("Cadangan ini dibuat KCG Notch versi C#, dan belum bisa dibaca di versi ini. Tidak ada yang diubah."), None),
         }
         a.repaint_options();
     }
@@ -176,9 +176,9 @@ impl Backup {
         // Di versi C# semua datanya ada di satu berkas.
         let named = |text: &str, names: &str| t(text).replace("data.db.rusak", names);
         if names(Trouble::Locked).is_some() {
-            let text = t("Mungkin sedang dipakai program lain atau disknya penuh. Catatan dan tugas baru hilang saat KCGNotch ditutup. Coba mulai ulang.");
-            let actions = vec![(t("Mulai ulang KCGNotch"), (NAME, "mulai-ulang", 0))];
-            a.announce(Alert { warn: true, persistent: true, actions, ..Alert::new("\u{E783}", t("Data KCGNotch tidak bisa dibuka"), text) }, now);
+            let text = t("Mungkin sedang dipakai program lain atau disknya penuh. Catatan dan tugas baru hilang saat KCG Notch ditutup. Coba mulai ulang.");
+            let actions = vec![(t("Mulai ulang KCG Notch"), (NAME, "mulai-ulang", 0))];
+            a.announce(Alert { warn: true, persistent: true, actions, ..Alert::new("\u{E783}", t("Data KCG Notch tidak bisa dibuka"), text) }, now);
         }
         if let Some(n) = names(Trouble::Rescued) {
             let text = named("Data yang rusak disimpan sebagai data.db.rusak. Perubahan setelah cadangan terakhir mungkin tidak ada.", &n);
@@ -186,7 +186,7 @@ impl Backup {
         }
         if let Some(n) = names(Trouble::Reset) {
             let text = named("Belum ada cadangan, jadi dimulai dari kosong. Data yang rusak disimpan sebagai data.db.rusak.", &n);
-            a.announce(Alert { warn: true, persistent: true, ..Alert::new("\u{E783}", t("Data KCGNotch rusak"), text) }, now);
+            a.announce(Alert { warn: true, persistent: true, ..Alert::new("\u{E783}", t("Data KCG Notch rusak"), text) }, now);
         }
         // Setelan yang gagal disimpan sudah dijelaskan di jendela Pengaturan.
         if all.iter().any(|x| x.1 == Trouble::Unsaved && x.0 != "pengaturan.json") && now >= self.quiet_until {
@@ -305,7 +305,7 @@ pub fn rows(r: &mut Rows, a: &App) {
 /// Memilih cadangan lalu memastikannya ke pengguna.
 fn choose(owner: Handle, folder: &Path) -> Option<PathBuf> {
     let file = shell::pick_file_from(owner, &t("Pilih cadangan"), ("ZIP", "*.zip"), &folder.to_string_lossy())?;
-    let question = t("Semua catatan, tugas, keuangan, dan pengaturan diganti dengan isi cadangan ini, lalu KCGNotch dimulai ulang. Data sekarang dicadangkan dulu. Lanjutkan?");
+    let question = t("Semua catatan, tugas, keuangan, dan pengaturan diganti dengan isi cadangan ini, lalu KCG Notch dimulai ulang. Data sekarang dicadangkan dulu. Lanjutkan?");
     ask::agree(owner.0 as isize, &question).then(|| file.into())
 }
 
@@ -319,7 +319,7 @@ pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str), save: &dyn Fn(&crate::
         let at = SECTIONS.iter().position(|s| s.title == title).unwrap();
         save(&a.option_photo_at(at, scroll).unwrap(), name);
     };
-    for (folder, last, busy, name) in [("", None, false, "belum"), ("", Some(local() - 3600), false, "ada"), (r"D:\OneDrive\Cadangan KCGNotch", Some(local() - 2 * DAY), true, "sibuk")] {
+    for (folder, last, busy, name) in [("", None, false, "belum"), ("", Some(local() - 3600), false, "ada"), (r"D:\OneDrive\Cadangan KCG Notch", Some(local() - 2 * DAY), true, "sibuk")] {
         a.set.backup_folder = folder.into();
         a.with::<Backup>(|b, _| (b.last, b.busy) = (last, busy));
         options(a, "Umum", 1e6, &format!("cadangan-{name}"));
@@ -532,7 +532,7 @@ mod tests {
         second(&mut a, 0.0);
         assert!(a.alert.is_none(), "dikabarkan sekali");
         let told: Vec<_> = a.today.iter().map(|e| (e.title.clone(), e.text.clone())).collect();
-        assert!(told.iter().any(|x| x.0 == "Data KCGNotch rusak" && x.1.contains("disimpan sebagai tugas.rusak, catatan.rusak.")), "{told:?}");
+        assert!(told.iter().any(|x| x.0 == "Data KCG Notch rusak" && x.1.contains("disimpan sebagai tugas.rusak, catatan.rusak.")), "{told:?}");
         // Token dan keadaan Ngoding bukan data yang dijaga di sini.
         assert!(a.part::<coding::Coding>().is_some());
         let _ = fs::remove_dir_all(folder);

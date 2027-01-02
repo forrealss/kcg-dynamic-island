@@ -1,5 +1,5 @@
 @echo off
-rem Membangun bila kodenya berubah, lalu menjalankan KCGNotch.
+rem Membangun bila kodenya berubah, lalu menjalankan KCG Notch.
 setlocal
 set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 cd /d "%~dp0"

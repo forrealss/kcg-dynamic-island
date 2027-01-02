@@ -52,7 +52,7 @@ fn sheet(owner: isize, text: &str, mark: Mark, buttons: &[String]) -> Option<boo
             let window = desk().and_then(|d| Some((d.mtm, d.framed(owner)?))).filter(|w| w.1.isVisible());
             let Some((mtm, window)) = window else { return };
             let alert = NSAlert::new(mtm);
-            alert.setMessageText(&ns("KCGNotch"));
+            alert.setMessageText(&ns("KCG Notch"));
             alert.setInformativeText(&ns(&text));
             alert.setAlertStyle(if mark == Mark::Info { NSAlertStyle::Informational } else { NSAlertStyle::Warning });
             for b in &buttons {
@@ -69,7 +69,7 @@ fn sheet(owner: isize, text: &str, mark: Mark, buttons: &[String]) -> Option<boo
 
 /// Ditampilkan sistemnya sendiri di luar proses ini, jadi notch tetap hidup selama menunggu dan boleh dipanggil dari thread mana pun.
 fn alone(text: &str, mark: Mark, buttons: &[String]) -> bool {
-    let (title, text) = (CFString::from_str("KCGNotch"), CFString::from_str(text));
+    let (title, text) = (CFString::from_str("KCG Notch"), CFString::from_str(text));
     let names: Vec<_> = buttons.iter().map(|b| CFString::from_str(b)).collect();
     // 1: biasa, 2: peringatan. Jawaban 0 berarti tombol pertama.
     let (flags, mut answer) = (if mark == Mark::Info { 1 } else { 2 }, usize::MAX);

@@ -74,7 +74,7 @@ pub fn run(name: &str, args: &[&str]) -> bool {
     bytes(name, args, &[], 15).is_some()
 }
 
-/// Ikut berhenti begitu thread yang memulainya selesai, juga bila KCGNotch berhenti mendadak.
+/// Ikut berhenti begitu thread yang memulainya selesai, juga bila KCG Notch berhenti mendadak.
 pub fn tie(c: &mut Command) {
     unsafe {
         c.pre_exec(|| {
@@ -101,7 +101,7 @@ pub fn stop(child: &mut Child) {
 pub fn scratch(name: &str) -> PathBuf {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let folder = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|d| d.is_dir()).unwrap_or_else(std::env::temp_dir);
-    folder.join(format!("hanzdeck-{}-{}-{name}", std::process::id(), NEXT.fetch_add(1, Relaxed)))
+    folder.join(format!("kcgnotch-rust-{}-{}-{name}", std::process::id(), NEXT.fetch_add(1, Relaxed)))
 }
 /// Berkas sementara berisi ini, yang tidak bisa dibaca pengguna lain. Pemanggilnya yang menghapusnya.
 pub fn draft(name: &str, bytes: &[u8]) -> Option<PathBuf> {
@@ -111,7 +111,7 @@ pub fn draft(name: &str, bytes: &[u8]) -> Option<PathBuf> {
     Some(path)
 }
 
-/// Membuka program lain dan membiarkannya berjalan sendiri, juga setelah KCGNotch ditutup.
+/// Membuka program lain dan membiarkannya berjalan sendiri, juga setelah KCG Notch ditutup.
 pub fn launch(program: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>, folder: Option<&Path>) -> io::Result<()> {
     let home = std::env::var_os("HOME").unwrap_or_else(|| "/".into());
     let mut c = Command::new(program);

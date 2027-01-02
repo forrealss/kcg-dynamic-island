@@ -148,7 +148,7 @@ impl Chat {
         r.note("Memakai penyedia dan model yang sama dengan Tanya AI. Bila dimatikan, tekan Enter untuk menerjemahkan.");
 
         r.head("Privasi");
-        r.note("Pertanyaan dikirim langsung ke penyedia yang dipilih, tanpa server perantara. KCGNotch tidak menyimpan obrolan ke disk.");
+        r.note("Pertanyaan dikirim langsung ke penyedia yang dipilih, tanpa server perantara. KCG Notch tidak menyimpan obrolan ke disk.");
         r.note("OpenAI dan Gemini diminta tidak menyimpan percakapan. Claude Opus 5.6 mewajibkan penyimpanan 30 hari di Anthropic; pilih model lain bila itu tidak sesuai untuk Anda.");
         r.note("Bila pengaman Claude menolak pertanyaan yang sebenarnya wajar, Anthropic mencoba menjawabnya dengan model pengganti.");
     }

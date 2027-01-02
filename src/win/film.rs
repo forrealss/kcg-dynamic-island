@@ -168,7 +168,7 @@ mod tests {
     #[ignore = "memutar suara tanpa bunyi yang dibuat sendiri"]
     fn suara_dibuka_dan_digeser() {
         let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
-        let file = std::env::temp_dir().join(format!("hanzdeck film #{}.wav", std::process::id()));
+        let file = std::env::temp_dir().join(format!("kcgnotch film #{}.wav", std::process::id()));
         let n = 8000u32 * 3;
         let mut wav = [b"RIFF".as_slice(), &(36 + n).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &[1, 0, 1, 0], &8000u32.to_le_bytes(), &8000u32.to_le_bytes(), &[1, 0, 8, 0], b"data", &n.to_le_bytes()].concat();
         wav.resize(wav.len() + n as usize, 128);

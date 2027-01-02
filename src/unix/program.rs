@@ -44,7 +44,7 @@ pub fn wait(process: u32) {
 fn short_lived() -> PathBuf {
     let own = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty()).map(PathBuf::from).filter(|d| d.is_dir());
     own.unwrap_or_else(|| {
-        let folder = std::env::temp_dir().join(format!("hanzdeck-{}", unsafe { libc::getuid() }));
+        let folder = std::env::temp_dir().join(format!("kcgnotch-rust-{}", unsafe { libc::getuid() }));
         let _ = fs::create_dir(&folder);
         let _ = fs::set_permissions(&folder, fs::Permissions::from_mode(0o700));
         // Folder sementara dipakai bersama; yang dibuat pengguna lain tidak boleh dipercaya.
@@ -56,19 +56,19 @@ fn mark(folder: &Path) -> u64 {
     folder.to_string_lossy().bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 fn socket(mark: u64) -> PathBuf {
-    short_lived().join(format!("hanzdeck-{mark:016x}.sock"))
+    short_lived().join(format!("kcgnotch-rust-{mark:016x}.sock"))
 }
 
 static LOCK: Mutex<Option<fs::File>> = Mutex::new(None);
 fn lock() -> Option<fs::File> {
-    let file = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(short_lived().join("hanzdeck-satu.lock")).ok()?;
+    let file = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(short_lived().join("kcgnotch-rust-satu.lock")).ok()?;
     (unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0).then_some(file)
 }
-/// KCGNotch sudah berjalan, dengan folder data yang biasa.
+/// KCG Notch sudah berjalan, dengan folder data yang biasa.
 pub fn running() -> bool {
     LOCK.lock().is_ok_and(|l| l.is_some()) || lock().is_none()
 }
-/// Menandai bahwa KCGNotch sedang berjalan; salah bila sudah ada yang lain. Tandanya lepas sendiri saat programnya selesai.
+/// Menandai bahwa KCG Notch sedang berjalan; salah bila sudah ada yang lain. Tandanya lepas sendiri saat programnya selesai.
 pub fn claim() -> bool {
     let Some(file) = lock() else { return false };
     if let Ok(mut l) = LOCK.lock() {
@@ -77,7 +77,7 @@ pub fn claim() -> bool {
     true
 }
 
-/// Menerima perintah untuk KCGNotch dengan folder data ini dari KCGNotch yang dijalankan sesudahnya.
+/// Menerima perintah untuk KCG Notch dengan folder data ini dari KCG Notch yang dijalankan sesudahnya.
 pub fn listen(folder: &Path, heard: impl Fn(&str) + Send + 'static) {
     let path = socket(mark(folder));
     let _ = fs::remove_file(&path);
@@ -95,7 +95,7 @@ pub fn listen(folder: &Path, heard: impl Fn(&str) + Send + 'static) {
         }
     });
 }
-/// Mengirim perintah ke KCGNotch bertanda ini, dan mengembalikan nomor prosesnya.
+/// Mengirim perintah ke KCG Notch bertanda ini, dan mengembalikan nomor prosesnya.
 fn send(mark: u64, order: &str) -> Option<u32> {
     let mut s = UnixStream::connect(socket(mark)).ok()?;
     s.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
@@ -106,7 +106,7 @@ fn send(mark: u64, order: &str) -> Option<u32> {
     s.write_all(order.as_bytes()).ok()?;
     text.parse().ok()
 }
-/// KCGNotch yang sedang berjalan dengan folder data ini.
+/// KCG Notch yang sedang berjalan dengan folder data ini.
 pub fn of_folder(folder: &Path) -> Option<Handle> {
     let mark = mark(folder);
     send(mark, "").map(|_| Handle(mark as isize))
@@ -114,7 +114,7 @@ pub fn of_folder(folder: &Path) -> Option<Handle> {
 pub fn call(other: Handle) {
     send(other.0 as u64, "tampil");
 }
-/// Meminta KCGNotch itu menutup dirinya sendiri, lalu menunggu sampai berkasnya lepas.
+/// Meminta KCG Notch itu menutup dirinya sendiri, lalu menunggu sampai berkasnya lepas.
 /// Salah bila harus dihentikan paksa, None bila memang tidak ada.
 pub fn stop(other: Handle) -> Option<bool> {
     let id = send(other.0 as u64, "tutup")?;
@@ -179,9 +179,9 @@ pub fn home() -> PathBuf {
 pub fn default_folder() -> PathBuf {
     let home = home();
     if cfg!(target_os = "macos") {
-        return data_folder(&home.join("Library/Application Support"), "KCGNotch", "HanzDeck Rust");
+        return data_folder(&home.join("Library/Application Support"), "KCG Notch Rust", "HanzDeck Rust");
     }
-    data_folder(&std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()).map_or_else(|| home.join(".local/share"), PathBuf::from), "kcgnotch", "hanzdeck-rust")
+    data_folder(&std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()).map_or_else(|| home.join(".local/share"), PathBuf::from), "kcgnotch-rust", "hanzdeck-rust")
 }
 /// Membuka berkas program yang baru ditulis, sekaligus mengizinkannya dijalankan.
 pub fn hold(path: &Path) -> io::Result<fs::File> {
@@ -196,7 +196,7 @@ mod satu {
 
     #[test]
     fn perintah_sampai_ke_yang_sedang_berjalan() {
-        let folder = std::env::temp_dir().join(format!("hanzdeck-satu-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kcgnotch-rust-satu-{}", std::process::id()));
         assert!(of_folder(&folder).is_none());
         let (to, from) = channel();
         listen(&folder, move |t| to.send(t.to_owned()).unwrap());

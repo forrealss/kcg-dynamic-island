@@ -215,8 +215,8 @@ fn general(r: &mut Rows, a: &App) {
     // Salinan uji memakai folder data lain dan tidak boleh ikut berjalan saat Windows dimulai.
     let own = a.store().0 == crate::default_folder();
     r.item("Mulai saat masuk Windows", if own { Editor::Startup(shell::starts()) } else { Editor::Switch { on: false, enabled: false, set: Rc::new(|_| {}) } });
-    r.toggle("Sapaan saat KCGNotch dimulai", s.greeting, |s, v| s.greeting = v);
-    r.toggle("Sematkan terbuka saat KCGNotch dimulai", s.keep_open, |s, v| s.keep_open = v);
+    r.toggle("Sapaan saat KCG Notch dimulai", s.greeting, |s, v| s.greeting = v);
+    r.toggle("Sematkan terbuka saat KCG Notch dimulai", s.keep_open, |s, v| s.keep_open = v);
     r.head("Bahasa dan waktu");
     let mut languages = vec![("Ikuti Windows", AppLanguage::Windows)];
     languages.extend(AVAILABLE.iter().map(|l| (l.2, l.0)));
@@ -323,7 +323,7 @@ fn bar(r: &mut Rows, s: &Settings) {
     r.choice("Gaya mata", &[("Bersinar", EyeStyle::Glow), ("Klasik", EyeStyle::Classic)], s.eye_style, |s, v| s.eye_style = v);
     r.toggle("Melirik ke arah kursor", s.eyes_follow, |s, v| s.eyes_follow = v);
     r.toggle("Terpejam saat kata sandi diketik", s.eyes_shy, |s, v| s.eyes_shy = v);
-    r.note("KCGNotch hanya menanyakan ke Windows apakah kolom yang dipakai kolom sandi. Isinya tidak pernah dibaca.");
+    r.note("KCG Notch hanya menanyakan ke Windows apakah kolom yang dipakai kolom sandi. Isinya tidak pernah dibaca.");
     r.head("Kegiatan di tengah");
     r.note("Kegiatan yang sedang berlangsung tampil di sebelah isi slot tengah.");
     r.toggle("Status AI coding", s.show_ai_in_bar, |s, v| s.show_ai_in_bar = v);
@@ -408,14 +408,14 @@ fn hud(r: &mut Rows, s: &Settings) {
     r.note("Muncul sebentar di notch saat ada perubahan.");
     r.toggle("Volume dan senyap", s.hud_volume, |s, v| s.hud_volume = v);
     r.toggle("Ganti indikator volume Windows", s.hud_replace_windows, |s, v| s.hud_replace_windows = v);
-    r.note("KCGNotch menangani tombol volume di keyboard supaya indikator Windows tidak ikut muncul. Berhenti otomatis saat aplikasi layar penuh dipakai.");
+    r.note("KCG Notch menangani tombol volume di keyboard supaya indikator Windows tidak ikut muncul. Berhenti otomatis saat aplikasi layar penuh dipakai.");
     r.toggle("Kecerahan layar", s.hud_brightness, |s, v| s.hud_brightness = v);
     r.toggle("Pengisi daya dan baterai lemah", s.hud_power, |s, v| s.hud_power = v);
     r.toggle("Jaringan tersambung atau terputus", s.hud_network, |s, v| s.hud_network = v);
     r.toggle("Headset terhubung atau dilepas", s.hud_headset, |s, v| s.hud_headset = v);
     r.toggle("Jeda musik saat headset dilepas", s.headset_pauses_music, |s, v| s.headset_pauses_music = v);
     r.toggle("Caps Lock", s.hud_caps_lock, |s, v| s.hud_caps_lock = v);
-    r.note("Untuk Caps Lock, Windows mengirim setiap ketukan tombol ke KCGNotch. Hanya Caps Lock yang diperiksa, yang lain langsung diabaikan dan tidak dicatat.");
+    r.note("Untuk Caps Lock, Windows mengirim setiap ketukan tombol ke KCG Notch. Hanya Caps Lock yang diperiksa, yang lain langsung diabaikan dan tidak dicatat.");
     r.action("Contoh indikator", "Coba", Cmd::TryHud);
 }
 
@@ -520,7 +520,7 @@ fn worship(r: &mut Rows, s: &Settings) {
         }
         r.toggle("Jeda musik selama azan diputar", s.prayer_pause_music, |s, v| s.prayer_pause_music = v);
     }
-    r.note("KCGNotch tidak menyertakan rekaman azan. Pilih berkas azan milik Anda bila ingin memakainya.");
+    r.note("KCG Notch tidak menyertakan rekaman azan. Pilih berkas azan milik Anda bila ingin memakainya.");
     r.toggle("Ucapkan pengingatnya", s.prayer_voice, |s, v| s.prayer_voice = v);
     if s.prayer_voice || matches!(s.prayer_sound, PrayerSound::File | PrayerSound::Takbir) {
         r.range("Volume suara", (0, 100, 5), s.prayer_volume, percent, |s, v| s.prayer_volume = v);
@@ -567,7 +567,7 @@ fn music(r: &mut Rows, s: &Settings) {
     r.head("Lirik melayang");
     r.toggle("Tampilkan lirik melayang", s.floating_lyrics, |s, v| s.floating_lyrics = v);
     r.toggle("Kunci lirik melayang (klik tembus)", s.floating_lyrics_locked, |s, v| s.floating_lyrics_locked = v);
-    r.note("Selama tidak dikunci, liriknya bisa diseret. Saat terkunci, arahkan mouse ke liriknya lalu klik Buka kunci. Pintasan keyboard, halaman Musik, dan klik kanan ikon KCGNotch di dekat jam juga bisa membukanya.");
+    r.note("Selama tidak dikunci, liriknya bisa diseret. Saat terkunci, arahkan mouse ke liriknya lalu klik Buka kunci. Pintasan keyboard, halaman Musik, dan klik kanan ikon KCG Notch di dekat jam juga bisa membukanya.");
     r.toggle("Lirik layar penuh", s.lyrics_full, |s, v| s.lyrics_full = v);
     r.note("Klik dua kali pada liriknya untuk berganti antara layar penuh dan ukuran biasa. Di layar penuh, tombolnya ada di tengah bawah.");
     r.choice("Latar lirik", &[("Transparan, hanya teks", LyricsBack::None), ("Warna lagu", LyricsBack::Song), ("Kaca dari sampul lagu", LyricsBack::Glass), ("Polos", LyricsBack::Solid)], s.lyrics_back, |s, v| s.lyrics_back = v);
@@ -594,7 +594,7 @@ fn about(r: &mut Rows, a: &App) {
     }
     r.action("Lisensi komponen yang dipakai", "Buka", Cmd::Licenses);
     r.head("Yang dikirim ke internet");
-    r.note("KCGNotch tidak punya server sendiri dan tidak mengumpulkan data pemakaian. Sambungan hanya terjadi untuk fitur berikut.");
+    r.note("KCG Notch tidak punya server sendiri dan tidak mengumpulkan data pemakaian. Sambungan hanya terjadi untuk fitur berikut.");
     for (name, note) in [
         ("Cuaca", "Koordinat kota yang Anda pilih dikirim ke Open-Meteo, paling sering tiap 30 menit."),
         ("Lirik", "Judul, artis, album, dan durasi lagu dikirim ke lrclib.net. Bisa dimatikan di Musik dan lirik."),
@@ -630,7 +630,7 @@ impl App {
                 self.say(f("Susunan {0} dipakai.", &[&t("Ringkas")]), Some(before));
             }
             Cmd::Export => {
-                if let (Some(path), Some(text)) = (shell::save_file(owner, &t("Simpan tata letak"), &format!("{}.json", t("Tata letak KCGNotch")), ("JSON", "*.json")), layout::write_file(&self.set, &profile())) {
+                if let (Some(path), Some(text)) = (shell::save_file(owner, &t("Simpan tata letak"), &format!("{}.json", t("Tata letak KCG Notch")), ("JSON", "*.json")), layout::write_file(&self.set, &profile())) {
                     let ok = std::fs::write(path, text).is_ok();
                     self.say(if ok { "Tata letak disimpan." } else { "Berkasnya tidak bisa ditulis. Pilih folder lain." }, None);
                 }
@@ -643,20 +643,20 @@ impl App {
                         self.change(|s| *s = next);
                         self.say("Tata letak dipakai. Aplikasi yang tidak ada di komputer ini dilewati.", Some(before));
                     }
-                    None => self.say("Ini bukan berkas tata letak KCGNotch. Tidak ada yang diubah.", None),
+                    None => self.say("Ini bukan berkas tata letak KCG Notch. Tidak ada yang diubah.", None),
                 }
             }
             Cmd::City(weather) => self.pick_place(move |a, p| a.change(|s| if weather { s.weather_place = Some(p) } else { (s.place, s.place_auto) = (Some(p), false) })),
             Cmd::DataFolder => shell::open(&self.folder()),
             Cmd::Errors => shell::open(&crate::errors::file(&self.store().0).display().to_string()),
             Cmd::Licenses => {
-                let file = std::env::temp_dir().join("KCGNotch-THIRD-PARTY-NOTICES.txt");
+                let file = std::env::temp_dir().join("KcgNotch-THIRD-PARTY-NOTICES.txt");
                 if std::fs::write(&file, include_str!("../../THIRD-PARTY-NOTICES.txt")).is_ok() {
                     shell::open(&file.display().to_string());
                 }
             }
             Cmd::Center => self.change(|s| s.notch_offset = 0),
-            Cmd::TryAlert => self.announce(Alert::new("\u{EA8F}", t("Contoh peringatan"), t("Begini tampilan peringatan dari KCGNotch.")), now),
+            Cmd::TryAlert => self.announce(Alert::new("\u{EA8F}", t("Contoh peringatan"), t("Begini tampilan peringatan dari KCG Notch.")), now),
             Cmd::TryTone => tone::play(self.set.alert_sound, self.set.alert_volume),
             Cmd::TryHud => self.show_hud(Hud::volume(self.volume.unwrap_or(0.5), self.muted), now),
             Cmd::AzanFile => {

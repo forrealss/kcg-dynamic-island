@@ -171,7 +171,7 @@ pub fn add(a: &mut App, added: Vec<DockItem>) {
     });
 }
 
-/// Isi Dock untuk sebuah pintasan. Pintasannya disalin ke folder KCGNotch, karena yang asli bisa dihapus atau dilepas dari taskbar.
+/// Isi Dock untuk sebuah pintasan. Pintasannya disalin ke folder KCG Notch, karena yang asli bisa dihapus atau dilepas dari taskbar.
 pub fn keep(folder: &str, link: &Shortcut, known: &AppMatch) -> DockItem {
     let item = known.pin(&link.name, &link.path, &link.id, &link.target, &link.arguments);
     if link.path.is_empty() || item.target != link.path {

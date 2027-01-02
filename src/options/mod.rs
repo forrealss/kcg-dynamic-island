@@ -1,4 +1,4 @@
-//! Jendela Pengaturan. Susunan, nama, dan perilakunya mengikuti HanzDeck versi C#.
+//! Jendela Pengaturan. Susunan, nama, dan perilakunya mengikuti versi C#.
 mod keyboard;
 mod look;
 mod paint;

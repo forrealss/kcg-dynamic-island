@@ -233,7 +233,7 @@ mod tests {
         assert_eq!(at(&a), Hit::Section(section));
 
         // Spasi membalik sakelar.
-        go_to(&mut a, |a, h| matches!(h, Hit::Switch(_)) && label(a, h) == "Sapaan saat KCGNotch dimulai");
+        go_to(&mut a, |a, h| matches!(h, Hit::Switch(_)) && label(a, h) == "Sapaan saat KCG Notch dimulai");
         let before = a.set.greeting;
         key(&mut a, VK_SPACE);
         assert_eq!(a.set.greeting, !before);
@@ -259,11 +259,11 @@ mod tests {
         assert!(a.options.as_ref().unwrap().menu.is_none());
 
         // Panah pindah ke kontrol terdekat bila yang dituju tidak memakainya sendiri.
-        go_to(&mut a, |a, h| matches!(h, Hit::Switch(_)) && label(a, h) == "Sapaan saat KCGNotch dimulai");
+        go_to(&mut a, |a, h| matches!(h, Hit::Switch(_)) && label(a, h) == "Sapaan saat KCG Notch dimulai");
         key(&mut a, VK_DOWN);
-        assert_eq!(label(&a, at(&a)), "Sematkan terbuka saat KCGNotch dimulai");
+        assert_eq!(label(&a, at(&a)), "Sematkan terbuka saat KCG Notch dimulai");
         key(&mut a, VK_UP);
-        assert_eq!(label(&a, at(&a)), "Sapaan saat KCGNotch dimulai");
+        assert_eq!(label(&a, at(&a)), "Sapaan saat KCG Notch dimulai");
         key(&mut a, VK_END);
         assert_eq!(a.options.as_ref().unwrap().scroll, a.options.as_ref().unwrap().most);
         key(&mut a, VK_HOME);

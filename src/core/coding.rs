@@ -155,7 +155,7 @@ impl Session {
             "Notification" => match e.notice.as_deref() {
                 Some("permission_prompt") if !self.needs_attention() => self.state = State::NeedsPermission,
                 Some("elicitation_dialog" | "elicitation_url_dialog") => self.state = State::NeedsReply,
-                // Claude sudah lama menunggu pengguna, jadi kabar berhentinya terlewat, misalnya karena KCGNotch baru dibuka.
+                // Claude sudah lama menunggu pengguna, jadi kabar berhentinya terlewat, misalnya karena KCG Notch baru dibuka.
                 Some("idle_prompt") if self.state == State::Working => self.end(State::Done),
                 _ => {}
             },

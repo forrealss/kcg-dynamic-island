@@ -128,7 +128,7 @@ fn open(eye: &Eye) -> Result<Opened, State> {
         let (key, bgra) = (&*(kCVPixelBufferPixelFormatTypeKey as *const _ as *const NSString), NSNumber::new_u32(kCVPixelFormatType_32BGRA));
         output.setVideoSettings(Some(&NSDictionary::from_slices(&[key], &[bgra.as_ref() as &AnyObject])));
         output.setAlwaysDiscardsLateVideoFrames(true);
-        output.setSampleBufferDelegate_queue(Some(ProtocolObject::from_ref(eye)), Some(&DispatchQueue::new("hanzdeck.kamera", None)));
+        output.setSampleBufferDelegate_queue(Some(ProtocolObject::from_ref(eye)), Some(&DispatchQueue::new("kcgnotch.kamera", None)));
         session.beginConfiguration();
         // Resolusi kecil sudah cukup untuk membaca warna dan jauh lebih hemat.
         if session.canSetSessionPreset(AVCaptureSessionPreset640x480) {

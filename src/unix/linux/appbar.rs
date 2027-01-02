@@ -72,9 +72,9 @@ fn strut(top: bool, (l, t, w, h): Place, whole: i32) -> [u32; 12] {
     (all[4 + at * 2], all[5 + at * 2]) = (l as u32, (l + w - 1) as u32);
     all
 }
-/// Tepi bawah yang masih bebas dari panel desktopnya. Pesanan KCGNotch sendiri tidak dihitung.
+/// Tepi bawah yang masih bebas dari panel desktopnya. Pesanan KCG Notch sendiri tidak dihitung.
 fn floor(x: &Server, m: &Monitor, whole: i32) -> i32 {
-    // Panel yang digambar desktopnya sendiri bukan jendela; letaknya hanya terlihat dari area kerja sebelum KCGNotch memesan tempat.
+    // Panel yang digambar desktopnya sendiri bukan jendela; letaknya hanya terlihat dari area kerja sebelum KCG Notch memesan tempat.
     static SHELL: Mutex<Vec<(Place, i32)>> = Mutex::new(vec![]);
     let (screen, edge) = ((m.left, m.top, m.w, m.h), m.top + m.h);
     let all = managed(x).into_iter().filter(|w| process_of(x, *w) != std::process::id());

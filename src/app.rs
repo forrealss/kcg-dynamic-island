@@ -2463,7 +2463,7 @@ fn jarak_bawah_notch_sama_dengan_sampingnya() {
 fn foto() {
     // Hanya bila diminta: KCGNOTCH_FOTO berisi folder tujuannya.
     let Some(to) = std::env::var_os("KCGNOTCH_FOTO") else { return };
-    let data = std::env::temp_dir().join(format!("hanzdeck-foto-{}", std::process::id()));
+    let data = std::env::temp_dir().join(format!("kcgnotch-foto-{}", std::process::id()));
     crate::win::sharp();
     crate::win::com_alone();
     // KCGNOTCH_BAHASA memotret dalam bahasa lain, misalnya "ru".
@@ -2858,7 +2858,7 @@ impl App {
     }
     /// Untuk menguji fitur: folder data sementara, tanpa nada peringatan.
     pub fn trial(name: &str) -> App {
-        let folder = std::env::temp_dir().join(format!("hanzdeck-{name}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kcgnotch-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         let mut a = App::quiet(folder).unwrap();
         a.set.alert_volume = 0;

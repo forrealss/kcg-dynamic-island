@@ -284,7 +284,7 @@ impl Options {
         g.frame(icon.inset(line / 2.0, line / 2.0), 10.0, rgba(0xFFFFFF, 0x36), line);
         g.logo(icon.x + 7.0, icon.y + 7.0, 22.0, look.accent);
         let name = Txt::new(23.0, look.ink).bold();
-        p.write("KCGNotch", 67.0, icon.y + px.mid(icon.h, p.size("KCGNotch", name, 0.0).1), r.w - 76.0, name);
+        p.write("KCG Notch", 67.0, icon.y + px.mid(icon.h, p.size("KCG Notch", name, 0.0).1), r.w - 76.0, name);
         self.draw_find(p, rect(15.0, 68.0, r.w - 31.0, 36.0), now);
 
         let view = px.snap(rect(13.0, 116.0 + line, r.w - 23.0 - line, r.h - 126.0 - line * 2.0));

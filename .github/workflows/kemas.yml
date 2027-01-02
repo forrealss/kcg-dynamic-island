@@ -1,4 +1,4 @@
-name: Kemas KCGNotch untuk Linux dan macOS
+name: Kemas KCG Notch untuk Linux dan macOS
 
 # Dipakai alur rilis beta, dan alur uji bila pesan commit-nya memuat [kemas]. Hasilnya belum diterbitkan di sini.
 on:

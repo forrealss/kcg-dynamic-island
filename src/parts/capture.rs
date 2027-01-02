@@ -68,10 +68,10 @@ struct Stage {
 #[derive(Default)]
 pub struct Capture {
     busy: bool,
-    /// Jendela KCGNotch yang disembunyikan selama layarnya ditangkap.
+    /// Jendela KCG Notch yang disembunyikan selama layarnya ditangkap.
     hidden: Vec<isize>,
     stage: Option<Stage>,
-    /// Berkas yang disimpan selama KCGNotch berjalan, untuk tombol di kartunya.
+    /// Berkas yang disimpan selama KCG Notch berjalan, untuk tombol di kartunya.
     files: Vec<String>,
     /// Tulisan terakhir untuk tombol "Terjemahkan", dan sampai kapan diingat.
     text: Option<(String, f64)>,
@@ -577,7 +577,7 @@ mod tests {
     #[test]
     fn hasil_tangkapan_disimpan_ke_folder_pilihan() {
         crate::win::com_alone();
-        let dir = std::env::temp_dir().join(format!("hanzdeck-tangkap-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kcgnotch-tangkap-{}", std::process::id()));
         let px = vec![120u8; 600 * 300 * 4];
         let d = keep(Handle::default(), (600, 300), &px, false, false, &dir.display().to_string(), "a.png");
         assert!(!d.copied && d.error.is_none(), "yang tidak disalin selalu disimpan");

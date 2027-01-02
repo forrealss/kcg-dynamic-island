@@ -1,4 +1,4 @@
-//! Dijalankan tanpa tampilan saat KCGNotch dihapus atau akan diperbarui: menutup yang masih berjalan, lalu mengembalikan semua
+//! Dijalankan tanpa tampilan saat KCG Notch dihapus atau akan diperbarui: menutup yang masih berjalan, lalu mengembalikan semua
 //! yang pernah diubah di luar foldernya sendiri.
 use crate::{
     default_folder,
@@ -9,7 +9,7 @@ use std::path::Path;
 
 /// Mengembalikan semuanya; diikuti `--data` tanpa nama folder, pengaturan, tugas, catatan, dan API key ikut dihapus.
 const CLEAN: &str = "--bersihkan";
-/// Hanya menutup KCGNotch yang sedang berjalan, misalnya sebelum diperbarui.
+/// Hanya menutup KCG Notch yang sedang berjalan, misalnya sebelum diperbarui.
 const QUIT: &str = "--tutup";
 
 /// Hasilnya kode keluar program, atau None bila perintahnya bukan urusan berkas ini.
@@ -59,7 +59,7 @@ fn run(folder: &Path, data: bool) -> i32 {
     i32::from(!clean)
 }
 
-/// Meminta KCGNotch dengan folder data ini menutup dirinya sendiri, lalu menunggu sampai berkasnya lepas.
+/// Meminta KCG Notch dengan folder data ini menutup dirinya sendiri, lalu menunggu sampai berkasnya lepas.
 /// None bila memang tidak sedang berjalan, salah bila harus dihentikan paksa.
 fn stop(folder: &Path) -> Option<bool> {
     program::stop(window::of_folder(folder).filter(|_| !cfg!(test))?)
@@ -75,7 +75,7 @@ fn leave() {
     }
 }
 
-/// Folder yang ditunjuk sendiri bisa berisi berkas lain, jadi hanya milik KCGNotch yang dihapus di sana.
+/// Folder yang ditunjuk sendiri bisa berisi berkas lain, jadi hanya milik KCG Notch yang dihapus di sana.
 const FILES: [&str; 17] = ["pengaturan", "cuaca", "waktu", "tugas", "catatan", "rak", "air", "uang", "pengingat", "kurs", "baterai", "naskah", "menu-mulai", "hook-token", "taskbar-asli", "galat", "pembaruan"];
 const KINDS: [&str; 5] = ["json", "txt", "baru", "rusak", "tmp"];
 const FOLDERS: [&str; 7] = ["pintasan", "kalender", "lirik", "wallpaper", "pembaruan", "cadangan", "pulihkan"];
@@ -108,7 +108,7 @@ mod tests {
     use super::*;
 
     fn folder(name: &str) -> std::path::PathBuf {
-        let p = std::env::temp_dir().join(format!("hanzdeck-bersih-{name}-{}", std::process::id()));
+        let p = std::env::temp_dir().join(format!("kcgnotch-bersih-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(p.join("wallpaper")).unwrap();
         std::fs::write(p.join("wallpaper").join("asli-0.jpg"), "gambar").unwrap();

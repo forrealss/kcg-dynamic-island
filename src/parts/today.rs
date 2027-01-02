@@ -90,7 +90,7 @@ impl Today {
         all.sort_by_key(|p| p.order);
         all
     }
-    /// Notifikasi Windows dan peringatan KCGNotch hari ini, terbaru lebih dulu.
+    /// Notifikasi Windows dan peringatan KCG Notch hari ini, terbaru lebih dulu.
     fn news(a: &App) -> Vec<Fresh> {
         let preview = a.set.notification_preview;
         let join = |title: &str, text: &str| if text.is_empty() { title.to_owned() } else { format!("{title}: {text}") };

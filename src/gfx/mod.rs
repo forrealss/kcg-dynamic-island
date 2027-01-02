@@ -22,6 +22,9 @@ pub use direct::*;
 #[cfg(any(not(windows), feature = "lunak"))]
 pub use {soft::*, words::Layout};
 
+/// Logo KCG Notch: huruf K dari enam ubin aplikasi, sebagai kolom dan baris di kisi tiga kali tiga. Sama dengan versi C#.
+pub const LOGO: [(usize, usize); 6] = [(0, 0), (0, 1), (0, 2), (1, 1), (2, 0), (2, 2)];
+
 /// Gaya untuk sebagian huruf di dalam teks yang sudah ditata.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Change {

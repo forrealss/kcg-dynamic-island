@@ -41,7 +41,7 @@ impl Tray {
 // ---------------------------------------------------------------- mulai otomatis
 
 fn start_file() -> PathBuf {
-    entries::base("XDG_CONFIG_HOME", ".config").join("autostart/hanzdeck.desktop")
+    entries::base("XDG_CONFIG_HOME", ".config").join("autostart/kcgnotch-rust.desktop")
 }
 /// Berkas programnya. AppImage berjalan dari tempat sementara, jadi yang dipakai berkas aslinya.
 fn program() -> String {
@@ -61,7 +61,7 @@ pub fn set_starts(on: bool) -> bool {
 fn entry(program: &str) -> String {
     // Tanda yang berarti khusus di berkas .desktop: dikutip dulu untuk perintahnya, lalu garis miringnya digandakan lagi untuk isi berkasnya.
     let quoted = program.chars().flat_map(|c| if "\"`$\\".contains(c) { vec!['\\', c] } else if c == '%' { vec!['%', '%'] } else { vec![c] }).collect::<String>().replace('\\', "\\\\");
-    format!("[Desktop Entry]\nType=Application\nName=KCGNotch\nExec=\"{quoted}\" {BY_WINDOWS}\nIcon=hanzdeck\nX-GNOME-Autostart-enabled=true\n")
+    format!("[Desktop Entry]\nType=Application\nName=KCG Notch\nExec=\"{quoted}\" {BY_WINDOWS}\nIcon=kcgnotch-rust\nX-GNOME-Autostart-enabled=true\n")
 }
 /// Berkasnya masih berlaku dan menjalankan program ini.
 fn runs(text: &str, program: &str) -> bool {
@@ -181,11 +181,11 @@ mod tests {
 
     #[test]
     fn berkas_mulai_otomatis_dibaca_kembali() {
-        for path in ["/usr/bin/hanzdeck", "/home/a/App Saya/Hanz \"Deck\" 100%.AppImage", r"/opt/a\b$c`d/hanzdeck"] {
+        for path in ["/usr/bin/kcgnotch-rust", "/home/a/App Saya/Hanz \"Deck\" 100%.AppImage", r"/opt/a\b$c`d/kcgnotch-rust"] {
             let text = entry(path);
             assert!(runs(&text, path), "{text}");
             assert!(!runs(&text, "/lain") && !runs(&format!("{text}Hidden=true\n"), path) && !runs(&text.replace("enabled=true", "enabled=false"), path));
         }
-        assert!(!runs("", "/usr/bin/hanzdeck"));
+        assert!(!runs("", "/usr/bin/kcgnotch-rust"));
     }
 }

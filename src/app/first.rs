@@ -4,7 +4,7 @@ use crate::win::window::Handle;
 use super::*;
 use crate::parts::{intro::Intro, tour::Tour};
 
-/// Cara KCGNotch dijalankan.
+/// Cara KCG Notch dijalankan.
 #[derive(Default)]
 pub struct Launch {
     /// Oleh Windows saat pengguna masuk, bukan dibuka pengguna.
@@ -26,7 +26,7 @@ impl App {
         }
         window::mark_folder(self.win.hwnd, &self.store.0);
         if first {
-            self.save(); // pengenalannya hanya sekali, juga bila KCGNotch berhenti sebelum selesai
+            self.save(); // pengenalannya hanya sekali, juga bila KCG Notch berhenti sebelum selesai
         }
         if first && !launch.by_windows {
             (self.resting, self.look) = (true, Look::Hidden);
@@ -62,7 +62,7 @@ impl App {
     pub fn introducing(&self) -> bool {
         self.resting || self.part::<Intro>().is_some_and(Intro::is_open) || self.part::<Tour>().is_some_and(Tour::is_running)
     }
-    /// KCGNotch dibuka lagi padahal sudah berjalan.
+    /// KCG Notch dibuka lagi padahal sudah berjalan.
     pub(super) fn reveal(&mut self, now: f64) {
         match self.part::<Intro>().filter(|i| i.is_open()) {
             Some(i) => i.front(),

@@ -6,9 +6,9 @@ use std::ptr::{NonNull, null, null_mut};
 
 type Query = CFRetained<CFDictionary<CFString, CFType>>;
 
-/// Semua yang disimpan KCGNotch, atau hanya yang bernama `target`, dengan keterangan tambahannya.
+/// Semua yang disimpan KCG Notch, atau hanya yang bernama `target`, dengan keterangan tambahannya.
 fn query(target: Option<&str>, more: &[(&CFString, &CFType)]) -> Query {
-    let (account, name) = (CFString::from_str("HanzDeck"), target.map(CFString::from_str));
+    let (account, name) = (CFString::from_str("KCG Notch Rust"), target.map(CFString::from_str));
     unsafe {
         let mut all: Vec<(&CFString, &CFType)> = vec![(kSecClass, kSecClassGenericPassword.as_ref()), (kSecAttrAccount, account.as_ref())];
         all.extend(name.as_deref().map(|n| (kSecAttrService, n.as_ref())));

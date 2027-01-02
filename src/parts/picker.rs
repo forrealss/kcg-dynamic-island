@@ -241,7 +241,7 @@ mod tests {
     #[test]
     fn memilih_aplikasi_dan_alamat_web() {
         let _bahasa = crate::lang::only("id");
-        let folder = std::env::temp_dir().join(format!("hanzdeck-pemilih-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kcgnotch-pemilih-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&folder);
         let mut a = App::quiet(folder).unwrap();
         let got: Rc<RefCell<Vec<Shortcut>>> = Rc::default();

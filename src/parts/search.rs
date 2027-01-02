@@ -180,13 +180,13 @@ impl Search {
         for (page, name, icon) in Page::NAV.into_iter().filter(|p| p.0 != Page::Search && a.has_page(p.0)) {
             let fits = score(&t(name), &query);
             if fits > 150 {
-                all.push(found(t(name), t("Halaman KCGNotch"), icon, fits, Run::Page(page)));
+                all.push(found(t(name), t("Halaman KCG Notch"), icon, fits, Run::Page(page)));
             }
         }
         for s in SECTIONS.iter().filter(|s| options::filled(a, s.title)) {
             let fits = score(&t(s.title), &query);
             if fits > 150 {
-                all.push(found(t(s.title), t("Pengaturan KCGNotch"), "\u{E713}", fits - 60, Run::Section(s.title)));
+                all.push(found(t(s.title), t("Pengaturan KCG Notch"), "\u{E713}", fits - 60, Run::Section(s.title)));
             }
         }
         all.sort_by_key(|f| -f.score);
@@ -492,7 +492,7 @@ mod tests {
             assert_eq!(a.part::<Search>().unwrap().shown[0].title, "Kurs belum bisa diambil");
             hear(a, Rates::read(br#"{"base_code":"USD","time_last_update_unix":1798761600,"rates":{"USD":1,"IDR":16250,"MYR":4}}"#));
             assert_eq!(a.part::<Search>().unwrap().shown[0].title, "= 1.625.000 IDR");
-            assert!(!a.store().load::<Saved>("kurs.json").rates.per_dollar.is_empty(), "dipakai lagi setelah KCGNotch dibuka ulang");
+            assert!(!a.store().load::<Saved>("kurs.json").rates.per_dollar.is_empty(), "dipakai lagi setelah KCG Notch dibuka ulang");
             assert!(typed(a, "50rb ke ringgit", 0.0)[0].ends_with("MYR"));
             a.set.currency_online = false;
             assert_eq!(typed(a, "100 usd", 0.0), ["Cari \"100 usd\" di web"]);

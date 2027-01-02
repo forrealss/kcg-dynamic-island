@@ -74,7 +74,7 @@ pub fn open_or(target: &str, arguments: &str, failed: impl FnOnce() + Send + 'st
             if let Err(e) = ShellExecuteExW(&mut run) {
                 failed();
                 let text = format!("{}\n{}", f("Tidak bisa membuka {0}.", &[&target]), e.message());
-                MessageBoxW(None, &HSTRING::from(text), w!("KCGNotch"), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+                MessageBoxW(None, &HSTRING::from(text), w!("KCG Notch"), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
             }
         })
     });

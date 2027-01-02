@@ -138,7 +138,7 @@ pub fn header(a: &App, ui: &mut Ui) {
         let name = Page::NAV.iter().find(|n| n.0 == a.page).map_or(String::new(), |n| t(n.1));
         return ui.text(&name, rect(32.0, 15.0, 400.0, 30.0), ui.strong(17.0));
     }
-    ui.icon_button(gear, "\u{E713}", 15.0, ui.th.fg, &t("Pengaturan KCGNotch"), Act::Settings, true);
+    ui.icon_button(gear, "\u{E713}", 15.0, ui.th.fg, &t("Pengaturan KCG Notch"), Act::Settings, true);
     let size = nav(a);
     if size.bell {
         let bell = row.cut_right(34.0);

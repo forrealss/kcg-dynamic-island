@@ -245,7 +245,7 @@ impl Part for Standby {
             return;
         }
         let minutes = a.set.standby_minutes;
-        // KCGNotch sendiri sedang dipakai, misalnya naskah prompter yang berjalan, jadi jangan ditutup layar siaga.
+        // KCG Notch sendiri sedang dipakai, misalnya naskah prompter yang berjalan, jadi jangan ditutup layar siaga.
         let busy = a.part::<super::prompter::Prompter>().is_some_and(|p| p.running());
         if minutes > 0 && due(minutes, senses::idle(), a.fullscreen(), senses::screen_in_use(), busy) {
             self.show(a, now);

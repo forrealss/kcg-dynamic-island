@@ -1,4 +1,4 @@
-//! Ikon KCGNotch di panel desktopnya, menurut standar StatusNotifierItem. Di GNOME perlu ekstensi AppIndicator.
+//! Ikon KCG Notch di panel desktopnya, menurut standar StatusNotifierItem. Di GNOME perlu ekstensi AppIndicator.
 use super::{
     bus::{self, Session},
     desktop, scheme,
@@ -73,7 +73,7 @@ fn pale() -> bool {
 /// Lebar, tinggi, dan piksel dengan urutan kepekatan, merah, hijau, biru.
 type Pixmap = (i32, i32, Vec<u8>);
 
-/// Logo KCGNotch dalam satu warna: tujuh ubin yang membentuk huruf H, tepat di kotak piksel untuk tiap ukuran panel.
+/// Logo KCG Notch dalam satu warna, ubinnya tepat di kotak piksel untuk tiap ukuran panel.
 fn marks(light: bool) -> Vec<Pixmap> {
     /// Sisi ikonnya, sisi ubin, sela antarubin, dan tepinya.
     const SIZES: [(usize, usize, usize, usize); 7] = [(16, 4, 1, 1), (22, 6, 1, 1), (24, 6, 2, 1), (32, 8, 2, 2), (44, 12, 2, 2), (48, 12, 4, 2), (64, 16, 4, 4)];
@@ -82,7 +82,7 @@ fn marks(light: bool) -> Vec<Pixmap> {
         .iter()
         .map(|&(side, tile, gap, edge)| {
             let mut px = vec![0u8; side * side * 4];
-            for (column, row) in [(0, 0), (0, 1), (0, 2), (1, 1), (2, 0), (2, 1), (2, 2)] {
+            for (column, row) in crate::gfx::LOGO {
                 let (left, top) = (edge + column * (tile + gap), edge + row * (tile + gap));
                 for y in top..top + tile {
                     px[(y * side + left) * 4..][..tile * 4].chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&[255, shade, shade, shade]));
@@ -104,11 +104,11 @@ impl Item {
     }
     #[zbus(property)]
     fn id(&self) -> &str {
-        "hanzdeck"
+        "kcgnotch-rust"
     }
     #[zbus(property)]
     fn title(&self) -> &str {
-        "KCGNotch"
+        "KCG Notch"
     }
     #[zbus(property)]
     fn status(&self) -> &str {
@@ -128,13 +128,13 @@ impl Item {
     }
     #[zbus(property)]
     fn tool_tip(&self) -> (String, Vec<Pixmap>, String, String) {
-        (String::new(), vec![], "KCGNotch".into(), String::new())
+        (String::new(), vec![], "KCG Notch".into(), String::new())
     }
     #[zbus(property)]
     fn item_is_menu(&self) -> bool {
         false
     }
-    /// GNOME hanya bisa membuka menu miliknya sendiri; di desktop lain klik kanan membuka menu KCGNotch.
+    /// GNOME hanya bisa membuka menu miliknya sendiri; di desktop lain klik kanan membuka menu KCG Notch.
     #[zbus(property)]
     fn menu(&self) -> ObjectPath<'static> {
         ObjectPath::from_static_str_unchecked(if desktop::now() == desktop::Gnome { MENU } else { "/NO_DBUSMENU" })
@@ -158,9 +158,9 @@ fn entry(id: i32) -> Props {
     let label = match id {
         0 => return [("children-display", Value::from("submenu"))].into(),
         1 => t("Sematkan / lepas notch"),
-        2 => "KCGNotch…".to_owned(),
+        2 => "KCG Notch…".to_owned(),
         3 => return [("type", Value::from("separator"))].into(),
-        _ => t("Tutup KCGNotch"),
+        _ => t("Tutup KCG Notch"),
     };
     [("label", Value::from(label.replace('_', "__")))].into()
 }

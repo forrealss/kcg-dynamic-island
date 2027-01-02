@@ -877,7 +877,7 @@ impl Part for Preview {
 /// Pratinjau berkas karangan di folder sementara.
 #[cfg(test)]
 pub fn photos(a: &mut App, save: &dyn Fn(&Surface, &str)) {
-    let dir = std::env::temp_dir().join(format!("hanzdeck-lihat-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("kcgnotch-lihat-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for (name, bytes) in samples() {
         let path = dir.join(&name).display().to_string();

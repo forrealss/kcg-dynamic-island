@@ -43,7 +43,7 @@ pub struct Shelf {
     read_at: Option<f64>,
     /// Kapan menekan Ctrl+V di aplikasi yang dipakai sebelumnya.
     paste_at: Option<f64>,
-    /// Yang baru saja disalin dari KCGNotch, dan sampai kapan tandanya tampil.
+    /// Yang baru saja disalin dari KCG Notch, dan sampai kapan tandanya tampil.
     just: Option<(String, f64)>,
     /// Kolom alamat sedang terbuka, dan alamatnya tidak ditemukan.
     adding: bool,
@@ -447,7 +447,7 @@ impl Part for Shelf {
         r.head("Riwayat salinan");
         r.toggle("Catat teks yang disalin", s.clipboard_enabled, |s, v| s.clipboard_enabled = v);
         r.toggle("Catat juga gambar yang disalin", s.clipboard_images, |s, v| s.clipboard_images = v);
-        r.note("Riwayat hanya ada di memori dan hilang saat KCGNotch ditutup. Isi yang ditandai rahasia oleh pengelola kata sandi tidak dicatat.");
+        r.note("Riwayat hanya ada di memori dan hilang saat KCG Notch ditutup. Isi yang ditandai rahasia oleh pengelola kata sandi tidak dicatat.");
         r.range("Jumlah yang diingat", (5, 200, 5), s.clipboard_limit, |v| v.to_string(), |s, v| s.clipboard_limit = v);
         r.toggle("Klik langsung menempel", s.clipboard_paste_on_click, |s, v| s.clipboard_paste_on_click = v);
     }

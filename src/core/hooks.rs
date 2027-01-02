@@ -1,5 +1,5 @@
-//! Menambah dan melepas hook KCGNotch di settings.json Claude Code tanpa menyentuh isi lainnya.
-//! Bagian yang bukan milik KCGNotch disimpan sebagai teks aslinya, jadi urutan dan bentuknya tidak berubah.
+//! Menambah dan melepas hook KCG Notch di settings.json Claude Code tanpa menyentuh isi lainnya.
+//! Bagian yang bukan milik KCG Notch disimpan sebagai teks aslinya, jadi urutan dan bentuknya tidak berubah.
 use crate::lang::t;
 use serde::{
     Deserialize, Deserializer, Serialize,
@@ -9,7 +9,7 @@ use serde_json::{Value, value::RawValue};
 
 /// Port dan alamatnya berbeda dari versi C#, supaya keduanya bisa terpasang bersamaan.
 pub const PORT: u16 = 47616;
-pub const PATH: &str = "/hanzdeck-rust/claude";
+pub const PATH: &str = "/kcgnotch-rust/claude";
 
 pub const EVENTS: [&str; 14] = [
     "SessionStart",
@@ -190,7 +190,7 @@ pub fn install(json: Option<&str>, curl: &str, header: &str) -> Result<String, S
         r#type: &'a str,
         command: &'a str,
         args: [&'a str; 17],
-        // Di latar belakang: tidak menunda Claude Code, dan tidak menampilkan galat saat KCGNotch ditutup.
+        // Di latar belakang: tidak menunda Claude Code, dan tidak menampilkan galat saat KCG Notch ditutup.
         r#async: bool,
         timeout: u32,
     }
@@ -249,7 +249,7 @@ mod tests {
   },
   "theme": "dark"
 }"#;
-    /// Hook dari HanzDeck versi C#, yang tidak boleh tersentuh.
+    /// Hook dari versi C#, yang tidak boleh tersentuh.
     const SHARP: &str = r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"curl.exe","args":["http://127.0.0.1:47615/lekuk/claude"]}]}]}}"#;
 
     fn put(json: Option<&str>) -> String {
@@ -268,7 +268,7 @@ mod tests {
         let mine = &v["hooks"]["PreToolUse"][0]["hooks"][0];
         assert_eq!((mine["command"].as_str(), mine["async"].as_bool(), mine["timeout"].as_i64()), (Some(r"C:\Windows\System32\curl.exe"), Some(true), Some(2)));
         assert_eq!(mine["args"][9], r"@C:\a b\t.txt");
-        assert_eq!(mine["args"][16], "http://127.0.0.1:47616/hanzdeck-rust/claude");
+        assert_eq!(mine["args"][16], "http://127.0.0.1:47616/kcgnotch-rust/claude");
         assert_eq!(v["hooks"]["Stop"].as_array().unwrap().len(), 2);
         assert!(same(&remove(Some(&on)).unwrap(), EXISTING));
         assert!(!installed(EXISTING));
@@ -295,7 +295,7 @@ mod tests {
         let on = put(Some(SHARP));
         assert!(installed(&on) && !installed(SHARP));
         assert!(same(&remove(Some(&on)).unwrap(), SHARP));
-        // Penangan KCGNotch yang satu kelompok dengan milik orang lain: hanya miliknya sendiri yang dilepas.
+        // Penangan KCG Notch yang satu kelompok dengan milik orang lain: hanya miliknya sendiri yang dilepas.
         let mixed = format!(r#"{{"hooks":{{"Stop":[{{"matcher":"*","hooks":[{{"command":"a"}},{{"args":["{}"]}}]}}]}}}}"#, url());
         assert!(same(&remove(Some(&mixed)).unwrap(), r#"{"hooks":{"Stop":[{"matcher":"*","hooks":[{"command":"a"}]}]}}"#));
     }

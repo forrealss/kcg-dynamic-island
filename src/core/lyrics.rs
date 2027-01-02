@@ -291,7 +291,7 @@ mod online {
     #[test]
     #[ignore = "butuh internet"]
     fn lirik_lagu_dan_simpanannya() {
-        let dir = std::env::temp_dir().join(format!("hanzdeck-lirik-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kcgnotch-lirik-{}", std::process::id()));
         let t = Track { title: "Bohemian Rhapsody".into(), artist: "Queen".into(), length: 354_000, ..Default::default() };
         let Found::Ready(l) = find(&t, &dir) else { panic!("lirik tidak ditemukan") };
         assert!(l.synced && l.lines.len() > 20);

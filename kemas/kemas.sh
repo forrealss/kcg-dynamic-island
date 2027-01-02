@@ -10,8 +10,8 @@ case $nama in
     isi=$(mktemp -d)/kcgnotch; mkdir -p "$isi"
     cp target/release/kcgnotch kemas/linux/pasang.sh kemas/linux/kcgnotch.desktop aset/kcgnotch.png THIRD-PARTY-NOTICES.txt "$isi/"
     chmod 755 "$isi/kcgnotch" "$isi/pasang.sh"
-    tar -C "$(dirname "$isi")" -czf "$out/KCGNotch-$versi-$nama.tar.gz" kcgnotch
-    cp target/release/kcgnotch "$out/kcgnotch-$versi-$nama"
+    tar -C "$(dirname "$isi")" -czf "$out/KcgNotch-Rust-$versi-$nama.tar.gz" kcgnotch
+    cp target/release/kcgnotch "$out/kcgnotch-rust-$versi-$nama"
     ;;
   macos)
     export MACOSX_DEPLOYMENT_TARGET=11.0
@@ -19,7 +19,7 @@ case $nama in
       rustup target add "$t"
       cargo build --release --locked --target "$t"
     done
-    app=$(mktemp -d)/KCGNotch.app; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+    app=$(mktemp -d)/"KCG Notch.app"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
     lipo -create -output "$app/Contents/MacOS/kcgnotch" target/{aarch64,x86_64}-apple-darwin/release/kcgnotch
     sed "s/@VERSI@/$versi/" kemas/mac/Info.plist > "$app/Contents/Info.plist"
     cp THIRD-PARTY-NOTICES.txt "$app/Contents/Resources/"
@@ -30,8 +30,8 @@ case $nama in
     # Tanda tangan seadanya: tanpa itu, Mac dengan Apple Silicon menolak menjalankannya.
     codesign --force --sign - "$app"
     codesign --verify --strict "$app"
-    ditto -c -k --keepParent "$app" "$out/KCGNotch-$versi-macos.zip"
-    cp "$app/Contents/MacOS/kcgnotch" "$out/kcgnotch-$versi-macos-universal"
+    ditto -c -k --keepParent "$app" "$out/KcgNotch-Rust-$versi-macos.zip"
+    cp "$app/Contents/MacOS/kcgnotch" "$out/kcgnotch-rust-$versi-macos-universal"
     ;;
   *) echo "tidak dikenal: $nama"; exit 2 ;;
 esac

@@ -106,7 +106,7 @@ fn tell(window: u32, what: What) {
     });
 }
 
-/// Pesan dari aplikasi yang sedang menyeret sesuatu di atas jendela KCGNotch.
+/// Pesan dari aplikasi yang sedang menyeret sesuatu di atas jendela KCG Notch.
 pub(super) fn message(d: &Desk, e: &ClientMessageEvent) {
     let (x, data, me) = (&d.x, e.data.as_data32(), e.window);
     let is = |name: &str| e.type_ == x.atom(name);

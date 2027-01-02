@@ -51,7 +51,7 @@ struct Saved {
     period: String,
     /// Daftar gambar terbaru milik pengguna di Pengaturan Windows.
     recent: Vec<String>,
-    /// Dua nama berkas dipakai bergantian: Windows selalu memuat gambar baru, dan daftar gambar terbarunya tidak penuh oleh KCGNotch.
+    /// Dua nama berkas dipakai bergantian: Windows selalu memuat gambar baru, dan daftar gambar terbarunya tidak penuh oleh KCG Notch.
     second: bool,
 }
 impl Default for Saved {
@@ -179,7 +179,7 @@ impl<D: Desk> Job<D> {
         let main = crate::win::window::monitors().iter().find(|m| m.primary).map_or((0, 0), |m| (m.left, m.top));
         let targets: Vec<&Shown> = monitors.iter().filter(|m| everywhere || (m.left, m.top) == main).collect();
         self.saved.second = !self.saved.second;
-        let name = if self.saved.second { "hanzdeck-b" } else { "hanzdeck-a" };
+        let name = if self.saved.second { "kcgnotch-b" } else { "kcgnotch-a" };
         let mut files: HashMap<(i32, i32), String> = HashMap::new();
         for m in &targets {
             if files.contains_key(&(m.w, m.h)) {
@@ -203,7 +203,7 @@ impl<D: Desk> Job<D> {
         self.keep();
         let used: Vec<String> = self.desk.read().into_iter().map(|m| m.path).chain(files.into_values()).map(|p| p.to_lowercase()).collect();
         for old in std::fs::read_dir(&self.folder).into_iter().flatten().flatten().map(|e| e.path()) {
-            let made = old.file_name().is_some_and(|n| n.to_string_lossy().starts_with("hanzdeck-"));
+            let made = old.file_name().is_some_and(|n| n.to_string_lossy().starts_with("kcgnotch-"));
             if made && !used.contains(&old.display().to_string().to_lowercase()) {
                 // Yang masih dibaca Windows dihapus lain kali.
                 let _ = std::fs::remove_file(old);
@@ -212,7 +212,7 @@ impl<D: Desk> Job<D> {
         None
     }
 
-    /// Yang disimpan selalu wallpaper terakhir yang bukan buatan KCGNotch.
+    /// Yang disimpan selalu wallpaper terakhir yang bukan buatan KCG Notch.
     fn backup(&mut self, monitors: &[Shown]) -> Result<(), String> {
         let others: Vec<&Shown> = monitors.iter().filter(|m| !self.ours(&m.path)).collect();
         if others.is_empty() {
@@ -245,7 +245,7 @@ impl<D: Desk> Job<D> {
         if self.keep() { Ok(()) } else { Err(t("cadangan wallpaper asli gagal disimpan")) }
     }
 
-    /// Mengembalikan wallpaper yang terpasang sebelum KCGNotch mengubahnya.
+    /// Mengembalikan wallpaper yang terpasang sebelum KCG Notch mengubahnya.
     fn restore(&mut self) -> bool {
         let Some(first) = self.saved.originals.first().cloned() else { return false };
         let monitors = self.desk.read();
@@ -279,7 +279,7 @@ impl<D: Desk> Job<D> {
     }
 }
 
-/// Saat KCGNotch dihapus: wallpaper asli kembali, kecuali pengguna sudah memilih gambar lain.
+/// Saat KCG Notch dihapus: wallpaper asli kembali, kecuali pengguna sudah memilih gambar lain.
 pub fn undo(folder: &Path) {
     let folder = folder.join("wallpaper");
     let mut job = Job { saved: Store(folder.clone()).load("asli.json"), folder, desk: Windows };
@@ -292,7 +292,7 @@ enum Done {
     Seen((Plan, String), Option<Picture>),
     Applied(Saved, Option<String>, bool),
     Restored(Saved, bool),
-    /// Wallpaper yang terpasang masih buatan KCGNotch.
+    /// Wallpaper yang terpasang masih buatan KCG Notch.
     Ours(bool),
 }
 
@@ -612,7 +612,7 @@ mod tests {
         crate::win::com_alone();
     }
     fn room(name: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("hanzdeck-wallpaper-{name}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kcgnotch-wallpaper-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         folder
@@ -641,7 +641,7 @@ mod tests {
 
         // Foto aslinya sudah dihapus pengguna, jadi yang dipasang salinannya.
         std::fs::remove_file(&one).unwrap();
-        job.desk.recent = vec!["hanzdeck.jpg".into()];
+        job.desk.recent = vec!["kcgnotch.jpg".into()];
         let kept: Saved = Store(job.folder.clone()).load("asli.json");
         assert_eq!(kept.originals, job.saved.originals);
         assert!(job.restore());

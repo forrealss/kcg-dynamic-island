@@ -116,7 +116,7 @@ mod tests {
 
     #[test]
     fn mencari_di_folder_lalu_berhenti_untuk_yang_baru() {
-        let dir = std::env::temp_dir().join(format!("hanzdeck-cari-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kcgnotch-cari-{}", std::process::id()));
         fs::create_dir_all(dir.join("dalam/.rahasia")).unwrap();
         for f in ["dalam/Catatan rapat.txt", "dalam/.rahasia/rapat.txt", "lain.txt"] {
             fs::write(dir.join(f), "").unwrap();

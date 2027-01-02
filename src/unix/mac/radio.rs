@@ -115,7 +115,7 @@ fn turn(on: bool) -> bool {
     false
 }
 
-/// Mengikuti Bluetooth yang dinyalakan atau dimatikan dari luar KCGNotch, bila sudah diizinkan. Hanya dari thread utama.
+/// Mengikuti Bluetooth yang dinyalakan atau dimatikan dari luar KCG Notch, bila sudah diizinkan. Hanya dari thread utama.
 pub(super) fn follow() {
     let Some(center) = CFNotificationCenter::local_center().filter(|_| allowed()) else { return };
     unsafe {

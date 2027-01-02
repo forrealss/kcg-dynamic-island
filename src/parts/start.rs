@@ -846,7 +846,7 @@ fn rows(a: &App, r: &mut Rows) {
     r.choice("Letak", &[("Di dekat tombolnya", StartPlace::Auto), ("Kiri", StartPlace::Left), ("Tengah", StartPlace::Center), ("Kanan", StartPlace::Right)], s.start_place, |s, v| s.start_place = v);
     r.choice("Ukuran", &[("Kecil", StartSize::Small), ("Sedang", StartSize::Medium), ("Besar", StartSize::Large)], s.start_size, |s, v| s.start_size = v);
     r.note("Letak dan ukuran hanya berlaku untuk gaya klasik.");
-    r.choice("Logo tombol", &[("KCGNotch", StartLogo::Lekuk), ("Windows", StartLogo::Windows), ("Kisi titik", StartLogo::Grid), ("Gambar sendiri", StartLogo::Image)], s.start_logo, |s, v| s.start_logo = v);
+    r.choice("Logo tombol", &[("KCG Notch", StartLogo::Lekuk), ("Windows", StartLogo::Windows), ("Kisi titik", StartLogo::Grid), ("Gambar sendiri", StartLogo::Image)], s.start_logo, |s, v| s.start_logo = v);
     if s.start_logo == StartLogo::Image {
         let name = s.start_image.rsplit(['\\', '/']).next().unwrap_or_default();
         r.call(if name.is_empty() { t("Gambar logo") } else { name.to_owned() }, if name.is_empty() { "Pilih gambar" } else { "Ganti gambar" }, ("mulai", "gambar", 0));
@@ -914,7 +914,7 @@ mod tests {
     use super::*;
 
     fn app() -> App {
-        let folder = std::env::temp_dir().join(format!("hanzdeck-mulai-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let folder = std::env::temp_dir().join(format!("kcgnotch-mulai-{}-{:?}", std::process::id(), std::thread::current().id()));
         let _ = std::fs::create_dir_all(&folder);
         App::quiet(folder).unwrap()
     }

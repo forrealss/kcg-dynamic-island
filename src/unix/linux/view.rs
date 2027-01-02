@@ -1,4 +1,4 @@
-//! Jendela KCGNotch di X11, dan kejadian yang diterimanya.
+//! Jendela KCG Notch di X11, dan kejadian yang diterimanya.
 use super::{
     keymap::{self, Keymap},
     x11::{EVERYWHERE, Server},
@@ -475,7 +475,7 @@ impl View {
         d.kinds.borrow_mut().insert(id, kind);
         x.set_text(id, "_NET_WM_NAME", title);
         let _ = x.conn.change_property(PropMode::REPLACE, id, AtomEnum::WM_NAME, AtomEnum::STRING, 8, title.len() as u32, title.as_bytes());
-        let class = b"hanzdeck\0HanzDeck\0";
+        let class = b"kcgnotch-rust\0KCG Notch Rust\0";
         let _ = x.conn.change_property(PropMode::REPLACE, id, AtomEnum::WM_CLASS, AtomEnum::STRING, 8, class.len() as u32, class);
         x.set_numbers(id, "_NET_WM_PID", AtomEnum::CARDINAL, &[std::process::id()]);
         x.set_atoms(id, "WM_PROTOCOLS", &["WM_DELETE_WINDOW", "_NET_WM_PING"]);

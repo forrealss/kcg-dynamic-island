@@ -236,7 +236,7 @@ fn identify(process: i32) -> (String, String) {
     };
     if process == std::process::id() as i32 {
         // Ditulis persis seperti yang dikenal programnya sendiri, supaya tidak ditawarkan untuk ditutup dari sini.
-        return ("KCGNotch".into(), std::env::current_exe().map_or(path, |p| p.to_string_lossy().into_owned()));
+        return ("KCG Notch".into(), std::env::current_exe().map_or(path, |p| p.to_string_lossy().into_owned()));
     }
     // Halaman web di Safari dan jendela buka berkas dijalankan proses milik macOS atas nama aplikasinya.
     let lent = || (path.starts_with("/System/") || path.contains(".xpc/")).then(|| path_of(behind(process)?)).flatten();

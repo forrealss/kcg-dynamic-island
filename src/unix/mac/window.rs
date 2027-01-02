@@ -247,7 +247,7 @@ pub fn activate(window: Handle) {
 }
 /// Mengembalikan fokus ke aplikasi ini.
 pub fn activate_app(d: &Desk, pid: i32) {
-    // Notch menerima ketikan tanpa mengaktifkan KCGNotch, jadi aplikasinya sering kali memang masih aktif.
+    // Notch menerima ketikan tanpa mengaktifkan KCG Notch, jadi aplikasinya sering kali memang masih aktif.
     if d.key().is_some() && !d.app.isActive() {
         d.let_go();
     }

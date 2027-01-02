@@ -1,5 +1,5 @@
 //! Halaman PDF sebagai gambar, digambar oleh Windows sendiri dengan prosesor.
-//! Cara bawaannya memakai kartu grafis: itu memuat drivernya ke memori KCGNotch, dan driver AMD macet saat programnya ditutup.
+//! Cara bawaannya memakai kartu grafis: itu memuat drivernya ke memori KCG Notch, dan driver AMD macet saat programnya ditutup.
 use super::icons;
 use crate::gfx::Picture;
 use windows::{

@@ -237,7 +237,7 @@ impl Peek {
                         let r = g.middle(holder, (p.w as f32 * fit).round(), (p.h as f32 * fit).round());
                         g.picture(&g.shrunk(&p, r), r, 6.0);
                     }
-                    // Belum pernah terlihat sejak KCGNotch berjalan, misalnya jendela yang sudah diperkecil sejak awal.
+                    // Belum pernah terlihat sejak KCG Notch berjalan, misalnya jendela yang sudah diperkecil sejak awal.
                     None => {
                         g.fill(holder, 6.0, th.soft);
                         if let Some(p) = &icon {

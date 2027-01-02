@@ -119,7 +119,7 @@ mod tests {
     use std::os::windows::fs::OpenOptionsExt;
 
     fn folder(name: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!("hanzdeck-data-{name}-{}", std::process::id()));
+        let p = std::env::temp_dir().join(format!("kcgnotch-data-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         p

@@ -202,7 +202,7 @@ pub fn topmost(window: isize) -> bool {
 pub fn set_topmost(window: isize, on: bool) {
     let Some(x) = side().filter(|_| window > 0) else { return };
     let w = window as u32;
-    // Jendela berjenis dock milik KCGNotch selalu di atas, kecuali diminta di bawah.
+    // Jendela berjenis dock milik KCG Notch selalu di atas, kecuali diminta di bawah.
     let dock = x.has(w, "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_DOCK");
     for (name, on) in [("_NET_WM_STATE_BELOW", dock && !on), (ABOVE, on)] {
         let (what, mut all) = (x.atom(name), x.numbers(w, STATE));
@@ -276,7 +276,7 @@ pub fn class_of(window: isize) -> String {
 pub fn is_desktop(window: isize) -> bool {
     window == 0 || side().is_some_and(|x| window as u32 == x.root || x.has(window as u32, "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_DESKTOP"))
 }
-/// Pengguna masih di desktop: yang aktif desktopnya sendiri, atau panel KCGNotch yang selalu di atas.
+/// Pengguna masih di desktop: yang aktif desktopnya sendiri, atau panel KCG Notch yang selalu di atas.
 pub fn on_desktop(front: isize) -> bool {
     is_desktop(front) || topmost(front) && process_of(front) == std::process::id()
 }

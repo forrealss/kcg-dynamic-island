@@ -12,7 +12,7 @@ pub enum Mark {
 }
 
 fn show(owner: isize, text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
-    unsafe { MessageBoxW(Some(handle(owner)).filter(|h: &Handle| !h.is_invalid()), &HSTRING::from(text), w!("KCGNotch"), style | MB_SETFOREGROUND) }
+    unsafe { MessageBoxW(Some(handle(owner)).filter(|h: &Handle| !h.is_invalid()), &HSTRING::from(text), w!("KCG Notch"), style | MB_SETFOREGROUND) }
 }
 /// Memberi tahu sesuatu.
 pub fn tell(owner: isize, text: &str, mark: Mark) {

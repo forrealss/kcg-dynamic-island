@@ -25,7 +25,7 @@ pub mod tests {
 
     #[test]
     fn halaman_digambar() {
-        let file = std::env::temp_dir().join(format!("hanzdeck-{}.pdf", std::process::id()));
+        let file = std::env::temp_dir().join(format!("kcgnotch-{}.pdf", std::process::id()));
         std::fs::write(&file, sample()).unwrap();
         let path = file.display().to_string();
         std::thread::spawn(move || {

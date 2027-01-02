@@ -30,15 +30,15 @@ pub fn wait(process: u32) {
 
 const SINGLE: PCWSTR = w!("HanzDeckRust.Satu");
 
-/// KCGNotch sudah berjalan, dengan folder data yang biasa.
+/// KCG Notch sudah berjalan, dengan folder data yang biasa.
 pub fn running() -> bool {
     unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, SINGLE).map(|h| CloseHandle(h)).is_ok() }
 }
-/// Menandai bahwa KCGNotch sedang berjalan; salah bila sudah ada yang lain. Tandanya lepas sendiri saat programnya selesai.
+/// Menandai bahwa KCG Notch sedang berjalan; salah bila sudah ada yang lain. Tandanya lepas sendiri saat programnya selesai.
 pub fn claim() -> bool {
     unsafe { CreateMutexW(None, false, SINGLE).is_err() || GetLastError() != ERROR_ALREADY_EXISTS }
 }
-/// Meminta KCGNotch pemilik jendela ini menutup dirinya sendiri, lalu menunggu sampai berkasnya lepas.
+/// Meminta KCG Notch pemilik jendela ini menutup dirinya sendiri, lalu menunggu sampai berkasnya lepas.
 /// Salah bila harus dihentikan paksa, None bila prosesnya tidak bisa dibuka.
 pub fn stop(window: Handle) -> Option<bool> {
     unsafe {
@@ -102,7 +102,7 @@ pub fn home() -> PathBuf {
 }
 /// Folder data yang dipakai bila tidak ada `--data`.
 pub fn default_folder() -> PathBuf {
-    data_folder(Path::new(&std::env::var_os("LOCALAPPDATA").unwrap_or_default()), "KCGNotch", "HanzDeck Rust")
+    data_folder(Path::new(&std::env::var_os("LOCALAPPDATA").unwrap_or_default()), "KCG Notch Rust", "HanzDeck Rust")
 }
 
 /// Membuka berkas tanpa mengizinkan siapa pun mengubah isinya selama dibuka.

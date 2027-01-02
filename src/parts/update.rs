@@ -83,7 +83,7 @@ pub struct Update {
     /// Program lama masih ada di sebelah yang sekarang.
     litter: bool,
     halt: Halt,
-    /// Dipegang selama programnya sedang diganti, supaya KCGNotch tidak tertutup di tengahnya.
+    /// Dipegang selama programnya sedang diganti, supaya KCG Notch tidak tertutup di tengahnya.
     gate: Arc<Mutex<()>>,
     /// Server tiruan untuk menguji.
     server: Option<Server>,
@@ -128,7 +128,7 @@ impl Update {
         let own = Version::own();
         if self.saved.version != own.to_string() {
             if Version::read(&self.saved.version).is_some_and(|before| before < own) {
-                a.announce(Alert::new("\u{E73E}", t("KCGNotch sudah diperbarui"), f("Sekarang versi {0}.", &[&own])), now);
+                a.announce(Alert::new("\u{E73E}", t("KCG Notch sudah diperbarui"), f("Sekarang versi {0}.", &[&own])), now);
             }
             self.saved.version = own.to_string();
             a.store().save(FILE, &self.saved);
@@ -175,9 +175,9 @@ impl Update {
     }
     pub(super) fn offer(&self, a: &mut App, now: f64) {
         let Some(r) = &self.found else { return };
-        let text = f("Unduhannya {0} MB. KCGNotch tertutup sebentar, lalu terbuka lagi sendiri.", &[&(r.size as f64 / 1e6).round().max(1.0)]);
+        let text = f("Unduhannya {0} MB. KCG Notch tertutup sebentar, lalu terbuka lagi sendiri.", &[&(r.size as f64 / 1e6).round().max(1.0)]);
         let actions = vec![(t("Perbarui"), (NAME, "pasang", 0)), (t("Nanti"), (NAME, "nanti", 0))];
-        a.announce(Alert { persistent: true, actions, ..Alert::new("\u{E896}", f("KCGNotch {0} tersedia", &[&r.version]), text) }, now);
+        a.announce(Alert { persistent: true, actions, ..Alert::new("\u{E896}", f("KCG Notch {0} tersedia", &[&r.version]), text) }, now);
     }
 
     fn check(&mut self, a: &mut App, now: f64) {
@@ -207,9 +207,9 @@ impl Update {
         if std::mem::take(&mut self.asked) {
             a.say(
                 match (state, &self.found) {
-                    (State::Available, Some(r)) => f("KCGNotch {0} tersedia", &[&r.version]),
-                    (State::Current, _) => t("KCGNotch sudah versi terbaru."),
-                    (State::Empty, _) => t("Belum ada rilis KCGNotch yang bisa diunduh."),
+                    (State::Available, Some(r)) => f("KCG Notch {0} tersedia", &[&r.version]),
+                    (State::Current, _) => t("KCG Notch sudah versi terbaru."),
+                    (State::Empty, _) => t("Belum ada rilis KCG Notch yang bisa diunduh."),
                     _ => t("Tidak bisa mengecek sekarang. Periksa internet Anda."),
                 },
                 None,
@@ -237,8 +237,8 @@ impl Update {
         }
         self.set(a, State::Downloading);
         a.flush();
-        let soon = t("KCGNotch akan tertutup, lalu terbuka lagi sendiri.");
-        a.announce(Alert { logged: false, ..Alert::new("\u{E896}", f("Mengunduh KCGNotch {0}", &[&r.version]), soon) }, now);
+        let soon = t("KCG Notch akan tertutup, lalu terbuka lagi sendiri.");
+        a.announce(Alert { logged: false, ..Alert::new("\u{E896}", f("Mengunduh KCG Notch {0}", &[&r.version]), soon) }, now);
         let (link, folder, exe, server, halt, gate, arguments) = (a.link(), self.folder(), self.exe.clone(), self.server.clone(), self.halt.clone(), self.gate.clone(), a.again(None));
         std::thread::spawn(move || {
             let tell = |done: Done| link.send(News::Part(NAME, Box::new(done)));
@@ -263,7 +263,7 @@ impl Update {
             Fault::Download => t("Unduhannya terputus atau tidak utuh. Versi yang sekarang tetap jalan."),
             Fault::Replace => t("Programnya tidak bisa diganti di folder ini. Unduh versi barunya dari halaman yang terbuka; versi yang sekarang tetap jalan."),
         };
-        a.announce(Alert { warn: true, ..Alert::new("\u{E783}", t("KCGNotch belum bisa diperbarui"), text) }, now);
+        a.announce(Alert { warn: true, ..Alert::new("\u{E783}", t("KCG Notch belum bisa diperbarui"), text) }, now);
         if let (Fault::Replace, Some(page)) = (why, self.found.as_ref().map(Release::page)) {
             self.open(&page);
         }
@@ -373,7 +373,7 @@ pub fn rows(r: &mut Rows, a: &App) {
         (_, State::Downloading) => t("Sedang mengunduh"),
         _ => t(if found { "Perbarui" } else { "Cek pembaruan" }),
     };
-    r.item(concat!("KCGNotch ", env!("CARGO_PKG_VERSION")), Editor::Press { label, on: !matches!(state, State::Checking | State::Downloading), call: (NAME, "tekan", 0) });
+    r.item(concat!("KCG Notch Rust ", env!("CARGO_PKG_VERSION")), Editor::Press { label, on: !matches!(state, State::Checking | State::Downloading), call: (NAME, "tekan", 0) });
     r.toggle("Beri tahu bila ada versi baru", a.set.update_check, |s, v| s.update_check = v);
 }
 
@@ -453,13 +453,13 @@ mod tests {
         with(&mut a, |u, a| u.watch(a, 0.0));
         a.until("ditawarkan", |a| a.alert.is_some());
         let offer = a.alert.take().unwrap();
-        assert_eq!((offer.title.as_str(), offer.text.as_str(), offer.persistent), ("KCGNotch 99.1.0 tersedia", "Unduhannya 1 MB. KCGNotch tertutup sebentar, lalu terbuka lagi sendiri.", true));
+        assert_eq!((offer.title.as_str(), offer.text.as_str(), offer.persistent), ("KCG Notch 99.1.0 tersedia", "Unduhannya 1 MB. KCG Notch tertutup sebentar, lalu terbuka lagi sendiri.", true));
         assert_eq!(offer.actions, [("Perbarui".to_owned(), (NAME, "pasang", 0)), ("Nanti".to_owned(), (NAME, "nanti", 0))]);
         with(&mut a, |u, a| u.watch(a, 1.0));
         assert!(a.alert.is_none(), "ditawarkan lagi besok");
 
         a.order(offer.actions[0].1);
-        assert_eq!(a.alert.take().map(|x| (x.title, x.logged)), Some(("Mengunduh KCGNotch 99.1.0".into(), false)));
+        assert_eq!(a.alert.take().map(|x| (x.title, x.logged)), Some(("Mengunduh KCG Notch 99.1.0".into(), false)));
         a.until("persennya", |a| part(a).percent().is_some());
         a.order((NAME, "pasang", 0)); // ditekan lagi selama mengunduh
         a.until("selesai", App::finished);
@@ -480,7 +480,7 @@ mod tests {
         a.store().save(FILE, &saved);
         with(&mut a, |u, a| u.start(a, 0.0));
         assert_eq!(files(&a), ["kcgnotch.dijalankan", "kcgnotch.exe"]);
-        assert_eq!(a.alert.take().map(|x| (x.title, x.text)), Some(("KCGNotch sudah diperbarui".into(), format!("Sekarang versi {}.", Version::own()))));
+        assert_eq!(a.alert.take().map(|x| (x.title, x.text)), Some(("KCG Notch sudah diperbarui".into(), format!("Sekarang versi {}.", Version::own()))));
         with(&mut a, |u, a| u.start(a, 0.0));
         assert!(a.alert.is_none());
         end(a);
@@ -497,7 +497,7 @@ mod tests {
             a.alert = None;
             press(&mut a);
             a.alert.take();
-            a.until(why, |a| a.today.iter().any(|e| e.title == "KCGNotch belum bisa diperbarui"));
+            a.until(why, |a| a.today.iter().any(|e| e.title == "KCG Notch belum bisa diperbarui"));
             assert!(untouched(&a) && part(&a).state == State::Available && part(&a).opened.is_empty(), "{why}: {:?}", files(&a));
             end(a);
         }
@@ -506,7 +506,7 @@ mod tests {
     #[test]
     fn folder_yang_tidak_bisa_ditulis_diarahkan_ke_halaman_unduhan() {
         let list = || serde_json::json!([listed("99.0.0", NEW.as_bytes())]);
-        let page = format!("https://github.com/forrealss/kcg-notch-rust/releases/tag/{}99.0.0", release::TAGS[0]);
+        let page = format!("https://github.com/forrealss/kcg-notch-rust/releases/tag/{}99.0.0", release::TAG);
         // Dijalankan dari folder hasil membangun sendiri: tidak ada yang diunduh.
         let (mut a, seen) = app("baru-proyek", list(), |s| answer(s, 200, "", NEW));
         fs::create_dir(exe(&a).with_file_name("deps")).unwrap();
@@ -532,7 +532,7 @@ mod tests {
         let data = NEW.as_bytes();
         let (server, seen) = serve(|n, _, s| if n == 0 { answer(s, 302, "Location: /berkas?tanda=1\r\n", "") } else { answer(s, 200, "", NEW) });
         let r = release::newest(&serde_json::to_vec(&[listed("99.0.0", data)]).unwrap()).unwrap().unwrap();
-        let folder = std::env::temp_dir().join(format!("hanzdeck-alih-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kcgnotch-alih-{}", std::process::id()));
         let told = std::cell::RefCell::new(vec![]);
         assert_eq!(download(&r, &folder, &Some(server), &Halt::default(), &|n| told.borrow_mut().push(n)).as_deref(), Some(data));
         assert_eq!((seen.lock().unwrap().len(), told.borrow().last()), (2, Some(&100)));
@@ -579,7 +579,7 @@ mod tests {
         assert!(part(&a).found.is_some() && a.alert.is_none() && a.today.is_empty());
         a.set.quiet_mode = false;
         watch(&mut a, 1.0);
-        assert_eq!((a.alert.take().map(|x| x.title), seen.lock().unwrap().len()), (Some("KCGNotch 99.0.0 tersedia".into()), 1));
+        assert_eq!((a.alert.take().map(|x| x.title), seen.lock().unwrap().len()), (Some("KCG Notch 99.0.0 tersedia".into()), 1));
         // Tiap detik dipanggil, tetapi jadwalnya dilihat sekali semenit.
         a.part_mut::<Update>().unwrap().saved.at = 0;
         with(&mut a, |u, a| u.second(a, MINUTE - 1.0));

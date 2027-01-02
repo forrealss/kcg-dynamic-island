@@ -1,4 +1,4 @@
-//! Membaca dan membuat data Brotli (RFC 7932), supaya kode setelan bisa dipertukarkan dengan HanzDeck versi C#.
+//! Membaca dan membuat data Brotli (RFC 7932), supaya kode setelan bisa dipertukarkan dengan versi C#.
 //! Windows tidak menyediakannya untuk dipakai sendiri, jadi pembacanya lengkap dan pembuatnya secukupnya untuk teks pendek.
 use super::zip::inflate;
 use std::{cmp::Reverse, collections::{BinaryHeap, HashMap}};

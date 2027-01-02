@@ -1,5 +1,5 @@
 //! Setelan untuk dibagikan: satu baris kode untuk obrolan, atau berkas untuk komputer lain. Data pribadi tidak pernah ikut.
-//! Keduanya sama dengan HanzDeck versi C#, jadi kode dan berkasnya bisa saling dipakai.
+//! Keduanya sama dengan versi C#, jadi kode dan berkasnya bisa saling dipakai.
 //!
 //! Kode datang dari orang lain, jadi tidak pernah dipercaya untuk menunjuk program, perintah, atau berkas: aplikasi hanya dikenali
 //! lewat daftar aplikasi di komputer penerima, dan namanya diambil dari daftar itu juga.
@@ -8,7 +8,9 @@ use crate::settings::{DockItem, DockKind, Settings, Shortcut, StartLogo, Widget}
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 
-const NAME: &str = "HANZDECK";
+const NAME: &str = "KCGNOTCH";
+/// Dari sebelum aplikasinya berganti nama; kodenya tetap bisa ditempel.
+const OLD_NAME: &str = "HANZDECK";
 const VERSION: &str = "1";
 const LONGEST_TEXT: usize = 200_000;
 const LONGEST_BODY: usize = 1_000_000;
@@ -170,11 +172,13 @@ pub fn read_code(text: &str, current: &Settings, name: &dyn Fn(&str) -> Option<S
 /// Versi kodenya, dan teks sesudah tandanya.
 fn find(text: &str) -> Option<(&str, &str)> {
     let upper = text.to_ascii_uppercase();
-    upper.match_indices(NAME).find_map(|(at, _)| {
-        let rest = &text[at + NAME.len()..];
+    let after = [NAME, OLD_NAME].into_iter().flat_map(|name| upper.match_indices(name).map(move |(at, _)| at + name.len()));
+    let codes = after.filter_map(|at| {
+        let rest = &text[at..];
         let n = rest.bytes().take_while(u8::is_ascii_digit).count();
-        ((1..=4).contains(&n) && rest[n..].starts_with('#')).then(|| (&rest[..n], &rest[n + 1..]))
-    })
+        ((1..=4).contains(&n) && rest[n..].starts_with('#')).then(|| (at, &rest[..n], &rest[n + 1..]))
+    });
+    codes.min_by_key(|c| c.0).map(|c| (c.1, c.2))
 }
 /// Tanda yang tidak terlihat, misalnya penanda arah baca.
 fn hidden(c: char) -> bool {
@@ -294,7 +298,7 @@ pub fn write_file(s: &Settings, profile: &str) -> Option<String> {
     texts(&mut body, &|t| inside(t, profile).map(|rest| format!("{HOME}{rest}")));
     serde_json::to_string_pretty(&json!({ "lekuk": 1, "pengaturan": body })).ok()
 }
-/// Memakai tata letak dari berkas; None bila bukan buatan KCGNotch. Pintasan ke berkas yang tidak ada di komputer ini dibuang.
+/// Memakai tata letak dari berkas; None bila bukan buatan KCG Notch. Pintasan ke berkas yang tidak ada di komputer ini dibuang.
 pub fn read_file(text: &str, current: &Settings, profile: &str, exists: &dyn Fn(&str) -> bool) -> Option<Settings> {
     let mut root: Value = serde_json::from_str(text).ok()?;
     // Bentuk kedua dari HanzDeck Rust sebelum 0.3.
@@ -465,7 +469,7 @@ mod tests {
     #[test]
     fn kode_pendek_dan_tahan_dikirim_lewat_obrolan() {
         let code = write_code(&sample()).unwrap();
-        assert!((20..600).contains(&code.len()), "{}", code.len());
+        assert!((20..600).contains(&code.len()) && code.starts_with("KCGNOTCH1#"), "{code}");
         assert!(!code.contains(['*', '_', '~', '`']), "tanda tebal dan miring di WhatsApp");
         let broken: Vec<String> = code.as_bytes().chunks(40).map(|c| String::from_utf8_lossy(c).into_owned() + "\u{200B}").collect();
         let message = format!("Nih bro, tempel di HanzDeck ya:\n{}\nselamat mencoba #keren", broken.join("\r\n"));
@@ -519,6 +523,7 @@ mod tests {
         assert_eq!(attempt("halo bro, sudah coba HANZDECK belum?"), Some(Problem::Missing));
         assert_eq!(attempt(&code.replace("HANZDECK1#", "HANZDECK2#")), Some(Problem::Newer));
         assert_eq!(attempt(&code.replace("HANZDECK1#", "HANZDECK, hanzdeck1#")), None);
+        assert_eq!(attempt(&code.replace("HANZDECK1#", "KCGNOTCH dulu HANZDECK. KcgNotch1#")), None, "awalan versi C# 1.8.0");
         assert_eq!(attempt(&code[..code.len() - 5]), Some(Problem::Broken));
         assert_eq!(attempt(&format!("{}{}{}", &code[..30], if &code[30..31] == "A" { "B" } else { "A" }, &code[31..])), Some(Problem::Broken));
         for bad in ["HANZDECK1##", "HANZDECK1#%%#", "HANZDECK1#AAAA#", &forge("[]"), &forge("bukan json"), &forge("{ \"a\": ")] {

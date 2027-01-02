@@ -715,7 +715,7 @@ mod tests {
 
     #[test]
     fn letak_dan_ukuran_lirik_melayang() {
-        let folder = std::env::temp_dir().join(format!("hanzdeck-lirik-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kcgnotch-lirik-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&folder);
         let mut a = App::quiet(folder).unwrap();
         a.with::<Lyric>(|l, a| {

@@ -24,7 +24,7 @@ const APPROVED: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer
 /// Dijalankan Windows saat pengguna masuk, bukan dibuka pengguna.
 pub const BY_WINDOWS: &str = "--mulai";
 const PERSONAL: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-const NAME: PCWSTR = w!("HanzDeck Rust");
+const NAME: PCWSTR = w!("KCG Notch Rust");
 
 /// Ikon di dekat jam, dan apakah digambar untuk taskbar terang.
 pub struct Tray(NOTIFYICONDATAW, bool);
@@ -32,7 +32,7 @@ pub struct Tray(NOTIFYICONDATAW, bool);
 impl Tray {
     pub fn new(hwnd: HWND) -> Tray {
         let mut d = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP, uCallbackMessage: WM_TRAY, ..Default::default() };
-        for (to, from) in d.szTip.iter_mut().zip("KCGNotch".encode_utf16()) {
+        for (to, from) in d.szTip.iter_mut().zip("KCG Notch".encode_utf16()) {
             *to = from;
         }
         let light = theme(w!("SystemUsesLightTheme"));
@@ -80,12 +80,12 @@ impl Drop for Tray {
     }
 }
 
-/// Logo KCGNotch dalam satu warna: tujuh ubin yang membentuk huruf H. Ukurannya genap supaya tetap tajam saat dikecilkan.
+/// Logo KCG Notch dalam satu warna. Ukurannya genap supaya tetap tajam saat dikecilkan.
 fn mark(light: bool) -> HICON {
     const SIDE: usize = 32;
     let shade = if light { 0 } else { 255 };
     let mut px = [0u8; SIDE * SIDE * 4];
-    for (column, row) in [(0, 0), (0, 1), (0, 2), (1, 1), (2, 0), (2, 1), (2, 2)] {
+    for (column, row) in crate::gfx::LOGO {
         for y in 2 + row * 10..10 + row * 10 {
             for x in 2 + column * 10..10 + column * 10 {
                 px[(y * SIDE + x) * 4..][..4].copy_from_slice(&[shade, shade, shade, 255]);
@@ -343,9 +343,9 @@ mod laptop {
                 DestroyIcon(icon).unwrap();
             }
             let at = |x: usize, y: usize| s.pixels()[(y * 32 + x) * 4..][..4].to_vec();
-            // Tujuh ubin yang membentuk huruf H: kiri dan kanan penuh, tengahnya hanya baris kedua.
+            // Huruf K: kiri penuh, tengahnya hanya baris kedua, dan kanannya atas dan bawah.
             let tiles: Vec<bool> = (0..9).map(|i| at(6 + i % 3 * 10, 6 + i / 3 * 10)[3] == 255).collect();
-            assert_eq!(tiles, [true, false, true, true, true, true, true, false, true]);
+            assert_eq!(tiles, [true, false, true, true, true, false, true, false, true]);
             assert!(at(6, 6)[0] == shade && at(11, 6)[3] == 0);
         }
     }

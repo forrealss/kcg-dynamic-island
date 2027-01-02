@@ -24,7 +24,7 @@ pub struct Frame {
 impl Frame {
     /// Dibuka di tengah layar tempat mouse berada.
     pub fn new(dark: bool, _title: Option<[Color; 3]>) -> Result<Frame> {
-        let view = View::new(&crate::lang::t("Pengaturan KCGNotch"), Kind::Options, true)?;
+        let view = View::new(&crate::lang::t("Pengaturan KCG Notch"), Kind::Options, true)?;
         let m = monitor_at(cursor());
         let fit = |want: f32, least: f32, room: i32| ((want * m.dpi) as i32).min((room - (64.0 * m.dpi) as i32).max((least * m.dpi) as i32));
         let (l, t, r, b) = m.work;
@@ -79,7 +79,7 @@ pub fn contrast() -> Option<[Color; 6]> {
 pub struct Popup(pub Layer);
 impl Popup {
     pub fn new(owner: &Frame) -> Result<Popup> {
-        let layer = Layer::new("KCGNotch", Level::Normal, false)?;
+        let layer = Layer::new("KCG Notch", Level::Normal, false)?;
         layer.own(owner.hwnd);
         Ok(Popup(layer))
     }

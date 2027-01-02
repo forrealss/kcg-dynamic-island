@@ -629,10 +629,10 @@ impl Gfx {
             self.paint(Some(path), &sk::Paint { shader, ..Default::default() }, None, sk::FillRule::EvenOdd);
         }
     }
-    /// Logo KCGNotch: huruf H dari tujuh ubin, selebar `w`.
+    /// Logo KCG Notch, selebar `w`.
     pub fn logo(&self, x: f32, y: f32, w: f32, c: Color) {
         let k = w / 20.0;
-        for (column, row) in [(0, 0), (0, 1), (0, 2), (1, 1), (2, 0), (2, 1), (2, 2)] {
+        for (column, row) in super::LOGO {
             self.fill(rect(x + column as f32 * 7.0 * k, y + row as f32 * 7.0 * k, 6.0 * k, 6.0 * k), 1.5 * k, c);
         }
     }

@@ -25,10 +25,10 @@ impl Secrets {
     /// Salinan dengan folder data sendiri tidak boleh menyentuh rahasia milik pengguna.
     pub fn of(folder: &Path) -> Secrets {
         if folder == crate::default_folder() {
-            return Secrets::new("HanzDeck Rust");
+            return Secrets::new("KCG Notch Rust");
         }
         let hash = folder.to_string_lossy().to_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
-        Secrets::new(format!("HanzDeck Rust-{hash:016x}"))
+        Secrets::new(format!("KCG Notch Rust-{hash:016x}"))
     }
     fn target(&self, name: &str) -> String {
         format!("{}/{name}", self.scope)
@@ -75,7 +75,7 @@ mod tests {
     #[test]
     #[ignore = "menulis ke Credential Manager dengan nama uji, lalu menghapusnya"]
     fn simpan_baca_hapus() {
-        let s = Secrets { memory: None, ..Secrets::new(format!("HanzDeck Rust-uji-{}", std::process::id())) };
+        let s = Secrets { memory: None, ..Secrets::new(format!("KCG Notch Rust-uji-{}", std::process::id())) };
         assert_eq!(s.read("ai/Uji"), None);
         assert!(s.write("ai/Uji", "rahasia-é-123"));
         let got = s.read("ai/Uji");
@@ -92,9 +92,9 @@ mod tests {
 
     #[test]
     fn folder_data_lain_punya_rahasia_sendiri() {
-        assert_eq!(Secrets::of(&crate::default_folder()).scope, "HanzDeck Rust");
+        assert_eq!(Secrets::of(&crate::default_folder()).scope, "KCG Notch Rust");
         let (a, b) = (Secrets::of(Path::new(r"C:\uji\a")), Secrets::of(Path::new(r"C:\uji\b")));
-        assert!(a.scope.starts_with("HanzDeck Rust-") && a.scope != b.scope);
+        assert!(a.scope.starts_with("KCG Notch Rust-") && a.scope != b.scope);
         assert_eq!(a.scope, Secrets::of(Path::new(r"c:\UJI\a")).scope);
     }
 }

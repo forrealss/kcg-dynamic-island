@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=KCGNotch
+Name=KCG Notch
 Comment=Notch di tepi atas layar
 Comment[en]=A notch at the top of your screen
 Exec="@PROGRAM@"
-Icon=hanzdeck
+Icon=kcgnotch-rust
 Terminal=false
 Categories=Utility;
-StartupWMClass=HanzDeck
+StartupWMClass=KCG Notch Rust

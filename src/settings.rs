@@ -1,4 +1,4 @@
-//! Pengaturan. Nama dan nilainya sama dengan HanzDeck versi C#, jadi berkasnya bisa saling dipakai.
+//! Pengaturan. Nama dan nilainya sama dengan versi C#, jadi berkasnya bisa saling dipakai.
 use crate::{Page, core::{keycombo, safe, widgets}};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
@@ -1193,7 +1193,7 @@ mod tests {
 
     #[test]
     fn simpan_baca_dan_berkas_rusak() {
-        let dir = std::env::temp_dir().join(format!("hanzdeck-uji-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kcgnotch-uji-{}", std::process::id()));
         let store = Store(dir.clone());
         let s = Settings { accent: "#BF5AF2".into(), last_page: Page::Notes, ..Default::default() };
         assert!(store.save("pengaturan.json", &s));

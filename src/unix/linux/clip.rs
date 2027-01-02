@@ -1,7 +1,7 @@
 //! Papan klip X11: mendengar perubahannya, membaca, dan memilikinya. Isinya hanya di memori, tidak pernah ditulis ke disk atau log.
 //!
-//! Di X11 isinya tetap dipegang aplikasi yang menyalin dan dikirim langsung ke yang menempel. Karena itu salinan milik KCGNotch
-//! dilayani sebuah thread selama KCGNotch berjalan, sedangkan yang membaca memakai sambungan sementara.
+//! Di X11 isinya tetap dipegang aplikasi yang menyalin dan dikirim langsung ke yang menempel. Karena itu salinan milik KCG Notch
+//! dilayani sebuah thread selama KCG Notch berjalan, sedangkan yang membaca memakai sambungan sementara.
 use super::{
     keymap::Keymap,
     tools,

@@ -353,7 +353,7 @@ mod tests {
         assert_eq!(guesses("Google Chrome", &format!("{FOLDER}Chrome")), ["googlechrome", "chrome", "chrome"]);
         assert_eq!(guesses("Kalkulator", &format!("{FOLDER}Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"))[2], "windowscalculator");
         assert_eq!(guesses("Editor", r"C:\Alat\My-Editor.exe")[1], "myeditor");
-        let folder = std::env::temp_dir().join(format!("hanzdeck-paket-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kcgnotch-paket-{}", std::process::id()));
         std::fs::create_dir_all(folder.join("apps/48")).unwrap();
         for f in ["google-chrome.svg", "apps/48/My Editor.PNG", "apps/catatan.txt"] {
             std::fs::write(folder.join(f), "x").unwrap();

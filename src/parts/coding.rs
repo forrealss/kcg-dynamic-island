@@ -122,7 +122,7 @@ impl Coding {
                 link.send(News::Part("aicoding", Box::new(Asked::Changed)));
                 match done {
                     Ok(backup) => {
-                        let text = t(if connect { "Claude Code terhubung. Bila sesi yang sudah terbuka belum muncul, mulai ulang sesi itu." } else { "Hook KCGNotch sudah dilepas." });
+                        let text = t(if connect { "Claude Code terhubung. Bila sesi yang sudah terbuka belum muncul, mulai ulang sesi itu." } else { "Hook KCG Notch sudah dilepas." });
                         let more = backup.map_or(String::new(), |b| format!("\n\n{}\n{}", t("Cadangan:"), b.display()));
                         ask::tell(owner, &(text + &more), Mark::Info);
                     }
@@ -184,7 +184,7 @@ impl Part for Coding {
         }
         let (title, text) = match self.connection() {
             Connection::Off => (t("Pantau Claude Code dari sini"), t("Lihat sesi yang bekerja, butuh izin, atau sudah selesai.")),
-            Connection::PortBusy => (t("Tidak bisa menerima status"), f("Port {0} dipakai aplikasi lain. Tutup aplikasi itu, lalu buka ulang KCGNotch.", &[&hooks::PORT])),
+            Connection::PortBusy => (t("Tidak bisa menerima status"), f("Port {0} dipakai aplikasi lain. Tutup aplikasi itu, lalu buka ulang KCG Notch.", &[&hooks::PORT])),
             Connection::On => (t("Belum ada sesi"), t("Sesi Claude Code muncul di sini begitu ada aktivitas.")),
         };
         let off = self.connection() == Connection::Off;
@@ -260,12 +260,12 @@ fn question(connect: bool, file: &Path) -> String {
     if connect {
         format!(
             "{}\n{file}\n\n{}\n\n{}",
-            f("KCGNotch akan menambahkan {0} hook ke:", &[&hooks::EVENTS.len()]),
-            t("Pengaturan lain tidak diubah dan cadangannya dibuat dulu. KCGNotch hanya menampilkan status; isi prompt dan kode tidak disimpan."),
+            f("KCG Notch akan menambahkan {0} hook ke:", &[&hooks::EVENTS.len()]),
+            t("Pengaturan lain tidak diubah dan cadangannya dibuat dulu. KCG Notch hanya menampilkan status; isi prompt dan kode tidak disimpan."),
             t("Hubungkan sekarang?")
         )
     } else {
-        format!("{}\n{file}\n\n{}", t("Lepas hook KCGNotch dari:"), t("Pengaturan lain tidak diubah."))
+        format!("{}\n{file}\n\n{}", t("Lepas hook KCG Notch dari:"), t("Pengaturan lain tidak diubah."))
     }
 }
 
@@ -289,14 +289,14 @@ fn rewrite(file: &Path, change: impl FnOnce(Option<&str>) -> Result<String, Stri
         name.push(tail);
         PathBuf::from(name)
     };
-    let draft = beside(".hanzdeck.tmp");
+    let draft = beside(".kcgnotch.tmp");
     std::fs::write(&draft, new).map_err(io)?;
     if old.is_none() {
         return std::fs::rename(&draft, &file).map(|()| None).map_err(io);
     }
     let local = clock::local();
     let ((y, m, d), s) = (clock::date(clock::day_of(local)), local.rem_euclid(clock::DAY));
-    let backup = beside(&format!(".hanzdeck-{y:04}{m:02}{d:02}-{:02}{:02}{:02}.bak", s / 3600, s / 60 % 60, s % 60));
+    let backup = beside(&format!(".kcgnotch-{y:04}{m:02}{d:02}-{:02}{:02}{:02}.bak", s / 3600, s / 60 % 60, s % 60));
     match program::exchange(&file, &draft, &backup) {
         Ok(()) => Ok(Some(backup)),
         Err(e) => {
@@ -383,9 +383,9 @@ fn answer(s: &TcpStream, token: &str, got: &impl Fn(Event)) -> io::Result<()> {
         },
     };
     io::copy(&mut body.take(MOST), &mut io::sink())?;
-    // Balasannya selalu tanpa isi, jadi KCGNotch tidak pernah memengaruhi keputusan Claude Code.
+    // Balasannya selalu tanpa isi, jadi KCG Notch tidak pernah memengaruhi keputusan Claude Code.
     let mut to = s;
-    write!(to, "HTTP/1.1 {status} HanzDeck\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+    write!(to, "HTTP/1.1 {status} KcgNotch\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 }
 
 /// Keadaan karangan untuk memotret halamannya.
@@ -433,7 +433,7 @@ mod tests {
     use std::sync::mpsc::channel;
 
     fn folder(name: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!("hanzdeck-aicoding-{name}-{}", std::process::id()));
+        let p = std::env::temp_dir().join(format!("kcgnotch-aicoding-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).unwrap();
         p
@@ -450,7 +450,7 @@ mod tests {
         let old = "{\r\n  \"model\": \"opus\"\r\n}";
         std::fs::write(&file, old).unwrap();
         let backup = rewrite(&file, put).unwrap().unwrap();
-        assert!(backup.to_string_lossy().contains("settings.json.hanzdeck-20") && backup.extension().is_some_and(|e| e == "bak"));
+        assert!(backup.to_string_lossy().contains("settings.json.kcgnotch-20") && backup.extension().is_some_and(|e| e == "bak"));
         assert_eq!(std::fs::read_to_string(&backup).unwrap(), old);
         assert!(hooks::installed(&std::fs::read_to_string(&file).unwrap()));
 

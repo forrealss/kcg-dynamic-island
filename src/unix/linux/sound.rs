@@ -57,7 +57,7 @@ fn arguments(name: &str, path: &str, volume: f64, most: Option<f64>) -> Vec<Stri
         // Tanpa setelan pengguna, supaya tidak ikut tampil sebagai lagu di kontrol media.
         "mpv" => vec!["--no-config".into(), "--no-video".into(), "--really-quiet".into(), "--no-terminal".into(), format!("--volume={percent}")],
         "ffplay" => ["-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", &percent.to_string()].map(str::to_owned).into(),
-        "paplay" => vec![format!("--volume={}", (volume * 65536.0).round()), "--client-name=KCGNotch".into()],
+        "paplay" => vec![format!("--volume={}", (volume * 65536.0).round()), "--client-name=KCG Notch".into()],
         "pw-play" => vec![format!("--volume={volume:.2}")],
         "gst-play-1.0" => vec!["-q".into(), format!("--volume={volume:.2}")],
         _ => vec!["-q".into()],
@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn argumen_tiap_pemutar() {
-        assert_eq!(arguments("paplay", "/a.wav", 0.5, None), ["--volume=32768", "--client-name=KCGNotch", "/a.wav"]);
+        assert_eq!(arguments("paplay", "/a.wav", 0.5, None), ["--volume=32768", "--client-name=KCG Notch", "/a.wav"]);
         let mpv = arguments("mpv", "/a.mp3", 0.8, Some(30.0));
         assert!(mpv.contains(&"--volume=80".into()) && mpv.contains(&"--af=lavfi=[afade=t=out:st=28:d=2]".into()) && mpv[mpv.len() - 2..] == ["--", "/a.mp3"]);
         assert_eq!(arguments("aplay", "/a.wav", 1.0, None), ["-q", "/a.wav"]);

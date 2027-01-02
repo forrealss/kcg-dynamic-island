@@ -34,7 +34,7 @@ pub struct Running {
 }
 
 impl Running {
-    /// Jendela aplikasi yang sedang dipakai; 0 saat desktop yang aktif. Panel milik KCGNotch sendiri tidak dihitung.
+    /// Jendela aplikasi yang sedang dipakai; 0 saat desktop yang aktif. Panel milik KCG Notch sendiri tidak dihitung.
     /// Yang diperkecil tidak pernah dihitung aktif: setelah diperkecil kadang tidak ada kabar jendela penggantinya,
     /// dan tanpa ini klik berikutnya di Dock memperkecilnya lagi, bukan membukanya.
     pub fn active(&self) -> isize {

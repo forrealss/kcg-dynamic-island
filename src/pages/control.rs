@@ -119,7 +119,7 @@ fn about(m: ControlModule) -> &'static str {
     match m {
         Hotspot => "Membagikan internet komputer ini",
         Airplane => "Mematikan Wi-Fi dan Bluetooth sekaligus",
-        Quiet => "Mematikan peringatan dan suara dari KCGNotch",
+        Quiet => "Mematikan peringatan dan suara dari KCG Notch",
         DarkMode => "Tema gelap untuk Windows dan aplikasi",
         Lock => "Mengunci Windows",
         Capture => "Pilih area, jendela, atau seluruh layar",

@@ -8,27 +8,20 @@ case $nama in
   linux-*)
     export HOME=$temp
     unset XDG_DATA_HOME XDG_CONFIG_HOME
-    tar -C "$temp" -xzf KCGNotch-*-"$nama".tar.gz
-    # Pemasangan dari sebelum aplikasinya berganti nama ikut diganti, bukan berdampingan.
-    lama=$temp/.local/opt/hanzdeck/hanzdeck; mulai=$temp/.config/autostart/hanzdeck.desktop
-    mkdir -p "$(dirname "$lama")" "$temp/.local/bin" "$(dirname "$mulai")"
-    cp "$temp/kcgnotch/kcgnotch" "$lama"; ln -s "$lama" "$temp/.local/bin/hanzdeck"
-    printf '[Desktop Entry]\nName=HanzDeck\nExec="%s" --mulai\n' "$lama" > "$mulai"
+    tar -C "$temp" -xzf KcgNotch-Rust-*-"$nama".tar.gz
     "$temp/kcgnotch/pasang.sh"
-    [ ! -e "$(dirname "$lama")" ]; [ ! -L "$temp/.local/bin/hanzdeck" ]
-    grep -qxF "Exec=\"$temp/.local/opt/kcgnotch/kcgnotch\" --mulai" "$mulai"
-    exe=$temp/.local/bin/kcgnotch
-    cmp "$exe" kcgnotch-*-"$nama"
+    exe=$temp/.local/bin/kcgnotch-rust
+    cmp "$exe" kcgnotch-rust-*-"$nama"
     echo "pustaka yang dibutuhkan:"; ldd "$exe"
     xvfb-run -a "$exe" --data "$data" &
     ;;
   macos)
-    ditto -x -k KCGNotch-*-macos.zip "$temp"
-    codesign --verify --strict "$temp/KCGNotch.app"
-    exe=$temp/KCGNotch.app/Contents/MacOS/kcgnotch
-    cmp "$exe" kcgnotch-*-macos-universal
+    ditto -x -k KcgNotch-Rust-*-macos.zip "$temp"
+    codesign --verify --strict "$temp/KCG Notch.app"
+    exe="$temp/KCG Notch.app/Contents/MacOS/kcgnotch"
+    cmp "$exe" kcgnotch-rust-*-macos-universal
     lipo -archs "$exe"
-    open -n "$temp/KCGNotch.app" --args --data "$data"
+    open -n "$temp/KCG Notch.app" --args --data "$data"
     ;;
 esac
 sleep 10

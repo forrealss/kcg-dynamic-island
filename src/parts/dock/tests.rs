@@ -36,7 +36,7 @@ fn monitor() -> Monitor {
 }
 
 fn app() -> App {
-    let folder = std::env::temp_dir().join(format!("hanzdeck-dock-{}-{:?}", std::process::id(), std::thread::current().id()));
+    let folder = std::env::temp_dir().join(format!("kcgnotch-dock-{}-{:?}", std::process::id(), std::thread::current().id()));
     let _ = std::fs::create_dir_all(&folder);
     let mut a = App::quiet(folder).unwrap();
     (a.set.theme, a.th) = (NotchTheme::Dark, Theme::of(&Settings { theme: NotchTheme::Dark, ..Default::default() }, false));
@@ -246,7 +246,7 @@ fn isi_awal_dari_taskbar() {
 
 #[test]
 fn pintasan_disalin_ke_folder_sendiri() {
-    let folder = std::env::temp_dir().join(format!("hanzdeck-pintasan-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("kcgnotch-pintasan-{}", std::process::id()));
     std::fs::create_dir_all(folder.join("asal")).unwrap();
     let data = folder.to_string_lossy().into_owned();
     let (link, known) = (folder.join("asal/Kerja.lnk"), AppMatch::default());

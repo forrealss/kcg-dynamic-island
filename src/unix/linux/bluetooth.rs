@@ -28,7 +28,7 @@ const BLUEZ: &str = "org.bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
 const DEVICE: &str = "org.bluez.Device1";
 const MANAGER: &str = "org.bluez.AgentManager1";
-const AGENT: &str = "/id/hanzdeck/agen";
+const AGENT: &str = "/id/kcgnotch/agen";
 /// Mencari terus-menerus memperlambat headset yang sedang dipakai, jadi berhenti sendiri; tombol "Cari lagi" memulainya lagi.
 const SEARCH: Duration = Duration::from_secs(25);
 

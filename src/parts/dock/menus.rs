@@ -397,7 +397,7 @@ mod tests {
 
     #[test]
     fn unduhan_terbaru_lebih_dulu_tanpa_yang_belum_selesai() {
-        let folder = std::env::temp_dir().join(format!("hanzdeck-unduhan-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kcgnotch-unduhan-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         for (i, name) in ["lama.txt", "baru.pdf", "setengah.crdownload", "sisa.TMP"].iter().enumerate() {
             let file = std::fs::File::create(folder.join(name)).unwrap();

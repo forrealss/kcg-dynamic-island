@@ -1,4 +1,4 @@
-//! Kabar tentang berkas yang diseret ke jendela KCGNotch.
+//! Kabar tentang berkas yang diseret ke jendela KCG Notch.
 
 /// Kabar selama ada berkas yang diseret di atas jendelanya.
 pub enum Dragged {

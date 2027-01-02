@@ -50,7 +50,7 @@ impl Frame {
             let icon = LoadIconW(Some(instance), PCWSTR(1 as _)).unwrap_or_default();
             let class = WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(procedure), hInstance: instance, hCursor: LoadCursorW(None, IDC_ARROW)?, hIcon: icon, lpszClassName: name, ..Default::default() };
             RegisterClassExW(&class);
-            let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), name, &HSTRING::from(crate::lang::t("Pengaturan KCGNotch")), WS_OVERLAPPEDWINDOW, work.0, work.1, 100, 100, None, None, Some(instance), None)?;
+            let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), name, &HSTRING::from(crate::lang::t("Pengaturan KCG Notch")), WS_OVERLAPPEDWINDOW, work.0, work.1, 100, 100, None, None, Some(instance), None)?;
             let k = GetDpiForWindow(hwnd) as f32 / 96.0;
             let fit = |want: f32, least: f32, room: i32| ((want * k) as i32).min((room - (24.0 * k) as i32).max((least * k) as i32));
             let (w, h) = (fit(SIZE.0, LEAST.0, work.2 - work.0), fit(SIZE.1, LEAST.1, work.3 - work.1));
@@ -159,7 +159,7 @@ static MENU: AtomicIsize = AtomicIsize::new(0);
 pub struct Popup(pub Layer);
 impl Popup {
     pub fn new(owner: &Frame) -> Result<Popup> {
-        let layer = Layer::new("KCGNotch", Level::Normal, false)?;
+        let layer = Layer::new("KCG Notch", Level::Normal, false)?;
         layer.own(owner.hwnd);
         MENU.store(layer.id(), Relaxed);
         Ok(Popup(layer))

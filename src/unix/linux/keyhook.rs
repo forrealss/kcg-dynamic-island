@@ -1,4 +1,4 @@
-//! Tombol volume di papan ketik, supaya indikatornya milik KCGNotch. Hanya bila desktopnya belum memakainya sendiri: GNOME, KDE, dan
+//! Tombol volume di papan ketik, supaya indikatornya milik KCG Notch. Hanya bila desktopnya belum memakainya sendiri: GNOME, KDE, dan
 //! kebanyakan desktop sudah, sedangkan pengelola jendela sederhana seperti i3 belum.
 use super::{
     audio::Ask,

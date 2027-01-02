@@ -28,7 +28,7 @@ pub fn rows(a: &App, r: &mut Rows) {
         r.note("Aplikasi favorit dan yang sedang berjalan di bawah layar. Saat pertama dinyalakan, isinya diambil dari aplikasi yang tersemat di taskbar.");
     }
     r.toggle("Sembunyikan taskbar Windows", s.dock_hide_taskbar, |s, v| s.dock_hide_taskbar = v);
-    r.note("Taskbar kembali sendiri saat Dock dimatikan atau KCGNotch ditutup, juga bila KCGNotch berhenti mendadak.");
+    r.note("Taskbar kembali sendiri saat Dock dimatikan atau KCG Notch ditutup, juga bila KCG Notch berhenti mendadak.");
     r.toggle("Tampilkan di semua layar", s.dock_all_screens, |s, v| s.dock_all_screens = v);
 
     r.head("Susunan");

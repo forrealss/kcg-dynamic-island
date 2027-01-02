@@ -50,7 +50,7 @@ impl Wallet {
     }
     fn save_file(&mut self, a: &mut App, now: f64) {
         a.hold(true, now);
-        let name = format!("{}.csv", t("Keuangan KCGNotch"));
+        let name = format!("{}.csv", t("Keuangan KCG Notch"));
         let path = shell::save_file(a.hwnd(), &t("Simpan semua sebagai CSV"), &name, ("CSV", "*.csv"));
         let now = a.now();
         a.release(now);

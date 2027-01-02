@@ -1,7 +1,7 @@
-//! Taskbar Windows: dibaca, disembunyikan selama KCGNotch berjalan, dan ditampilkan lagi.
+//! Taskbar Windows: dibaca, disembunyikan selama KCG Notch berjalan, dan ditampilkan lagi.
 //!
-//! Yang memulihkannya ada tiga lapis: KCGNotch sendiri saat berhenti, proses penjaga bila KCGNotch jatuh atau dihentikan
-//! paksa, dan RunOnce bila komputer mati mendadak. Nama penandanya sama dengan HanzDeck versi C#, jadi kedua versi yang
+//! Yang memulihkannya ada tiga lapis: KCG Notch sendiri saat berhenti, proses penjaga bila KCG Notch jatuh atau dihentikan
+//! paksa, dan RunOnce bila komputer mati mendadak. Nama penandanya sama dengan versi C#, jadi kedua versi yang
 //! berjalan bersamaan tidak saling mengembalikan taskbar.
 use crate::lang::t;
 use std::{
@@ -32,7 +32,7 @@ use windows::{
     core::{HSTRING, PCWSTR, PWSTR, w},
 };
 
-/// Cara KCGNotch menjalankan dirinya sendiri tanpa tampilan.
+/// Cara KCG Notch menjalankan dirinya sendiri tanpa tampilan.
 pub const WATCH: &str = "--jaga-taskbar";
 pub const RECOVER: &str = "--pulihkan-taskbar";
 
@@ -71,7 +71,7 @@ fn set_auto_hide(on: bool) {
     unsafe { SHAppBarMessage(ABM_SETSTATE, &mut APPBARDATA { lParam: LPARAM(if on { 1 } else { 2 }), ..data() }) };
 }
 fn show(on: bool) {
-    // Tidak menunggu: Explorer yang sedang sibuk tidak boleh ikut menghentikan KCGNotch.
+    // Tidak menunggu: Explorer yang sedang sibuk tidak boleh ikut menghentikan KCG Notch.
     for hwnd in windows() {
         if on {
             unfade(hwnd);
@@ -89,7 +89,7 @@ fn fade(hwnd: HWND) {
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA);
     }
 }
-/// Hanya mengubah taskbar yang dibuat tembus pandang oleh KCGNotch, bukan oleh aplikasi penghias taskbar.
+/// Hanya mengubah taskbar yang dibuat tembus pandang oleh KCG Notch, bukan oleh aplikasi penghias taskbar.
 fn unfade(hwnd: HWND) {
     let (s, layered) = (style(hwnd), WS_EX_LAYERED.0 as isize);
     let (mut alpha, mut flags) = (255u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
@@ -117,7 +117,7 @@ fn push_down() {
 
 // ---------------------------------------------------------------- catatan keadaan aslinya
 
-/// Keadaan asli taskbar, ditulis ke disk sebelum diubah. Selama catatan ini ada, taskbar sedang disembunyikan KCGNotch.
+/// Keadaan asli taskbar, ditulis ke disk sebelum diubah. Selama catatan ini ada, taskbar sedang disembunyikan KCG Notch.
 struct Record(PathBuf);
 
 impl Record {
@@ -224,7 +224,7 @@ impl Drop for Claim {
     }
 }
 
-/// Satu proses pada satu waktu: penjaga lama bisa masih memulihkan saat KCGNotch yang baru mulai menyembunyikan.
+/// Satu proses pada satu waktu: penjaga lama bisa masih memulihkan saat KCG Notch yang baru mulai menyembunyikan.
 fn in_turn<T>(work: impl FnOnce() -> T) -> T {
     unsafe {
         let turn = CreateMutexW(None, false, TURN);
@@ -240,7 +240,7 @@ fn in_turn<T>(work: impl FnOnce() -> T) -> T {
     }
 }
 
-/// Mengembalikan taskbar saat KCGNotch dihapus; salah bila belum bisa.
+/// Mengembalikan taskbar saat KCG Notch dihapus; salah bila belum bisa.
 pub fn undo(folder: &Path) -> bool {
     cfg!(test) || in_turn(|| Record(folder.to_owned()).restore(None))
 }
@@ -288,7 +288,7 @@ pub fn settle(folder: &Path) -> Result<(), String> {
     if hidden() {
         return Ok(());
     }
-    // Saat baru masuk Windows, Explorer bisa lebih lambat daripada KCGNotch.
+    // Saat baru masuk Windows, Explorer bisa lebih lambat daripada KCG Notch.
     for _ in 0..240 {
         if !windows().is_empty() || !WANTED.load(Ordering::SeqCst) {
             break;
@@ -300,7 +300,7 @@ pub fn settle(folder: &Path) -> Result<(), String> {
     }
     s.claim = Claim::take();
     if s.claim.is_none() {
-        return Err(t("Taskbar sudah disembunyikan oleh KCGNotch lain yang sedang berjalan."));
+        return Err(t("Taskbar sudah disembunyikan oleh KCG Notch lain yang sedang berjalan."));
     }
     let done = in_turn(|| s.hide(&record));
     if done.is_err() {
@@ -335,7 +335,7 @@ impl State {
     }
 
     fn show(&mut self, record: &Record) {
-        // Juga memulihkan sisa dari proses sebelumnya yang tidak sempat dibereskan, kecuali KCGNotch lain sedang memakainya.
+        // Juga memulihkan sisa dari proses sebelumnya yang tidak sempat dibereskan, kecuali KCG Notch lain sedang memakainya.
         if !HIDDEN.swap(false, Ordering::SeqCst) {
             if record.read().is_some() && !Claim::taken() {
                 in_turn(|| record.restore(None));
@@ -477,7 +477,7 @@ fn unhook() {
     EXPLORER.store(0, Ordering::Relaxed);
 }
 
-/// Saat KCGNotch ditutup: kembali seperti semula sebelum prosesnya berhenti.
+/// Saat KCG Notch ditutup: kembali seperti semula sebelum prosesnya berhenti.
 pub fn leave(folder: &Path) {
     unhook();
     want(false);
@@ -486,7 +486,7 @@ pub fn leave(folder: &Path) {
 
 // ---------------------------------------------------------------- mode tanpa tampilan
 
-/// Isi proses penjaga: menunggu KCGNotch berhenti, lalu memulihkan taskbar bila belum pulih.
+/// Isi proses penjaga: menunggu KCG Notch berhenti, lalu memulihkan taskbar bila belum pulih.
 pub fn watch(process: u32, folder: &Path, original: bool) {
     unsafe {
         if let Ok(main) = OpenProcess(PROCESS_SYNCHRONIZE, false, process) {
@@ -507,14 +507,14 @@ pub fn watch(process: u32, folder: &Path, original: bool) {
             }
             sleep(Duration::from_secs(1));
         }
-        // KCGNotch yang baru sudah mengurusnya, atau sudah pulih.
+        // KCG Notch yang baru sudah mengurusnya, atau sudah pulih.
         if in_turn(|| Claim::taken() || record.restore(Some(original))) {
             break;
         }
     }
 }
 
-/// Pemulihan setelah komputer mati mendadak. Bila KCGNotch ikut berjalan lagi (`running`), urusannya diserahkan ke sana.
+/// Pemulihan setelah komputer mati mendadak. Bila KCG Notch ikut berjalan lagi (`running`), urusannya diserahkan ke sana.
 pub fn recover(folder: &Path, running: impl Fn() -> bool) {
     for i in 0..40 {
         if running() {
@@ -534,7 +534,7 @@ mod tests {
 
     #[test]
     fn catatan_keadaan_asli() {
-        let folder = std::env::temp_dir().join(format!("hanzdeck-taskbar-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kcgnotch-taskbar-{}", std::process::id()));
         let r = Record(folder.clone());
         assert_eq!(r.read(), None);
         for on in [true, false] {

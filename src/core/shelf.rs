@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn rak_hanya_menyimpan_alamatnya() {
-        let dir = std::env::temp_dir().join(format!("hanzdeck-rak-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kcgnotch-rak-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (file, folder, slash) = (dir.join("Laporan akhir é.txt").display().to_string(), dir.display().to_string(), std::path::MAIN_SEPARATOR);
         std::fs::write(&file, "isi").unwrap();

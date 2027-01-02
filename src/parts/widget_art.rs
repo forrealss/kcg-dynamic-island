@@ -675,7 +675,7 @@ fn battery(a: &App, ui: &mut Ui, r: Rect, small: bool) {
     let empty = vec![];
     power_chart(ui, rect(r.x + 140.0, r.y, r.w - 140.0, r.h), a.part::<Today>().map_or(&empty, |t| t.power()), s.battery);
 }
-/// Garis baterai 24 jam terakhir; putus saat komputer atau KCGNotch tidak berjalan.
+/// Garis baterai 24 jam terakhir; putus saat komputer atau KCG Notch tidak berjalan.
 fn power_chart(ui: &mut Ui, r: Rect, points: &[Power], percent: Option<u8>) {
     const BREAK: i64 = 35 * 60;
     let (now, plot) = (local(), rect(r.x, r.y + 6.0, r.w, r.h - 24.0));
@@ -703,7 +703,7 @@ fn power_chart(ui: &mut Ui, r: Rect, points: &[Power], percent: Option<u8>) {
     if let (Some((x, y)), true) = (runs.last().and_then(|r| r.last()), percent.is_some()) {
         ui.g.dot(*x, *y, 4.0, ui.th.accent);
     }
-    ui.tip(r, t("Baterai selama KCGNotch berjalan dalam 24 jam terakhir"), false);
+    ui.tip(r, t("Baterai selama KCG Notch berjalan dalam 24 jam terakhir"), false);
 }
 
 fn system(a: &App, ui: &mut Ui, r: Rect, small: bool) {
@@ -1056,7 +1056,7 @@ mod tests {
 
     #[test]
     fn foto_dicari_di_subfolder_dan_berganti_urutan() {
-        let folder = std::env::temp_dir().join(format!("hanzdeck-galeri-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kcgnotch-galeri-{}", std::process::id()));
         std::fs::create_dir_all(folder.join("dalam")).unwrap();
         for name in ["a.jpg", "b.PNG", "c.txt", "dalam/d.webp"] {
             std::fs::write(folder.join(name), b"x").unwrap();

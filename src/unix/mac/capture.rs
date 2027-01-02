@@ -36,7 +36,7 @@ fn place(to: &mut Shot, px: &[u8], at: Area) {
 }
 /// None bila sistemnya menolak, misalnya karena izin perekaman layar belum diberikan. Dipanggil dari thread latar.
 pub fn grab() -> Option<Shot> {
-    // Permintaan izinnya hanya muncul sekali; sesudah diizinkan, KCGNotch harus dijalankan ulang.
+    // Permintaan izinnya hanya muncul sekali; sesudah diizinkan, KCG Notch harus dijalankan ulang.
     if cfg!(test) || !CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess() {
         return None;
     }
@@ -46,7 +46,7 @@ pub fn grab() -> Option<Shot> {
         return None;
     }
     // Gambarnya sempat ada di disk, di folder yang hanya bisa dibuka pengguna ini, dan langsung dihapus.
-    let folder = std::env::temp_dir().join(format!("hanzdeck-layar-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("kcgnotch-layar-{}", std::process::id()));
     let _ = fs::remove_dir_all(&folder);
     fs::DirBuilder::new().mode(0o700).create(&folder).ok()?;
     let files: Vec<String> = (0..all.len()).map(|i| folder.join(format!("{i}.tiff")).to_string_lossy().into_owned()).collect();

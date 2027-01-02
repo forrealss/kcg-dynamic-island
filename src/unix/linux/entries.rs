@@ -283,11 +283,11 @@ pub fn file_manager() -> Option<Entry> {
     let usual = ["org.gnome.Nautilus.desktop", "org.kde.dolphin.desktop", "nemo.desktop", "thunar.desktop", "caja.desktop", "pcmanfm.desktop", "pcmanfm-qt.desktop", "io.elementary.files.desktop"];
     [chosen.as_str()].into_iter().chain(usual).filter(|i| !i.is_empty()).find_map(get)
 }
-/// Aplikasi dari nomor yang disimpan KCGNotch.
+/// Aplikasi dari nomor yang disimpan KCG Notch.
 pub fn find(id: &str) -> Option<Entry> {
     if id.eq_ignore_ascii_case(EXPLORER) { file_manager() } else { get(id).or_else(|| get(&format!("{id}.desktop"))) }
 }
-/// Nomor untuk disimpan KCGNotch; pengelola berkasnya memakai nama yang sama di semua sistem.
+/// Nomor untuk disimpan KCG Notch; pengelola berkasnya memakai nama yang sama di semua sistem.
 pub fn public(id: &str) -> String {
     if !id.is_empty() && file_manager().is_some_and(|f| f.id == id) { EXPLORER.into() } else { id.into() }
 }

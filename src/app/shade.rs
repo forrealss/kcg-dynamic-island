@@ -285,7 +285,7 @@ impl App {
         let same = self.shade.as_ref().is_some_and(|s| s.page == page && s.monitor.device == m.device);
         if !same {
             self.drop_shade(now);
-            let Ok(layer) = Layer::new("Panel KCGNotch", Level::Top, true) else { return };
+            let Ok(layer) = Layer::new("Panel KCG Notch", Level::Top, true) else { return };
             let mut s = Shade {
                 layer,
                 page,
@@ -519,7 +519,7 @@ mod tests {
 
     #[test]
     fn panel_samping_tidak_mengganggu_notch() {
-        let folder = std::env::temp_dir().join(format!("hanzdeck-samping-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kcgnotch-samping-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&folder);
         let mut a = App::quiet(folder).unwrap();
         let m = Monitor { device: "uji".into(), w: 1920, h: 1080, dpi: 1.5, ..Default::default() };

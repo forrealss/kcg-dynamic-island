@@ -1,8 +1,8 @@
-name: Uji KCGNotch
+name: Uji KCG Notch
 
 on:
   push:
-    branches: [hanzdeck-rust]
+    branches: [master, hanzdeck-rust]
 
 permissions: {}
 
@@ -53,7 +53,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: uji/foto.sh foto layar - 2 820 01 4
 
-  # Desktop bawaan Ubuntu dan Fedora. Di Wayland, KCGNotch berjalan lewat XWayland.
+  # Desktop bawaan Ubuntu dan Fedora. Di Wayland, KCG Notch berjalan lewat XWayland.
   gnome:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -136,3 +136,24 @@ jobs:
       - name: Foto
         if: ${{ !cancelled() }}
         run: uji/foto.sh foto perbarui - 2 820 1 2
+
+  # Ukuran, waktu buka, RAM, dan CPU dibanding versi C# di mesin yang sama, untuk tabel di README. Hanya bila diminta.
+  banding:
+    if: contains(github.event.head_commit.message, '[banding]')
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pasang Rust
+        run: rustup toolchain install
+      - name: Bangun
+        run: cargo build --release --locked
+      - name: Bandingkan
+        run: uji/lapor.sh "Dibanding versi C#" pwsh -NoProfile -File uji/banding.ps1 target/release/kcgnotch.exe 1.8.0

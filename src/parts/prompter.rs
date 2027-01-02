@@ -400,7 +400,7 @@ mod tests {
     use crate::parts::color::ColorCamera;
 
     fn app(name: &str) -> App {
-        let folder = std::env::temp_dir().join(format!("hanzdeck-{name}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("kcgnotch-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         App::quiet(folder).unwrap()

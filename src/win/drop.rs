@@ -159,7 +159,7 @@ mod tests {
         let link = Link::new(to, HWND::default());
         let window = crate::win::window::Window::new().unwrap();
         assert!(Target::new(window.hwnd, link.clone(), "rak").is_some(), "jendela notch bisa menerima seretan");
-        let file = std::env::temp_dir().join(format!("hanzdeck-seret-{}.txt", std::process::id()));
+        let file = std::env::temp_dir().join(format!("kcgnotch-seret-{}.txt", std::process::id()));
         std::fs::write(&file, "isi").unwrap();
         unsafe {
             OleInitialize(None).unwrap();

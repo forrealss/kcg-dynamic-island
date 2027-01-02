@@ -1,5 +1,5 @@
 #!/bin/bash
-# Menjalankan KCGNotch sungguhan di mesin macOS, mencobanya dengan mouse tiruan, lalu memotret layarnya.
+# Menjalankan KCG Notch sungguhan di mesin macOS, mencobanya dengan mouse tiruan, lalu memotret layarnya.
 #   uji/mac.sh <program> <folder foto>
 # Data pengguna tidak disentuh: semuanya di folder sementara.
 set -u
@@ -40,7 +40,7 @@ done
 ke "$tengah" $((tinggi - 200)) 1.5; foto 30-tertutup-lagi
 # Pintasan global membuka pencarian, dan ketikannya sampai ke kolomnya.
 "$temp/mouse" spasi; sleep 1.5; "$temp/mouse" ketik '12*12'; sleep 1.5; foto 31-cari
-# Salinan dari KCGNotch terbaca aplikasi lain, dan sebaliknya.
+# Salinan dari KCG Notch terbaca aplikasi lain, dan sebaliknya.
 "$temp/mouse" enter; sleep 1
 cek "hasil hitungannya tersalin" '[ "$(pbpaste)" = 144 ]'
 printf 'teks dari aplikasi lain' | pbcopy; sleep 1.5

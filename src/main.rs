@@ -197,7 +197,7 @@ fn main() {
     let own = after(program::DATA).map(PathBuf::from);
     let single = own.is_none();
     let folder = own.unwrap_or_else(default_folder);
-    // Layanan pembaca kipas serta pemasang dan penghapusnya, dan pembersihan saat KCGNotch dihapus, memakai program yang sama.
+    // Layanan pembaca kipas serta pemasang dan penghapusnya, dan pembersihan saat KCG Notch dihapus, memakai program yang sama.
     if let Some(code) = win::fans::command(&args).or_else(|| cleanup::command(&args, &folder)) {
         std::process::exit(code);
     }
