@@ -26,7 +26,7 @@ pub fn value<'a>(arguments: &'a [String], name: &str) -> Option<&'a str> {
     arguments.iter().position(|a| a == name).and_then(|i| arguments.get(i + 1)).map(String::as_str)
 }
 
-/// Di sebelah programnya, misalnya "hanzdeck.exe.lama".
+/// Di sebelah programnya, misalnya "kcgnotch.exe.lama".
 fn beside(exe: &Path, tail: &str) -> PathBuf {
     let mut name = exe.as_os_str().to_owned();
     name.push(".");
@@ -82,6 +82,12 @@ pub fn sweep(exe: &Path) -> bool {
     files.flatten().filter(|f| f.file_name().to_str().is_some_and(ours)).fold(true, |all, f| fs::remove_file(f.path()).is_ok() && all)
 }
 
+/// Folder data bawaan di dalam `base`. Yang sudah punya data dari sebelum aplikasinya berganti nama tetap memakai foldernya yang lama.
+pub fn data_folder(base: &Path, now: &str, before: &str) -> PathBuf {
+    let (now, before) = (base.join(now), base.join(before));
+    if !now.is_dir() && before.is_dir() { before } else { now }
+}
+
 /// Menjalankan programnya tanpa menunggunya.
 pub fn start(exe: &Path, arguments: &[String]) -> io::Result<()> {
     Command::new(exe).args(arguments).spawn().map(drop)
@@ -112,9 +118,9 @@ mod tests {
     #[test]
     fn diganti_lalu_dijalankan_dan_sisanya_dibuang() {
         let dir = folder("ganti");
-        let exe = dir.join("hanzdeck.exe");
+        let exe = dir.join("kcgnotch.exe");
         fs::write(&exe, "versi lama").unwrap();
-        fs::write(dir.join("hanzdeck.exe.lampiran"), "milik pengguna").unwrap();
+        fs::write(dir.join("kcgnotch.exe.lampiran"), "milik pengguna").unwrap();
         let ran = Cell::new(false);
         replace(&exe, b"versi baru", |d| d == b"versi baru", || {
             // Saat dijalankan, isinya sudah yang baru; di Windows juga tidak bisa ditulisi siapa pun.
@@ -123,20 +129,20 @@ mod tests {
         })
         .unwrap();
         assert!(ran.get());
-        assert_eq!(names(&dir), ["hanzdeck.exe", "hanzdeck.exe.lama", "hanzdeck.exe.lampiran"]);
-        assert_eq!(text(&dir.join("hanzdeck.exe.lama")), "versi lama");
+        assert_eq!(names(&dir), ["kcgnotch.exe", "kcgnotch.exe.lama", "kcgnotch.exe.lampiran"]);
+        assert_eq!(text(&dir.join("kcgnotch.exe.lama")), "versi lama");
         assert!(sweep(&exe) && sweep(&exe));
-        assert_eq!(names(&dir), ["hanzdeck.exe", "hanzdeck.exe.lampiran"]);
+        assert_eq!(names(&dir), ["kcgnotch.exe", "kcgnotch.exe.lampiran"]);
         fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn yang_gagal_tidak_mengubah_apa_pun() {
         let dir = folder("gagal");
-        let exe = dir.join("hanzdeck.exe");
+        let exe = dir.join("kcgnotch.exe");
         fs::write(&exe, "versi lama").unwrap();
         let never = || -> io::Result<()> { panic!("berkas yang tidak cocok tidak boleh dijalankan") };
-        let kept = |why: &str| assert_eq!((names(&dir), text(&exe).as_str()), (vec!["hanzdeck.exe".to_owned()], "versi lama"), "{why}");
+        let kept = |why: &str| assert_eq!((names(&dir), text(&exe).as_str()), (vec!["kcgnotch.exe".to_owned()], "versi lama"), "{why}");
         assert_eq!(replace(&exe, b"lain", |d| d == b"versi baru", never).unwrap_err().kind(), ErrorKind::InvalidData);
         kept("sidiknya tidak cocok");
         assert!(replace(&exe, b"versi baru", |_| true, || Err(ErrorKind::PermissionDenied.into())).is_err());
@@ -152,24 +158,36 @@ mod tests {
             assert!(replace(&exe, b"versi baru", |_| true, never).is_err());
         }
         kept("sedang dipegang program lain");
-        fs::create_dir(dir.join("hanzdeck.exe.baru")).unwrap();
+        fs::create_dir(dir.join("kcgnotch.exe.baru")).unwrap();
         assert!(replace(&exe, b"versi baru", |_| true, never).is_err());
-        fs::remove_dir(dir.join("hanzdeck.exe.baru")).unwrap();
+        fs::remove_dir(dir.join("kcgnotch.exe.baru")).unwrap();
         kept("foldernya tidak bisa ditulis");
         fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
+    fn data_lama_tetap_dipakai_setelah_berganti_nama() {
+        let base = folder("data");
+        let chosen = || data_folder(&base, "baru", "lama");
+        assert_eq!(chosen(), base.join("baru"), "pemasangan baru");
+        fs::create_dir(base.join("lama")).unwrap();
+        assert_eq!(chosen(), base.join("lama"));
+        fs::create_dir(base.join("baru")).unwrap();
+        assert_eq!(chosen(), base.join("baru"), "yang baru didahulukan bila keduanya ada");
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn yang_bisa_diperbarui_sendiri() {
         let dir = folder("boleh");
-        let exe = dir.join("hanzdeck.exe");
+        let exe = dir.join("kcgnotch.exe");
         assert!(!replaceable(&exe), "programnya tidak ada");
         fs::write(&exe, "x").unwrap();
         assert!(replaceable(&exe));
-        assert_eq!(names(&dir), ["hanzdeck.exe"], "percobaannya tidak meninggalkan apa-apa");
+        assert_eq!(names(&dir), ["kcgnotch.exe"], "percobaannya tidak meninggalkan apa-apa");
         fs::create_dir(dir.join("deps")).unwrap();
         assert!(!replaceable(&exe), "hasil membangun sendiri");
-        assert!(!replaceable(&std::env::current_exe().unwrap().with_file_name("../hanzdeck.exe")));
+        assert!(!replaceable(&std::env::current_exe().unwrap().with_file_name("../kcgnotch.exe")));
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -178,7 +196,7 @@ mod tests {
     #[test]
     fn program_yang_sedang_berjalan_bisa_diganti() {
         let dir = folder("jalan");
-        let exe = dir.join("hanzdeck.exe");
+        let exe = dir.join("kcgnotch.exe");
         let ping = Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32").join("PING.EXE");
         fs::copy(&ping, &exe).unwrap();
         let run = |n: &str| Command::new(&exe).args(["-n", n, "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
@@ -193,7 +211,7 @@ mod tests {
         assert!(!sweep(&exe) && names(&dir).len() == 2, "yang masih berjalan belum bisa dibuang");
         // Diperbarui lagi sebelum sisa yang pertama sempat dibuang.
         replace(&exe, &new, |_| true, || Ok(())).unwrap();
-        assert_eq!(names(&dir), ["hanzdeck.exe", "hanzdeck.exe.lama", "hanzdeck.exe.lama2"]);
+        assert_eq!(names(&dir), ["kcgnotch.exe", "kcgnotch.exe.lama", "kcgnotch.exe.lama2"]);
         let mut second = second.take().unwrap();
         let from = std::time::Instant::now();
         let id = first.id();
@@ -209,7 +227,7 @@ mod tests {
         second.wait().unwrap();
         wait(id);
         assert!(patient(20, || if sweep(&exe) { Ok(()) } else { Err(ErrorKind::PermissionDenied.into()) }).is_ok());
-        assert_eq!(names(&dir), ["hanzdeck.exe"]);
+        assert_eq!(names(&dir), ["kcgnotch.exe"]);
         fs::remove_dir_all(dir).unwrap();
     }
 

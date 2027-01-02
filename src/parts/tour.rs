@@ -208,7 +208,7 @@ fn steps(a: &App) -> Vec<Step> {
     if !search.is_empty() && !ask.is_empty() {
         all.push(step(Spot::None, "Dari keyboard", f("{0} untuk mencari, {1} untuk Tanya AI. Semua pintasan bisa diganti.", &[&search, &ask])));
     }
-    all.push(step(Spot::Settings, "Semua pengaturan", t("Klik ikon roda gigi, atau klik kanan ikon HanzDeck di dekat jam Windows. Tur ini bisa diulang dari bagian Umum.")));
+    all.push(step(Spot::Settings, "Semua pengaturan", t("Klik ikon roda gigi, atau klik kanan ikon KCGNotch di dekat jam Windows. Tur ini bisa diulang dari bagian Umum.")));
     all
 }
 

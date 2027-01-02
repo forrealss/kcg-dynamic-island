@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=HanzDeck
+Name=KCGNotch
 Comment=Notch di tepi atas layar
 Comment[en]=A notch at the top of your screen
 Exec="@PROGRAM@"

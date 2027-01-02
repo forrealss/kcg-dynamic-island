@@ -122,7 +122,7 @@ impl Coding {
                 link.send(News::Part("aicoding", Box::new(Asked::Changed)));
                 match done {
                     Ok(backup) => {
-                        let text = t(if connect { "Claude Code terhubung. Bila sesi yang sudah terbuka belum muncul, mulai ulang sesi itu." } else { "Hook HanzDeck sudah dilepas." });
+                        let text = t(if connect { "Claude Code terhubung. Bila sesi yang sudah terbuka belum muncul, mulai ulang sesi itu." } else { "Hook KCGNotch sudah dilepas." });
                         let more = backup.map_or(String::new(), |b| format!("\n\n{}\n{}", t("Cadangan:"), b.display()));
                         ask::tell(owner, &(text + &more), Mark::Info);
                     }
@@ -184,7 +184,7 @@ impl Part for Coding {
         }
         let (title, text) = match self.connection() {
             Connection::Off => (t("Pantau Claude Code dari sini"), t("Lihat sesi yang bekerja, butuh izin, atau sudah selesai.")),
-            Connection::PortBusy => (t("Tidak bisa menerima status"), f("Port {0} dipakai aplikasi lain. Tutup aplikasi itu, lalu buka ulang HanzDeck.", &[&hooks::PORT])),
+            Connection::PortBusy => (t("Tidak bisa menerima status"), f("Port {0} dipakai aplikasi lain. Tutup aplikasi itu, lalu buka ulang KCGNotch.", &[&hooks::PORT])),
             Connection::On => (t("Belum ada sesi"), t("Sesi Claude Code muncul di sini begitu ada aktivitas.")),
         };
         let off = self.connection() == Connection::Off;
@@ -260,12 +260,12 @@ fn question(connect: bool, file: &Path) -> String {
     if connect {
         format!(
             "{}\n{file}\n\n{}\n\n{}",
-            f("HanzDeck akan menambahkan {0} hook ke:", &[&hooks::EVENTS.len()]),
-            t("Pengaturan lain tidak diubah dan cadangannya dibuat dulu. HanzDeck hanya menampilkan status; isi prompt dan kode tidak disimpan."),
+            f("KCGNotch akan menambahkan {0} hook ke:", &[&hooks::EVENTS.len()]),
+            t("Pengaturan lain tidak diubah dan cadangannya dibuat dulu. KCGNotch hanya menampilkan status; isi prompt dan kode tidak disimpan."),
             t("Hubungkan sekarang?")
         )
     } else {
-        format!("{}\n{file}\n\n{}", t("Lepas hook HanzDeck dari:"), t("Pengaturan lain tidak diubah."))
+        format!("{}\n{file}\n\n{}", t("Lepas hook KCGNotch dari:"), t("Pengaturan lain tidak diubah."))
     }
 }
 
@@ -383,7 +383,7 @@ fn answer(s: &TcpStream, token: &str, got: &impl Fn(Event)) -> io::Result<()> {
         },
     };
     io::copy(&mut body.take(MOST), &mut io::sink())?;
-    // Balasannya selalu tanpa isi, jadi HanzDeck tidak pernah memengaruhi keputusan Claude Code.
+    // Balasannya selalu tanpa isi, jadi KCGNotch tidak pernah memengaruhi keputusan Claude Code.
     let mut to = s;
     write!(to, "HTTP/1.1 {status} HanzDeck\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 }

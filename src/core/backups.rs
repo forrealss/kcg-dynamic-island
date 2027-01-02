@@ -23,7 +23,9 @@ use std::{
 /// Cadangan yang disimpan; yang lebih tua dihapus.
 pub const KEEP: usize = 14;
 /// Berbeda dari versi C#, supaya keduanya bisa memakai folder yang sama tanpa saling menghapus.
-const PREFIX: &str = "HanzDeck Rust ";
+const PREFIX: &str = "KCGNotch ";
+/// Dari sebelum aplikasinya berganti nama; cadangannya tetap dikenali.
+const OLD_PREFIX: &str = "HanzDeck Rust ";
 const SETTINGS: &str = "pengaturan.json";
 /// Basis data versi C#, yang tidak bisa dibaca di sini.
 const OTHER: &str = "data.db";
@@ -87,13 +89,13 @@ fn stamp(at: i64) -> String {
     format!("{y:04}-{m:02}-{d:02} {:02}{:02}{:02}", s / 3600, s / 60 % 60, s % 60)
 }
 fn time_of(name: &str) -> Option<i64> {
-    let text = name.strip_prefix(PREFIX)?.strip_suffix(".zip")?;
+    let text = name.strip_prefix(PREFIX).or_else(|| name.strip_prefix(OLD_PREFIX))?.strip_suffix(".zip")?;
     let n = |from: usize, to: usize| text.get(from..to)?.parse::<i64>().ok();
     let at = days(n(0, 4)?, n(5, 7)?, n(8, 10)?) * DAY + n(11, 13)? * 3600 + n(13, 15)? * 60 + n(15, 17)?;
     (stamp(at) == text).then_some(at)
 }
 
-/// Terbaru lebih dulu. Hanya berkas yang namanya dibuat HanzDeck ini yang dihitung.
+/// Terbaru lebih dulu. Hanya berkas yang namanya dibuat KCGNotch ini yang dihitung.
 pub fn list(folder: &Path) -> Vec<Backup> {
     let Ok(files) = fs::read_dir(folder) else { return vec![] };
     let mut all: Vec<Backup> = files
@@ -184,7 +186,7 @@ pub enum Refusal {
     Other,
 }
 
-/// Membuka cadangan ke folder tunggu. Datanya sedang dipakai, jadi baru ditukar oleh `apply` saat HanzDeck dimulai lagi.
+/// Membuka cadangan ke folder tunggu. Datanya sedang dipakai, jadi baru ditukar oleh `apply` saat KCGNotch dimulai lagi.
 /// Yang ditolak tidak mengubah apa pun.
 pub fn prepare(data: &Path, file: &Path) -> Result<(), Refusal> {
     let done = unpack(&data.join(WAITING), file);
@@ -379,12 +381,14 @@ mod tests {
         let secrets = Secrets::of(&d.0);
         assert!(secrets.write("ai/Claude", "RAHASIA-KUNCI") && secrets.write("kalender/a1b2", "https://contoh.test/RAHASIA-ALAMAT.ics"));
         let b = d.back_up(NOW);
-        assert_eq!((b.path.file_name().unwrap().to_str().unwrap(), b.at, list(&d.safe())), ("HanzDeck Rust 2026-12-24 140500.zip", NOW, vec![b.clone()]));
+        assert_eq!((b.path.file_name().unwrap().to_str().unwrap(), b.at, list(&d.safe())), ("KCGNotch 2026-12-24 140500.zip", NOW, vec![b.clone()]));
         let all = contents(&b);
         let names: Vec<&str> = all.iter().map(|x| x.0.as_str()).collect();
         assert_eq!(names, ["pengaturan.json", "tugas.json", "catatan.json", "uang.json", "air.json", "baterai.json", "pengingat.json", "rak.json", "waktu.json", "naskah.txt", "kalender/a1b2.ics", KERJA]);
         assert!(all.iter().all(|x| !String::from_utf8_lossy(&x.1).contains("RAHASIA")));
         assert_eq!(fs::read_dir(d.safe()).unwrap().count(), 1, "tidak ada sisa berkas sementara");
+        fs::rename(&b.path, d.safe().join("HanzDeck Rust 2026-12-24 140500.zip")).unwrap();
+        assert_eq!(list(&d.safe()).iter().map(|b| b.at).collect::<Vec<_>>(), [NOW], "cadangan dengan nama lama tetap terdaftar");
     }
 
     /// Fitur baru yang menyimpan data harus didaftarkan di `FILES`, atau di sini beserta alasannya.

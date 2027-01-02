@@ -100,7 +100,7 @@ fn block(kind: u8, on: bool) -> bool {
 
 // ---------------------------------------------------------------- hotspot
 
-const HOTSPOT: &str = "HanzDeck Hotspot";
+const HOTSPOT: &str = "KCGNotch Hotspot";
 
 /// Kartu Wi-Fi yang bisa menjadi pemancar, dan apakah sedang memancar.
 fn emitter() -> Option<(String, bool)> {
@@ -132,7 +132,7 @@ fn emitting() -> Option<HashMap<&'static str, HashMap<&'static str, Value<'stati
     let mut n = [0u8; 10];
     random(&mut n).ok()?;
     let password: String = n.iter().map(|b| LETTERS[*b as usize % LETTERS.len()] as char).collect();
-    let name = text("/proc/sys/kernel/hostname").filter(|n| !n.is_empty() && n.len() <= 32).unwrap_or_else(|| "HanzDeck".into());
+    let name = text("/proc/sys/kernel/hostname").filter(|n| !n.is_empty() && n.len() <= 32).unwrap_or_else(|| "KCGNotch".into());
     let words = |all: &[&'static str]| Value::from(all.iter().map(|w| (*w).to_owned()).collect::<Vec<String>>());
     Some(HashMap::from([
         ("connection", HashMap::from([("id", Value::from(HOTSPOT)), ("type", WIRELESS.into()), ("autoconnect", false.into())])),

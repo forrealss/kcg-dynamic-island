@@ -74,7 +74,7 @@ pub fn run(name: &str, args: &[&str]) -> bool {
     bytes(name, args, &[], 15).is_some()
 }
 
-/// Ikut berhenti begitu thread yang memulainya selesai, juga bila HanzDeck berhenti mendadak.
+/// Ikut berhenti begitu thread yang memulainya selesai, juga bila KCGNotch berhenti mendadak.
 pub fn tie(c: &mut Command) {
     unsafe {
         c.pre_exec(|| {
@@ -111,7 +111,7 @@ pub fn draft(name: &str, bytes: &[u8]) -> Option<PathBuf> {
     Some(path)
 }
 
-/// Membuka program lain dan membiarkannya berjalan sendiri, juga setelah HanzDeck ditutup.
+/// Membuka program lain dan membiarkannya berjalan sendiri, juga setelah KCGNotch ditutup.
 pub fn launch(program: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>, folder: Option<&Path>) -> io::Result<()> {
     let home = std::env::var_os("HOME").unwrap_or_else(|| "/".into());
     let mut c = Command::new(program);

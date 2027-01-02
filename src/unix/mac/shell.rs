@@ -39,7 +39,7 @@ impl Tray {
                 let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSSquareStatusItemLength);
                 if let Some(b) = item.button(d.mtm) {
                     b.setImage(mark().as_deref());
-                    b.setToolTip(Some(&ns("HanzDeck")));
+                    b.setToolTip(Some(&ns("KCGNotch")));
                     unsafe {
                         b.setTarget(Some(&d.ear));
                         b.setAction(Some(sel!(clicked:)));
@@ -117,7 +117,7 @@ pub fn script(text: String) {
     });
 }
 
-/// Logo HanzDeck dalam satu warna: tujuh ubin bersudut bulat yang membentuk huruf H, sama seperti `Gfx::logo`.
+/// Logo KCGNotch dalam satu warna: tujuh ubin bersudut bulat yang membentuk huruf H, sama seperti `Gfx::logo`.
 fn tiles(side: usize) -> Vec<u8> {
     let k = side as f32 / 20.0;
     let cover = |x: f32, y: f32| {

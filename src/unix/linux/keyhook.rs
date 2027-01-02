@@ -1,4 +1,4 @@
-//! Tombol volume di papan ketik, supaya indikatornya milik HanzDeck. Hanya bila desktopnya belum memakainya sendiri: GNOME, KDE, dan
+//! Tombol volume di papan ketik, supaya indikatornya milik KCGNotch. Hanya bila desktopnya belum memakainya sendiri: GNOME, KDE, dan
 //! kebanyakan desktop sudah, sedangkan pengelola jendela sederhana seperti i3 belum.
 use super::{
     audio::Ask,
@@ -23,7 +23,7 @@ impl VolumeKeys {
 impl Drop for VolumeKeys {
     fn drop(&mut self) {
         if let Some((window, x)) = self.0.zip(side()) {
-            let _ = x.conn.send_event(false, window, EventMask::NO_EVENT, ClientMessageEvent::new(32, window, x.atom("HANZDECK_PERINTAH"), [0u32; 5]));
+            let _ = x.conn.send_event(false, window, EventMask::NO_EVENT, ClientMessageEvent::new(32, window, x.atom("KCGNOTCH_PERINTAH"), [0u32; 5]));
             let _ = x.conn.flush();
         }
     }

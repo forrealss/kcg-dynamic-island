@@ -40,7 +40,7 @@ fn once(host: &str, path: &str) -> Result<(u32, Vec<u8>)> {
 /// Permintaan lengkap. `headers` dipisah `\r\n`; `part` menerima setiap potongan yang datang, dan jawaban salah menghentikannya.
 pub fn request(method: &str, host: &str, path: &str, headers: &str, send: &[u8], seconds: i32, part_in: &mut dyn FnMut(&[u8]) -> bool) -> Result<(u32, Vec<u8>)> {
     unsafe {
-        let session = Handle::new(WinHttpOpen(w!("HanzDeck"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
+        let session = Handle::new(WinHttpOpen(w!("KCGNotch"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
         WinHttpSetTimeouts(session.0, 8000, 8000, 8000, seconds * 1000)?;
         let connect = Handle::new(WinHttpConnect(session.0, &HSTRING::from(host), 443, 0))?;
         let request = Handle::new(WinHttpOpenRequest(connect.0, &HSTRING::from(method), &HSTRING::from(path), None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;

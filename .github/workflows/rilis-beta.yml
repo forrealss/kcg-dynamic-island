@@ -1,9 +1,10 @@
-name: Rilis beta HanzDeck untuk Linux dan macOS
+name: Rilis beta KCGNotch untuk Linux dan macOS
 
-# Push tag hanzdeck-rust-beta-vX.Y.Z: uji, bangun, dan kemas di Linux dan macOS, lalu terbitkan bersama sebagai prarilis.
+# Push tag kcgnotch-beta-vX.Y.Z: uji, bangun, dan kemas di Linux dan macOS, lalu terbitkan bersama sebagai prarilis.
+# Dengan tag lama, hanzdeck-rust-beta-vX.Y.Z, rilisnya juga memuat program bernama lama: beta 0.2.0 hanya mengenali yang itu.
 on:
   push:
-    tags: ["hanzdeck-rust-beta-v[0-9]+.[0-9]+.[0-9]+"]
+    tags: ["kcgnotch-beta-v[0-9]+.[0-9]+.[0-9]+", "hanzdeck-rust-beta-v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions: {}
 
@@ -21,7 +22,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          grep -qx "version = \"${TAG#hanzdeck-rust-beta-v}\"" Cargo.toml || { echo "::error::Tag $TAG tidak cocok dengan versi di Cargo.toml"; exit 1; }
+          grep -qx "version = \"${TAG##*-v}\"" Cargo.toml || { echo "::error::Tag $TAG tidak cocok dengan versi di Cargo.toml"; exit 1; }
 
   bangun:
     needs: cocokkan
@@ -46,19 +47,20 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           cd rilis
-          V="${TAG#hanzdeck-rust-beta-v}"
+          V="${TAG##*-v}"
+          case "$TAG" in hanzdeck-*) for f in kcgnotch-"$V"-*; do cp "$f" "hanzdeck${f#kcgnotch}"; done ;; esac
           cat > ../catatan.md <<CATATAN
-          Versi **beta** untuk Linux dan macOS. Sudah dijalankan dan diuji di mesin milik GitHub (Ubuntu, GNOME di Wayland, dan macOS 15), tetapi belum pernah dicoba di komputer sungguhan. Versi Windows ada di rilis \`hanzdeck-rust-v...\`.
+          Versi **beta** untuk Linux dan macOS. Sudah dijalankan dan diuji di mesin milik GitHub (Ubuntu, GNOME di Wayland, dan macOS 15), tetapi belum pernah dicoba di komputer sungguhan. Versi Windows ada di rilis tersendiri.
 
           | Komputer | Unduh |
           |---|---|
-          | Linux, prosesor Intel/AMD | \`HanzDeck-Rust-$V-linux-x64.tar.gz\` |
-          | Linux, prosesor ARM | \`HanzDeck-Rust-$V-linux-arm64.tar.gz\` |
-          | Mac, Intel maupun Apple Silicon | \`HanzDeck-Rust-$V-macos.zip\` |
+          | Linux, prosesor Intel/AMD | \`KCGNotch-$V-linux-x64.tar.gz\` |
+          | Linux, prosesor ARM | \`KCGNotch-$V-linux-arm64.tar.gz\` |
+          | Mac, Intel maupun Apple Silicon | \`KCGNotch-$V-macos.zip\` |
 
-          Berkas \`hanzdeck-$V-...\` tanpa akhiran dipakai pembaruan otomatis; tidak perlu diunduh.
+          Berkas \`kcgnotch-$V-...\` dan \`hanzdeck-$V-...\` tanpa akhiran dipakai pembaruan otomatis; tidak perlu diunduh.
 
-          **Linux:** buka arsipnya, lalu jalankan \`./pasang.sh\` di dalamnya (tanpa sudo). **Mac:** pindahkan HanzDeck ke folder Applications. Programnya belum ditandatangani Apple, jadi saat pertama dibuka pilih **Pengaturan Sistem → Privasi & Keamanan → Buka Juga**.
+          **Linux:** buka arsipnya, lalu jalankan \`./pasang.sh\` di dalamnya (tanpa sudo). **Mac:** pindahkan KCGNotch ke folder Applications. Programnya belum ditandatangani Apple, jadi saat pertama dibuka pilih **Pengaturan Sistem → Privasi & Keamanan → Buka Juga**.
 
           Cara pakai dan yang belum ada: [README](https://github.com/${GITHUB_REPOSITORY}/blob/$TAG/README.md).
 
@@ -66,4 +68,4 @@ jobs:
           $(sha256sum *)
           \`\`\`
           CATATAN
-          gh release create "$TAG" * --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false --title "HanzDeck Rust $V beta untuk Linux dan macOS" --notes-file ../catatan.md
+          gh release create "$TAG" * --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false --title "KCGNotch $V beta untuk Linux dan macOS" --notes-file ../catatan.md

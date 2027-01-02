@@ -6,14 +6,14 @@ set -u
 if [ -z "${DALAM_BUS:-}" ]; then
   sed -i '0,/^version = ".*"/s//version = "0.0.1"/' Cargo.toml
   cargo build --release || exit 1
-  export DALAM_BUS=1 PROGRAM=$PWD/target/release/hanzdeck CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}
+  export DALAM_BUS=1 PROGRAM=$PWD/target/release/kcgnotch CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}
   export HOME=$(mktemp -d) XDG_RUNTIME_DIR=$(mktemp -d) DISPLAY=:78 LANG=C.UTF-8
   exec dbus-run-session -- bash "$0"
 fi
 Xvfb :78 -screen 0 1440x900x24 > /dev/null 2>&1 &
 for _ in $(seq 50); do xdpyinfo > /dev/null 2>&1 && break; sleep 0.1; done
 openbox > /dev/null 2>&1 & sleep 0.5
-mkdir "$HOME/app"; exe=$HOME/app/hanzdeck; cp "$PROGRAM" "$exe"; lama=$(sha256sum < "$exe")
+mkdir "$HOME/app"; exe=$HOME/app/kcgnotch; cp "$PROGRAM" "$exe"; lama=$(sha256sum < "$exe")
 "$exe" --data "$HOME/data" > /dev/null 2>&1 & sleep 3; "$exe" --tutup --data "$HOME/data"
 "$exe" --data "$HOME/data" --buka Tentang > /dev/null 2>&1 & sleep 5
 window=$(xdotool search --name 'settings|Pengaturan' | tail -1)

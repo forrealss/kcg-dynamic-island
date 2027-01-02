@@ -1,4 +1,4 @@
-//! Menu ikon HanzDeck di dekat jam Windows.
+//! Menu ikon KCGNotch di dekat jam Windows.
 use super::{Call, Part, menu::Item};
 use crate::{
     Act, Page,
@@ -35,7 +35,7 @@ fn items(a: &App) -> Vec<Item> {
     all.push(Item::group("", t("Buka dengan"), by.iter().enumerate().map(|(i, (label, v))| Item::pick(t(label), s.trigger == *v, (NAME, "buka", i as i64))).collect()));
     let rates = [None].into_iter().chain(RATES.map(Some));
     all.push(Item::group("", t("FPS animasi"), rates.map(|r| Item::pick(r.map_or_else(|| t("Otomatis"), |r| r.to_string()), s.fps == r, (NAME, "fps", r.unwrap_or(0) as i64))).collect()));
-    all.extend([Item::line(), new("Tutup HanzDeck", (NAME, "tutup", 0))]);
+    all.extend([Item::line(), new("Tutup KCGNotch", (NAME, "tutup", 0))]);
     all
 }
 
@@ -92,7 +92,7 @@ mod tests {
     fn isi_menu_dan_perintahnya() {
         trial("nampan", |a| {
             let labels = |a: &App| items(a).into_iter().map(|i| i.label).collect::<Vec<_>>();
-            assert_eq!(labels(a), ["Sematkan / lepas notch", "Pengaturan…", "Cari", "Tanya AI", "Tangkap layar", "Mode tenang", "Tampilkan widget", "Layar siaga", "Buka dengan", "FPS animasi", "", "Tutup HanzDeck"]);
+            assert_eq!(labels(a), ["Sematkan / lepas notch", "Pengaturan…", "Cari", "Tanya AI", "Tangkap layar", "Mode tenang", "Tampilkan widget", "Layar siaga", "Buka dengan", "FPS animasi", "", "Tutup KCGNotch"]);
             a.change(|s| s.floating_lyrics = true);
             assert_eq!(labels(a)[7], "Kunci lirik melayang");
             a.order(pick(a, &["Kunci lirik melayang"]).call.unwrap());

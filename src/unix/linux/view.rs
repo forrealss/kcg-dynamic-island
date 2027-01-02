@@ -1,4 +1,4 @@
-//! Jendela HanzDeck di X11, dan kejadian yang diterimanya.
+//! Jendela KCGNotch di X11, dan kejadian yang diterimanya.
 use super::{
     keymap::{self, Keymap},
     x11::{EVERYWHERE, Server},
@@ -515,7 +515,7 @@ impl View {
     /// Ikon jendelanya di daftar jendela.
     fn icon(&self) {
         let Some((_, x)) = self.real() else { return };
-        let Ok(p) = crate::win::images::photo(include_bytes!("../../../aset/hanzdeck.png"), (64.0, 64.0)) else { return };
+        let Ok(p) = crate::win::images::photo(include_bytes!("../../../aset/kcgnotch.png"), (64.0, 64.0)) else { return };
         let all: Vec<u32> = [p.shown.0, p.shown.1].into_iter().chain(p.pixels.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))).collect();
         x.set_numbers(self.id, "_NET_WM_ICON", AtomEnum::CARDINAL, &all);
     }

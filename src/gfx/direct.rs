@@ -754,7 +754,7 @@ impl Gfx {
         }
     }
 
-    /// Logo HanzDeck: huruf H dari tujuh ubin, selebar `w`.
+    /// Logo KCGNotch: huruf H dari tujuh ubin, selebar `w`.
     pub fn logo(&self, x: f32, y: f32, w: f32, c: Color) {
         let k = w / 20.0;
         for (column, row) in [(0, 0), (0, 1), (0, 2), (1, 1), (2, 0), (2, 1), (2, 2)] {

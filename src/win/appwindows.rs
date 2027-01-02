@@ -190,7 +190,7 @@ pub fn class_of(hwnd: isize) -> String {
 pub fn is_desktop(hwnd: isize) -> bool {
     matches!(class_of(hwnd).as_str(), "Progman" | "WorkerW")
 }
-/// Pengguna masih di desktop: yang aktif desktopnya sendiri, atau panel HanzDeck yang selalu di atas.
+/// Pengguna masih di desktop: yang aktif desktopnya sendiri, atau panel KCGNotch yang selalu di atas.
 pub fn on_desktop(front: isize) -> bool {
     is_desktop(front) || front != 0 && topmost(front) && process_of(front) == unsafe { GetCurrentProcessId() }
 }

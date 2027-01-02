@@ -27,7 +27,7 @@ pub fn read() -> Net {
     read().unwrap_or_default()
 }
 
-/// Memanggil `changed` di lingkaran utama setiap jaringan, Wi-Fi, atau Bluetooth berubah. Threadnya hidup selama HanzDeck berjalan.
+/// Memanggil `changed` di lingkaran utama setiap jaringan, Wi-Fi, atau Bluetooth berubah. Threadnya hidup selama KCGNotch berjalan.
 pub fn watch(link: Link, changed: fn(&mut crate::app::App, Net)) {
     let _ = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };

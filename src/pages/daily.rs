@@ -64,7 +64,7 @@ pub fn tasks(a: &App, ui: &mut Ui, r: Rect) {
     let list = rect(TASK.x, TASK.bottom() + 26.0, TASK.w, r.bottom() - TASK.bottom() - 26.0 - 14.0);
     let all = lines(a, now);
     if all.is_empty() {
-        ui.empty(list, &tr("Tidak ada tugas"), &tr("Tulis jadwalnya dalam kalimat biasa, boleh berulang seperti setiap senin jam 8. HanzDeck mengingatkan saat waktunya tiba."), 16.0);
+        ui.empty(list, &tr("Tidak ada tugas"), &tr("Tulis jadwalnya dalam kalimat biasa, boleh berulang seperti setiap senin jam 8. KCGNotch mengingatkan saat waktunya tiba."), 16.0);
         return;
     }
     let alerts = a.part::<TaskAlerts>();

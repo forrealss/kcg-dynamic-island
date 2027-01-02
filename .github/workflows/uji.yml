@@ -1,4 +1,4 @@
-name: Uji HanzDeck Rust
+name: Uji KCGNotch
 
 on:
   push:
@@ -45,7 +45,7 @@ jobs:
       # Programnya dijalankan sungguhan di layar tiruan, dengan mouse tiruan. Fotonya ditulis sebagai anotasi.
       - name: Jalankan sungguhan
         if: ${{ !cancelled() }}
-        run: uji/lapor.sh "Uji sungguhan di Linux" uji/linux.sh target/release/hanzdeck foto
+        run: uji/lapor.sh "Uji sungguhan di Linux" uji/linux.sh target/release/kcgnotch foto
       - name: Foto halaman
         if: ${{ !cancelled() }}
         run: uji/foto.sh foto halaman 900x430 3 560 02 03 1 2 3
@@ -53,7 +53,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: uji/foto.sh foto layar - 2 820 01 4
 
-  # Desktop bawaan Ubuntu dan Fedora. Di Wayland, HanzDeck berjalan lewat XWayland.
+  # Desktop bawaan Ubuntu dan Fedora. Di Wayland, KCGNotch berjalan lewat XWayland.
   gnome:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -71,7 +71,7 @@ jobs:
       - name: Bangun
         run: cargo build --release --locked
       - name: Jalankan di GNOME
-        run: uji/lapor.sh "Uji di GNOME" uji/gnome.sh target/release/hanzdeck foto
+        run: uji/lapor.sh "Uji di GNOME" uji/gnome.sh target/release/kcgnotch foto
       - name: Foto
         if: ${{ !cancelled() }}
         run: uji/foto.sh foto gnome - 2 820 0
@@ -100,7 +100,7 @@ jobs:
         run: cargo build --release --locked
       - name: Jalankan sungguhan
         if: ${{ !cancelled() }}
-        run: uji/lapor.sh "Uji sungguhan di macOS" uji/mac.sh target/release/hanzdeck foto
+        run: uji/lapor.sh "Uji sungguhan di macOS" uji/mac.sh target/release/kcgnotch foto
       - name: Foto halaman
         if: ${{ !cancelled() }}
         run: uji/foto.sh foto halaman 900x470 3 560 02 03 1 2 3

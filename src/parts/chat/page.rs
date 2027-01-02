@@ -145,7 +145,7 @@ impl Chat {
     }
 
     fn paint_start(&self, a: &App, ui: &mut Ui, r: Rect) {
-        let about = t("Tanya apa saja. Obrolan ini hanya ada di memori dan hilang saat HanzDeck ditutup.");
+        let about = t("Tanya apa saja. Obrolan ini hanya ada di memori dan hilang saat KCGNotch ditutup.");
         let (x, w, dim) = (r.x + 2.0, r.w - 2.0, ui.dim(13.0));
         let tall = wrapped(ui.g, &about, 13.0, w);
         ui.text(&about, rect(x, r.y + 2.0, w, tall), dim.wrap().top());

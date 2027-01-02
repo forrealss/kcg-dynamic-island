@@ -1,4 +1,4 @@
-HanzDeck versi Rust memuat pustaka, huruf, dan data sumber terbuka berikut. Teks lisensinya disalin apa adanya; pustaka yang teksnya sama dikelompokkan.
+KCGNotch memuat pustaka, huruf, dan data sumber terbuka berikut. Teks lisensinya disalin apa adanya; pustaka yang teksnya sama dikelompokkan.
 Yang dipakai tiap sistem berbeda: versi Windows hanya memuat sebagian kecil dari daftar ini.
 
 ================================================================

@@ -1,5 +1,5 @@
-//! Menambah dan melepas hook HanzDeck di settings.json Claude Code tanpa menyentuh isi lainnya.
-//! Bagian yang bukan milik HanzDeck disimpan sebagai teks aslinya, jadi urutan dan bentuknya tidak berubah.
+//! Menambah dan melepas hook KCGNotch di settings.json Claude Code tanpa menyentuh isi lainnya.
+//! Bagian yang bukan milik KCGNotch disimpan sebagai teks aslinya, jadi urutan dan bentuknya tidak berubah.
 use crate::lang::t;
 use serde::{
     Deserialize, Deserializer, Serialize,
@@ -190,7 +190,7 @@ pub fn install(json: Option<&str>, curl: &str, header: &str) -> Result<String, S
         r#type: &'a str,
         command: &'a str,
         args: [&'a str; 17],
-        // Di latar belakang: tidak menunda Claude Code, dan tidak menampilkan galat saat HanzDeck ditutup.
+        // Di latar belakang: tidak menunda Claude Code, dan tidak menampilkan galat saat KCGNotch ditutup.
         r#async: bool,
         timeout: u32,
     }
@@ -295,7 +295,7 @@ mod tests {
         let on = put(Some(SHARP));
         assert!(installed(&on) && !installed(SHARP));
         assert!(same(&remove(Some(&on)).unwrap(), SHARP));
-        // Penangan HanzDeck yang satu kelompok dengan milik orang lain: hanya miliknya sendiri yang dilepas.
+        // Penangan KCGNotch yang satu kelompok dengan milik orang lain: hanya miliknya sendiri yang dilepas.
         let mixed = format!(r#"{{"hooks":{{"Stop":[{{"matcher":"*","hooks":[{{"command":"a"}},{{"args":["{}"]}}]}}]}}}}"#, url());
         assert!(same(&remove(Some(&mixed)).unwrap(), r#"{"hooks":{"Stop":[{"matcher":"*","hooks":[{"command":"a"}]}]}}"#));
     }

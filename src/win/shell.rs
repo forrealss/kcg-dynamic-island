@@ -32,7 +32,7 @@ pub struct Tray(NOTIFYICONDATAW, bool);
 impl Tray {
     pub fn new(hwnd: HWND) -> Tray {
         let mut d = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP, uCallbackMessage: WM_TRAY, ..Default::default() };
-        for (to, from) in d.szTip.iter_mut().zip("HanzDeck".encode_utf16()) {
+        for (to, from) in d.szTip.iter_mut().zip("KCGNotch".encode_utf16()) {
             *to = from;
         }
         let light = theme(w!("SystemUsesLightTheme"));
@@ -80,7 +80,7 @@ impl Drop for Tray {
     }
 }
 
-/// Logo HanzDeck dalam satu warna: tujuh ubin yang membentuk huruf H. Ukurannya genap supaya tetap tajam saat dikecilkan.
+/// Logo KCGNotch dalam satu warna: tujuh ubin yang membentuk huruf H. Ukurannya genap supaya tetap tajam saat dikecilkan.
 fn mark(light: bool) -> HICON {
     const SIDE: usize = 32;
     let shade = if light { 0 } else { 255 };

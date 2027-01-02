@@ -1,5 +1,5 @@
 //! Memotret keadaan jendela Pengaturan yang tidak tampak di foto biasa: ditunjuk, ditekan, dituju keyboard, menu terbuka,
-//! pencarian, baris yang dipindah, tema terang, dan jendela sempit. Hanya berjalan bila HANZDECK_KEADAAN berisi folder tujuannya.
+//! pencarian, baris yang dipindah, tema terang, dan jendela sempit. Hanya berjalan bila KCGNOTCH_KEADAAN berisi folder tujuannya.
 use super::*;
 use crate::settings::*;
 
@@ -9,7 +9,7 @@ fn at(title: &str) -> usize {
     SECTIONS.iter().position(|s| s.title == title).unwrap()
 }
 fn save(s: &Surface, name: &str) {
-    let to = std::path::PathBuf::from(std::env::var_os("HANZDECK_KEADAAN").unwrap());
+    let to = std::path::PathBuf::from(std::env::var_os("KCGNOTCH_KEADAAN").unwrap());
     let _ = std::fs::create_dir_all(&to);
     std::fs::write(to.join(format!("{name}.bmp")), crate::app::bmp(s)).unwrap();
 }
@@ -39,7 +39,7 @@ fn shot(a: &mut App, name: &str, size: (i32, i32), k: f32, now: f64) {
 
 #[test]
 fn foto_keadaan() {
-    if std::env::var_os("HANZDECK_KEADAAN").is_none() {
+    if std::env::var_os("KCGNOTCH_KEADAAN").is_none() {
         return;
     }
     crate::win::sharp();
@@ -60,7 +60,7 @@ fn foto_keadaan() {
             save(&tip.photo(a.gfx(), text, 1.0).unwrap(), &format!("{tone}-petunjuk-{n}"));
         }
         // Ditunjuk, lalu ditekan.
-        for (n, (title, label)) in [("Umum", "Bahasa"), ("Umum", "Mirip macOS"), ("Umum", "Sematkan terbuka saat HanzDeck dimulai"), ("Tampilan", "Butiran"), ("Tampilan", "Warna aksen"), ("Beranda", "File"), ("Musik dan lirik", "Alamat pemutar web")].into_iter().enumerate() {
+        for (n, (title, label)) in [("Umum", "Bahasa"), ("Umum", "Mirip macOS"), ("Umum", "Sematkan terbuka saat KCGNotch dimulai"), ("Tampilan", "Butiran"), ("Tampilan", "Warna aksen"), ("Beranda", "File"), ("Musik dan lirik", "Alamat pemutar web")].into_iter().enumerate() {
             let (r, _) = place(a, title, row(label));
             let m = (r.cx() as i32, r.cy() as i32);
             a.options_input(Pane::Move(m.0, m.1));
@@ -127,7 +127,7 @@ fn foto_keadaan() {
     }
     a.change(|s| s.theme = NotchTheme::Dark);
     // Bola sakelar yang bergeser, lalu halaman yang baru dibuka.
-    let (r, _) = place(a, "Umum", row("Sapaan saat HanzDeck dimulai"));
+    let (r, _) = place(a, "Umum", row("Sapaan saat KCGNotch dimulai"));
     shot(a, "gerak-sakelar-0", SIZE, 1.0, a.now());
     a.options_input(Pane::Down(r.cx() as i32, r.cy() as i32));
     a.options_input(Pane::Up(r.cx() as i32, r.cy() as i32));
@@ -144,7 +144,7 @@ fn foto_keadaan() {
     for n in [0, 1, 8] {
         a.order(("widget", "tambah", n));
     }
-    a.change(|s| (s.dock_icon_folder, s.backup_folder) = (r"D:\Ikon\Paket dengan nama yang sangat panjang sekali".into(), r"D:\Cadangan HanzDeck".into()));
+    a.change(|s| (s.dock_icon_folder, s.backup_folder) = (r"D:\Ikon\Paket dengan nama yang sangat panjang sekali".into(), r"D:\Cadangan KCGNotch".into()));
     for (i, s) in SECTIONS.iter().enumerate() {
         let shot = a.option_photo_of(i, f32::MAX, SIZE, 1.0).unwrap();
         if a.options.as_ref().unwrap().most > 0.0 {

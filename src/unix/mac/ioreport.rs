@@ -76,7 +76,7 @@ pub struct Cores {
     last: Option<CFRetained<CFDictionary>>,
 }
 impl Cores {
-    /// Langganannya hanya dibuat sekali selama HanzDeck berjalan.
+    /// Langganannya hanya dibuat sekali selama KCGNotch berjalan.
     pub fn open() -> Option<Cores> {
         static SOURCE: OnceLock<Option<Source>> = OnceLock::new();
         SOURCE.get_or_init(Source::open).as_ref().map(|source| Cores { source, last: None })

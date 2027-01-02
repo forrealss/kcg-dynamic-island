@@ -1,4 +1,4 @@
-//! Ikon HanzDeck di panel desktopnya, menurut standar StatusNotifierItem. Di GNOME perlu ekstensi AppIndicator.
+//! Ikon KCGNotch di panel desktopnya, menurut standar StatusNotifierItem. Di GNOME perlu ekstensi AppIndicator.
 use super::{
     bus::{self, Session},
     desktop, scheme,
@@ -73,7 +73,7 @@ fn pale() -> bool {
 /// Lebar, tinggi, dan piksel dengan urutan kepekatan, merah, hijau, biru.
 type Pixmap = (i32, i32, Vec<u8>);
 
-/// Logo HanzDeck dalam satu warna: tujuh ubin yang membentuk huruf H, tepat di kotak piksel untuk tiap ukuran panel.
+/// Logo KCGNotch dalam satu warna: tujuh ubin yang membentuk huruf H, tepat di kotak piksel untuk tiap ukuran panel.
 fn marks(light: bool) -> Vec<Pixmap> {
     /// Sisi ikonnya, sisi ubin, sela antarubin, dan tepinya.
     const SIZES: [(usize, usize, usize, usize); 7] = [(16, 4, 1, 1), (22, 6, 1, 1), (24, 6, 2, 1), (32, 8, 2, 2), (44, 12, 2, 2), (48, 12, 4, 2), (64, 16, 4, 4)];
@@ -108,7 +108,7 @@ impl Item {
     }
     #[zbus(property)]
     fn title(&self) -> &str {
-        "HanzDeck"
+        "KCGNotch"
     }
     #[zbus(property)]
     fn status(&self) -> &str {
@@ -128,13 +128,13 @@ impl Item {
     }
     #[zbus(property)]
     fn tool_tip(&self) -> (String, Vec<Pixmap>, String, String) {
-        (String::new(), vec![], "HanzDeck".into(), String::new())
+        (String::new(), vec![], "KCGNotch".into(), String::new())
     }
     #[zbus(property)]
     fn item_is_menu(&self) -> bool {
         false
     }
-    /// GNOME hanya bisa membuka menu miliknya sendiri; di desktop lain klik kanan membuka menu HanzDeck.
+    /// GNOME hanya bisa membuka menu miliknya sendiri; di desktop lain klik kanan membuka menu KCGNotch.
     #[zbus(property)]
     fn menu(&self) -> ObjectPath<'static> {
         ObjectPath::from_static_str_unchecked(if desktop::now() == desktop::Gnome { MENU } else { "/NO_DBUSMENU" })
@@ -158,9 +158,9 @@ fn entry(id: i32) -> Props {
     let label = match id {
         0 => return [("children-display", Value::from("submenu"))].into(),
         1 => t("Sematkan / lepas notch"),
-        2 => "HanzDeck…".to_owned(),
+        2 => "KCGNotch…".to_owned(),
         3 => return [("type", Value::from("separator"))].into(),
-        _ => t("Tutup HanzDeck"),
+        _ => t("Tutup KCGNotch"),
     };
     [("label", Value::from(label.replace('_', "__")))].into()
 }

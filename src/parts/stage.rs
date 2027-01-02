@@ -242,7 +242,7 @@ impl Lane {
                     g.plate(inside, round, Some((&g.shrunk(&p, whole), whole)), BLACK.fade(0.0), false, false);
                 }
                 None => {
-                    // Belum pernah terlihat sejak HanzDeck berjalan, misalnya jendela yang sudah diperkecil sejak awal.
+                    // Belum pernah terlihat sejak KCGNotch berjalan, misalnya jendela yang sudah diperkecil sejak awal.
                     g.fill(inside, round, th.panel);
                     g.paragraph(&c.app.name, rect(inside.x + 12.0, inside.y + 10.0, inside.w - 24.0, inside.h - 36.0), Txt::new(12.0, th.dim).center());
                 }

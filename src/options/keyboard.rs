@@ -233,7 +233,7 @@ mod tests {
         assert_eq!(at(&a), Hit::Section(section));
 
         // Spasi membalik sakelar.
-        go_to(&mut a, |a, h| matches!(h, Hit::Switch(_)) && label(a, h) == "Sapaan saat HanzDeck dimulai");
+        go_to(&mut a, |a, h| matches!(h, Hit::Switch(_)) && label(a, h) == "Sapaan saat KCGNotch dimulai");
         let before = a.set.greeting;
         key(&mut a, VK_SPACE);
         assert_eq!(a.set.greeting, !before);
@@ -248,7 +248,7 @@ mod tests {
         key(&mut a, VK_RETURN);
         assert!(a.options.as_ref().unwrap().menu.is_some());
         key(&mut a, VK_RETURN);
-        if let Some(to) = std::env::var_os("HANZDECK_FOTO") {
+        if let Some(to) = std::env::var_os("KCGNOTCH_FOTO") {
             let s = a.option_photo(section).unwrap();
             std::fs::write(std::path::PathBuf::from(to).join("atur-keyboard.bmp"), crate::app::bmp(&s)).unwrap();
         }
@@ -259,11 +259,11 @@ mod tests {
         assert!(a.options.as_ref().unwrap().menu.is_none());
 
         // Panah pindah ke kontrol terdekat bila yang dituju tidak memakainya sendiri.
-        go_to(&mut a, |a, h| matches!(h, Hit::Switch(_)) && label(a, h) == "Sapaan saat HanzDeck dimulai");
+        go_to(&mut a, |a, h| matches!(h, Hit::Switch(_)) && label(a, h) == "Sapaan saat KCGNotch dimulai");
         key(&mut a, VK_DOWN);
-        assert_eq!(label(&a, at(&a)), "Sematkan terbuka saat HanzDeck dimulai");
+        assert_eq!(label(&a, at(&a)), "Sematkan terbuka saat KCGNotch dimulai");
         key(&mut a, VK_UP);
-        assert_eq!(label(&a, at(&a)), "Sapaan saat HanzDeck dimulai");
+        assert_eq!(label(&a, at(&a)), "Sapaan saat KCGNotch dimulai");
         key(&mut a, VK_END);
         assert_eq!(a.options.as_ref().unwrap().scroll, a.options.as_ref().unwrap().most);
         key(&mut a, VK_HOME);

@@ -27,7 +27,7 @@ const PROMPT: &str = "org.freedesktop.Secret.Prompt";
 /// Lama pengguna boleh mengetik sandi gantungan kuncinya.
 const PATIENCE: Duration = Duration::from_secs(120);
 
-/// Ditanyakan berkali-kali oleh tampilannya, jadi jawabannya diingat selama HanzDeck berjalan.
+/// Ditanyakan berkali-kali oleh tampilannya, jadi jawabannya diingat selama KCGNotch berjalan.
 static KNOWN: LazyLock<Mutex<HashMap<String, Option<String>>>> = LazyLock::new(Mutex::default);
 
 pub fn read(target: &str) -> Option<String> {
@@ -62,7 +62,7 @@ fn forget(which: impl Fn(&str) -> bool) {
         k.retain(|t, _| !which(t));
     }
 }
-/// Desktopnya mungkin menampilkan permintaan sandi, jadi dikerjakan di thread lain sambil jendela HanzDeck tetap hidup.
+/// Desktopnya mungkin menampilkan permintaan sandi, jadi dikerjakan di thread lain sambil jendela KCGNotch tetap hidup.
 fn patiently(work: impl FnOnce() -> bool + Send + 'static) -> bool {
     if cfg!(test) {
         return false;
@@ -87,7 +87,7 @@ impl Open {
         let (_, session): (OwnedValue, OwnedObjectPath) = bus::take(&bus::call(&bus, SERVICE, ROOT, FACE, "OpenSession", &("plain", Value::from("")))?)?;
         Some(Open { bus, session })
     }
-    /// Semua simpanan HanzDeck dengan label ini: yang terbuka dan yang masih terkunci.
+    /// Semua simpanan KCGNotch dengan label ini: yang terbuka dan yang masih terkunci.
     fn search(&self, labels: &HashMap<&str, &str>) -> Option<(Vec<OwnedObjectPath>, Vec<OwnedObjectPath>)> {
         bus::take(&bus::call(&self.bus, SERVICE, ROOT, FACE, "SearchItems", labels)?)
     }
@@ -153,7 +153,7 @@ fn find(target: &str) -> Option<Option<String>> {
 fn put(target: &str, value: &str) -> Option<()> {
     let o = Open::new(30)?;
     let collection = o.collection()?;
-    let about: HashMap<&str, Value> = [("org.freedesktop.Secret.Item.Label", Value::from(format!("HanzDeck: {target}"))), ("org.freedesktop.Secret.Item.Attributes", Value::from(labels(target)))].into();
+    let about: HashMap<&str, Value> = [("org.freedesktop.Secret.Item.Label", Value::from(format!("KCGNotch: {target}"))), ("org.freedesktop.Secret.Item.Attributes", Value::from(labels(target)))].into();
     let secret = (&o.session, Vec::<u8>::new(), value.as_bytes(), "text/plain; charset=utf8");
     // Yang lama dengan label yang sama digantikan.
     let (_, prompt): (OwnedObjectPath, OwnedObjectPath) = bus::take(&bus::call(&o.bus, SERVICE, &collection, COLLECTION, "CreateItem", &(about, secret, true))?)?;

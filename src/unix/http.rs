@@ -54,7 +54,7 @@ fn once(host: &str, path: &str) -> Result<(u32, Vec<u8>)> {
 /// Permintaan lengkap. `headers` dipisah `\r\n`; `part` menerima setiap potongan yang datang, dan jawaban salah menghentikannya.
 pub fn request(method: &str, host: &str, path: &str, headers: &str, send: &[u8], seconds: i32, part_in: &mut dyn FnMut(&[u8]) -> bool) -> Result<(u32, Vec<u8>)> {
     let to = Server { host: host.into(), port: 443, secure: true };
-    let o = begin(&to, "HanzDeck", 8, method, path, headers, send, seconds, &Halt::default())?;
+    let o = begin(&to, "KCGNotch", 8, method, path, headers, send, seconds, &Halt::default())?;
     let (mut body, mut part) = (vec![], vec![0u8; 16 << 10]);
     loop {
         let n = o.read(&mut part)?;

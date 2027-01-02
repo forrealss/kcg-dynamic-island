@@ -706,7 +706,7 @@ impl Flyouts {
         let ((w, h), place) = look.plan(g, &text, k);
         let first = self.tip.is_none();
         if first {
-            self.tip = Layer::new("Keterangan HanzDeck", Level::Top, false).ok().map(|layer| {
+            self.tip = Layer::new("Keterangan KCGNotch", Level::Top, false).ok().map(|layer| {
                 layer.click_through(true);
                 Tip { layer, text: String::new(), under: None }
             });
@@ -877,7 +877,7 @@ impl Part for Flyouts {
         let ((x, y), at) = (window::cursor(), f.at);
         let inside = x >= at.0 && y >= at.1 && x < at.0 + at.2 && y < at.1 + at.3;
         let pressed = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|k| window::held_now(*k));
-        // Jendela HanzDeck yang lain tidak mengambil fokus, jadi klik di sana harus dilihat sendiri, dan fokusnya dikembalikan.
+        // Jendela KCGNotch yang lain tidak mengambil fokus, jadi klik di sana harus dilihat sendiri, dan fokusnya dikembalikan.
         if pressed && !inside && f.down.is_none() && now - f.opened > 120.0 && !cfg!(test) {
             return self.close(a, true);
         }
@@ -921,7 +921,7 @@ impl App {
         self.with::<Flyouts>(|p, a| {
             p.close(a, true);
             p.leaving = None;
-            let Ok(layer) = Layer::new("Panel kecil HanzDeck", Level::Top, true) else { return };
+            let Ok(layer) = Layer::new("Panel kecil KCGNotch", Level::Top, true) else { return };
             let (now, before) = (a.now(), window::foreground().0 as isize);
             let mut f = Flyout { layer, place: beside, wide, fill, at: (0, 0, 0, 0), spots: vec![], mouse: None, over: None, down: None, chosen: None, armed: None, clicked: now, typed: None, scroll: 0.0, most: 0.0, stale: true, drawn: now, opened: now, closed: None, before, asked: Asked::default() };
             f.draw(a, now);

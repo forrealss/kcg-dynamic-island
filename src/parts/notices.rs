@@ -1,4 +1,4 @@
-//! Peringatan HanzDeck hari ini dan notifikasi Windows yang diteruskan ke notch bila pengguna mengizinkan.
+//! Peringatan KCGNotch hari ini dan notifikasi Windows yang diteruskan ke notch bila pengguna mengizinkan.
 use super::Part;
 use crate::{
     Act,
@@ -82,7 +82,7 @@ pub struct Notices {
     stamp: Option<(u32, u32)>,
     checked: f64,
     busy: bool,
-    /// Daftar pertama sudah dibaca; yang sudah ada sebelum HanzDeck berjalan tidak dimunculkan lagi.
+    /// Daftar pertama sudah dibaca; yang sudah ada sebelum KCGNotch berjalan tidak dimunculkan lagi.
     primed: bool,
     denied: bool,
     /// Halamannya benar-benar dilihat, bukan hanya tampil sendiri sebentar.
@@ -147,9 +147,9 @@ impl Notices {
     }
 }
 
-/// Yang pantas dimunculkan: baru, bukan dari HanzDeck sendiri, dan tidak dibisukan. Paling banyak tiga, yang lebih lama lebih dulu.
+/// Yang pantas dimunculkan: baru, bukan dari KCGNotch sendiri, dan tidak dibisukan. Paling banyak tiga, yang lebih lama lebih dulu.
 fn to_show(s: &Settings, fresh: Vec<Notice>, now: i64) -> Vec<Notice> {
-    let mut all: Vec<Notice> = fresh.into_iter().filter(|n| !matches!(n.app.as_str(), "HanzDeck" | "Lekuk") && !s.muted_apps.contains(&n.app) && now - n.at < 60).take(3).collect();
+    let mut all: Vec<Notice> = fresh.into_iter().filter(|n| !matches!(n.app.as_str(), "KCGNotch" | "HanzDeck" | "Lekuk") && !s.muted_apps.contains(&n.app) && now - n.at < 60).take(3).collect();
     all.reverse();
     all
 }
@@ -462,7 +462,7 @@ mod tests {
             let now = clock::local();
             let arrive = |a: &mut App, all: Vec<Notice>| a.with::<Notices>(|n, a| n.arrived(a, all, 0.0));
             arrive(a, vec![notice(1, "Surat", now)]);
-            assert!(a.alert.is_none(), "yang sudah ada sebelum HanzDeck berjalan tidak dimunculkan");
+            assert!(a.alert.is_none(), "yang sudah ada sebelum KCGNotch berjalan tidak dimunculkan");
             arrive(a, vec![notice(2, "Obrolan", now), notice(1, "Surat", now)]);
             let card = a.alert.take().unwrap();
             assert_eq!((card.title.as_str(), card.click, card.logged), ("Judul", Some(("notifikasi", "buka", 2)), false));
@@ -479,7 +479,7 @@ mod tests {
     #[test]
     fn hanya_yang_baru_dan_tidak_dibisukan_yang_dimunculkan() {
         let s = Settings { muted_apps: vec!["Permainan".into()], ..Default::default() };
-        let fresh = vec![notice(6, "Obrolan", 1000), notice(5, "HanzDeck", 1000), notice(4, "Permainan", 999), notice(3, "Surat", 998), notice(2, "Kalender", 990), notice(1, "Obrolan", 985), notice(0, "Surat", 900)];
+        let fresh = vec![notice(6, "Obrolan", 1000), notice(5, "KCGNotch", 1000), notice(4, "Permainan", 999), notice(3, "Surat", 998), notice(2, "Kalender", 990), notice(1, "Obrolan", 985), notice(0, "Surat", 900)];
         assert_eq!(to_show(&s, fresh, 1000).iter().map(|n| n.id).collect::<Vec<_>>(), [2, 3, 6]);
     }
 }

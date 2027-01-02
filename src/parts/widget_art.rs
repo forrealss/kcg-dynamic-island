@@ -675,7 +675,7 @@ fn battery(a: &App, ui: &mut Ui, r: Rect, small: bool) {
     let empty = vec![];
     power_chart(ui, rect(r.x + 140.0, r.y, r.w - 140.0, r.h), a.part::<Today>().map_or(&empty, |t| t.power()), s.battery);
 }
-/// Garis baterai 24 jam terakhir; putus saat komputer atau HanzDeck tidak berjalan.
+/// Garis baterai 24 jam terakhir; putus saat komputer atau KCGNotch tidak berjalan.
 fn power_chart(ui: &mut Ui, r: Rect, points: &[Power], percent: Option<u8>) {
     const BREAK: i64 = 35 * 60;
     let (now, plot) = (local(), rect(r.x, r.y + 6.0, r.w, r.h - 24.0));
@@ -703,7 +703,7 @@ fn power_chart(ui: &mut Ui, r: Rect, points: &[Power], percent: Option<u8>) {
     if let (Some((x, y)), true) = (runs.last().and_then(|r| r.last()), percent.is_some()) {
         ui.g.dot(*x, *y, 4.0, ui.th.accent);
     }
-    ui.tip(r, t("Baterai selama HanzDeck berjalan dalam 24 jam terakhir"), false);
+    ui.tip(r, t("Baterai selama KCGNotch berjalan dalam 24 jam terakhir"), false);
 }
 
 fn system(a: &App, ui: &mut Ui, r: Rect, small: bool) {

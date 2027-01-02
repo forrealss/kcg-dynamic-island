@@ -36,7 +36,7 @@ fn place(to: &mut Shot, px: &[u8], at: Area) {
 }
 /// None bila sistemnya menolak, misalnya karena izin perekaman layar belum diberikan. Dipanggil dari thread latar.
 pub fn grab() -> Option<Shot> {
-    // Permintaan izinnya hanya muncul sekali; sesudah diizinkan, HanzDeck harus dijalankan ulang.
+    // Permintaan izinnya hanya muncul sekali; sesudah diizinkan, KCGNotch harus dijalankan ulang.
     if cfg!(test) || !CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess() {
         return None;
     }

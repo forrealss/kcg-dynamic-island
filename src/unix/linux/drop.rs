@@ -106,7 +106,7 @@ fn tell(window: u32, what: What) {
     });
 }
 
-/// Pesan dari aplikasi yang sedang menyeret sesuatu di atas jendela HanzDeck.
+/// Pesan dari aplikasi yang sedang menyeret sesuatu di atas jendela KCGNotch.
 pub(super) fn message(d: &Desk, e: &ClientMessageEvent) {
     let (x, data, me) = (&d.x, e.data.as_data32(), e.window);
     let is = |name: &str| e.type_ == x.atom(name);
@@ -132,7 +132,7 @@ pub(super) fn message(d: &Desk, e: &ClientMessageEvent) {
         }
     } else if is("XdndDrop") {
         if VISIT.with_borrow(|v| v.files && v.source == data[0]) {
-            let _ = x.conn.convert_selection(me, x.atom("XdndSelection"), x.atom(LIST), x.atom("HANZDECK_SERET"), data[2]);
+            let _ = x.conn.convert_selection(me, x.atom("XdndSelection"), x.atom(LIST), x.atom("KCGNOTCH_SERET"), data[2]);
             let _ = x.conn.flush();
         } else {
             send(x, data[0], data[0], "XdndFinished", [me, 0, 0, 0, 0]);
@@ -147,8 +147,8 @@ pub(super) fn arrived(d: &Desk, e: &SelectionNotifyEvent) {
         return;
     }
     let v = VISIT.take();
-    let all = if e.property == 0 { vec![] } else { paths(&x.text(e.requestor, "HANZDECK_SERET")) };
-    let _ = x.conn.delete_property(e.requestor, x.atom("HANZDECK_SERET"));
+    let all = if e.property == 0 { vec![] } else { paths(&x.text(e.requestor, "KCGNOTCH_SERET")) };
+    let _ = x.conn.delete_property(e.requestor, x.atom("KCGNOTCH_SERET"));
     // Jawabannya selalu "salin": kalau "pindah", pengelola berkasnya ikut menghapus berkas yang sama.
     send(x, v.source, v.source, "XdndFinished", [v.over, u32::from(!all.is_empty()), if all.is_empty() { 0 } else { x.atom("XdndActionCopy") }, 0, 0]);
     let (l, t) = v.at.unwrap_or_default();

@@ -87,7 +87,7 @@ pub(super) fn changes() -> Receiver<()> {
         let queue = DispatchQueue::new("hanzdeck.jaringan", None);
         store.set_notification_keys(Some(keys.as_opaque()), Some(patterns.as_opaque()));
         store.set_dispatch_queue(Some(&queue));
-        // Langganannya berakhir bila dibuang, padahal dibutuhkan selama HanzDeck berjalan.
+        // Langganannya berakhir bila dibuang, padahal dibutuhkan selama KCGNotch berjalan.
         std::mem::forget((store, queue));
     });
     from

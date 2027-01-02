@@ -1,5 +1,5 @@
 //! Mengambil alih tombol volume supaya indikator bawaan Windows tidak muncul.
-//! Berjalan di thread sendiri agar mengetik tidak pernah menunggu tampilan HanzDeck.
+//! Berjalan di thread sendiri agar mengetik tidak pernah menunggu tampilan KCGNotch.
 use super::audio::Ask;
 use std::sync::{
     Mutex,

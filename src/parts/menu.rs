@@ -1,4 +1,4 @@
-//! Menu klik kanan ikon HanzDeck di dekat jam, dengan anak menu. Rupanya seperti menu WinForms yang dipakai versi C#: kotak putih bergaris abu-abu,
+//! Menu klik kanan ikon KCGNotch di dekat jam, dengan anak menu. Rupanya seperti menu WinForms yang dipakai versi C#: kotak putih bergaris abu-abu,
 //! tidak mengikuti tema notch. Dibuka lewat `App::open_menu`.
 use super::{Call, Part};
 use crate::{
@@ -299,7 +299,7 @@ impl Menu {
         }
         (x, y) = (x.min(r - w).max(l), y.min(b - h).max(t));
         // Yang utama mengambil fokus supaya bisa dipakai dengan papan ketik, dan tertutup saat jendela lain dipilih.
-        if let Ok(layer) = Layer::new("Menu HanzDeck", Level::Top, side.is_none()) {
+        if let Ok(layer) = Layer::new("Menu KCGNotch", Level::Top, side.is_none()) {
             self.panels.push(Panel { layer, items, x, y, w, h, over: None, from: side.map_or(0, |s| s.1) });
             self.draw(self.panels.len() - 1);
             if let Some(p) = self.panels.last() {

@@ -121,7 +121,7 @@ fn hub(bus: Bus) -> Option<Connection> {
     all[bus as usize] = Some(c.clone());
     Some(c)
 }
-/// Meneruskan setiap sinyal yang cocok dengan salah satu aturan ini, selama HanzDeck berjalan.
+/// Meneruskan setiap sinyal yang cocok dengan salah satu aturan ini, selama KCGNotch berjalan.
 /// `heard` dipanggil dari thread pendengarnya, jadi harus singkat dan tidak boleh memanggil `listen`.
 pub fn listen(bus: Bus, rules: &[&str], heard: impl FnMut(&Message) + Send + 'static) {
     let Some(c) = hub(bus) else { return };

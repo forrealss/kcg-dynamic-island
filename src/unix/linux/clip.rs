@@ -1,7 +1,7 @@
 //! Papan klip X11: mendengar perubahannya, membaca, dan memilikinya. Isinya hanya di memori, tidak pernah ditulis ke disk atau log.
 //!
-//! Di X11 isinya tetap dipegang aplikasi yang menyalin dan dikirim langsung ke yang menempel. Karena itu salinan milik HanzDeck
-//! dilayani sebuah thread selama HanzDeck berjalan, sedangkan yang membaca memakai sambungan sementara.
+//! Di X11 isinya tetap dipegang aplikasi yang menyalin dan dikirim langsung ke yang menempel. Karena itu salinan milik KCGNotch
+//! dilayani sebuah thread selama KCGNotch berjalan, sedangkan yang membaca memakai sambungan sementara.
 use super::{
     keymap::Keymap,
     tools,
@@ -94,7 +94,7 @@ fn order(o: Order) -> bool {
     };
     let Some(((window, to), x)) = KEEPER.get_or_init(start).as_ref().zip(side()) else { return false };
     let sent = to.send(o).is_ok();
-    let _ = x.conn.send_event(false, *window, EventMask::NO_EVENT, ClientMessageEvent::new(32, *window, x.atom("HANZDECK_PERINTAH"), [0u32; 5]));
+    let _ = x.conn.send_event(false, *window, EventMask::NO_EVENT, ClientMessageEvent::new(32, *window, x.atom("KCGNOTCH_PERINTAH"), [0u32; 5]));
     let _ = x.conn.flush();
     sent
 }
@@ -269,7 +269,7 @@ impl Reader {
     }
     /// Isi papan klip dalam bentuk ini, beserta jenisnya.
     fn get(&self, name: &str) -> Option<GetPropertyReply> {
-        let (target, place) = (self.x.atom(name), self.x.atom("HANZDECK_ISI"));
+        let (target, place) = (self.x.atom(name), self.x.atom("KCGNOTCH_ISI"));
         self.x.conn.convert_selection(self.window, self.x.atom(CLIPBOARD), target, place, CURRENT_TIME).ok()?;
         self.x.conn.flush().ok()?;
         let until = Instant::now() + self.patience;

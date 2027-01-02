@@ -81,7 +81,7 @@ impl Pace {
 pub fn wake(window: isize) {
     let _ = unsafe { PostMessageW(Some(handle(window)), WM_NEWS, WPARAM(0), LPARAM(0)) };
 }
-/// Meminta HanzDeck lain yang sedang berjalan memperlihatkan diri.
+/// Meminta KCGNotch lain yang sedang berjalan memperlihatkan diri.
 pub fn call(window: Handle) {
     let _ = unsafe { PostMessageW(Some(window), WM_SHOW, WPARAM(0), LPARAM(0)) };
 }
@@ -142,7 +142,7 @@ impl Window {
             RegisterClassExW(&class);
             TASKBAR.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
             let style = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-            let hwnd = CreateWindowExW(style, CLASS, w!("HanzDeck"), WS_POPUP, 0, 0, 1, 1, None, None, Some(instance), None)?;
+            let hwnd = CreateWindowExW(style, CLASS, w!("KCGNotch"), WS_POPUP, 0, 0, 1, 1, None, None, Some(instance), None)?;
             Ok(Window { hwnd, tracking: false })
         }
     }
@@ -207,7 +207,7 @@ fn folder_mark(folder: &std::path::Path) -> isize {
 pub fn mark_folder(hwnd: HWND, folder: &std::path::Path) {
     let _ = unsafe { SetPropW(hwnd, FOLDER, Some(HANDLE(folder_mark(folder) as *mut _))) };
 }
-/// Notch HanzDeck yang sedang berjalan dengan folder data ini. Versi sebelum ada tandanya memakai folder yang biasa.
+/// Notch KCGNotch yang sedang berjalan dengan folder data ini. Versi sebelum ada tandanya memakai folder yang biasa.
 pub fn of_folder(folder: &std::path::Path) -> Option<HWND> {
     let (wanted, usual, mut at) = (folder_mark(folder), folder == crate::default_folder(), None);
     while let Ok(hwnd) = unsafe { FindWindowExW(None, at, CLASS, PCWSTR::null()) } {
@@ -257,7 +257,7 @@ pub fn lowest_topmost(hwnd: HWND) {
         let _ = SetWindowPos(hwnd, Some(last), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 }
-/// Menyembunyikan kursor di atas jendela milik HanzDeck, atau menampilkannya lagi.
+/// Menyembunyikan kursor di atas jendela milik KCGNotch, atau menampilkannya lagi.
 pub fn show_cursor(on: bool) {
     unsafe { ShowCursor(on) };
 }

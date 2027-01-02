@@ -51,7 +51,7 @@ struct Saved {
     period: String,
     /// Daftar gambar terbaru milik pengguna di Pengaturan Windows.
     recent: Vec<String>,
-    /// Dua nama berkas dipakai bergantian: Windows selalu memuat gambar baru, dan daftar gambar terbarunya tidak penuh oleh HanzDeck.
+    /// Dua nama berkas dipakai bergantian: Windows selalu memuat gambar baru, dan daftar gambar terbarunya tidak penuh oleh KCGNotch.
     second: bool,
 }
 impl Default for Saved {
@@ -212,7 +212,7 @@ impl<D: Desk> Job<D> {
         None
     }
 
-    /// Yang disimpan selalu wallpaper terakhir yang bukan buatan HanzDeck.
+    /// Yang disimpan selalu wallpaper terakhir yang bukan buatan KCGNotch.
     fn backup(&mut self, monitors: &[Shown]) -> Result<(), String> {
         let others: Vec<&Shown> = monitors.iter().filter(|m| !self.ours(&m.path)).collect();
         if others.is_empty() {
@@ -245,7 +245,7 @@ impl<D: Desk> Job<D> {
         if self.keep() { Ok(()) } else { Err(t("cadangan wallpaper asli gagal disimpan")) }
     }
 
-    /// Mengembalikan wallpaper yang terpasang sebelum HanzDeck mengubahnya.
+    /// Mengembalikan wallpaper yang terpasang sebelum KCGNotch mengubahnya.
     fn restore(&mut self) -> bool {
         let Some(first) = self.saved.originals.first().cloned() else { return false };
         let monitors = self.desk.read();
@@ -279,7 +279,7 @@ impl<D: Desk> Job<D> {
     }
 }
 
-/// Saat HanzDeck dihapus: wallpaper asli kembali, kecuali pengguna sudah memilih gambar lain.
+/// Saat KCGNotch dihapus: wallpaper asli kembali, kecuali pengguna sudah memilih gambar lain.
 pub fn undo(folder: &Path) {
     let folder = folder.join("wallpaper");
     let mut job = Job { saved: Store(folder.clone()).load("asli.json"), folder, desk: Windows };
@@ -292,7 +292,7 @@ enum Done {
     Seen((Plan, String), Option<Picture>),
     Applied(Saved, Option<String>, bool),
     Restored(Saved, bool),
-    /// Wallpaper yang terpasang masih buatan HanzDeck.
+    /// Wallpaper yang terpasang masih buatan KCGNotch.
     Ours(bool),
 }
 

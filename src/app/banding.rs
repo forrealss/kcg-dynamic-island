@@ -1,6 +1,6 @@
 //! Memotret tampilan dengan nama, ukuran, data, dan keadaan yang sama dengan `HanzDeck.exe --snapshot` versi C#, supaya keduanya
-//! bisa dibandingkan piksel demi piksel. Hanya berjalan bila HANZDECK_BANDING berisi folder tujuannya; HANZDECK_SARING
-//! membatasinya ke nama yang memuat salah satu potongan teks ini, dipisah koma. HANZDECK_BAHASA=en memotret jendela Pengaturan
+//! bisa dibandingkan piksel demi piksel. Hanya berjalan bila KCGNOTCH_BANDING berisi folder tujuannya; KCGNOTCH_SARING
+//! membatasinya ke nama yang memuat salah satu potongan teks ini, dipisah koma. KCGNOTCH_BAHASA=en memotret jendela Pengaturan
 //! dengan bahasa dan kebiasaan Inggris Amerika, seperti foto versi C# di komputer yang belum diatur.
 use super::*;
 use crate::{
@@ -24,9 +24,9 @@ pub struct Stage {
 
 impl Stage {
     pub fn new() -> Option<Stage> {
-        let to = PathBuf::from(std::env::var_os("HANZDECK_BANDING")?);
+        let to = PathBuf::from(std::env::var_os("KCGNOTCH_BANDING")?);
         let _ = std::fs::create_dir_all(&to);
-        let only = std::env::var("HANZDECK_SARING").unwrap_or_default();
+        let only = std::env::var("KCGNOTCH_SARING").unwrap_or_default();
         Some(Stage { to, only: only.split(',').filter(|s| !s.is_empty()).map(str::to_owned).collect() })
     }
     pub fn wants(&self, name: &str) -> bool {
@@ -120,7 +120,7 @@ fn foto_untuk_dibandingkan() {
     let Some(s) = Stage::new() else { return };
     crate::win::sharp();
     crate::win::com_alone();
-    let english = std::env::var("HANZDECK_BAHASA").is_ok_and(|l| l == "en");
+    let english = std::env::var("KCGNOTCH_BAHASA").is_ok_and(|l| l == "en");
     let _bahasa = lang::only(if english { "en" } else { "id" });
     clock::set_style(if english { ClockStyle::Hours12 } else { ClockStyle::Hours24 });
     let mut app = App::trial("banding");

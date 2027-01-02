@@ -1,4 +1,4 @@
-//! Notifikasi aplikasi lain, didengar dari bus sesi pengguna. Isinya hanya disimpan di memori selama HanzDeck berjalan.
+//! Notifikasi aplikasi lain, didengar dari bus sesi pengguna. Isinya hanya disimpan di memori selama KCGNotch berjalan.
 use super::{
     bus::{self, Session},
     entries,
@@ -62,7 +62,7 @@ pub fn stamp() -> Option<(u32, u32)> {
 pub fn request(done: impl FnOnce(bool) + Send + 'static) {
     spawn(move || done(listen()));
 }
-/// Semua notifikasi yang masih ada, terbaru lebih dulu; None bila gagal dibaca. Yang datang sebelum HanzDeck berjalan tidak ikut.
+/// Semua notifikasi yang masih ada, terbaru lebih dulu; None bila gagal dibaca. Yang datang sebelum KCGNotch berjalan tidak ikut.
 pub fn read() -> Option<Vec<Notice>> {
     listen().then(|| kept().all.iter().map(|i| i.notice.clone()).collect())
 }
@@ -156,7 +156,7 @@ type New = (String, String, String, String);
 /// None untuk yang sementara, misalnya tampilan volume: itu bukan notifikasi untuk dibaca lagi.
 fn common((app, replaced, _, title, body, _, hints, _): Sent) -> Option<(New, u32)> {
     let passing = matches!(hints.get("transient"), Some(Hint::Yes)) || hints.keys().any(|k| k.ends_with("synchronous"));
-    if passing || app == "HanzDeck" {
+    if passing || app == "KCGNotch" {
         return None;
     }
     let said = if let Some(Hint::Text(t)) = hints.get("desktop-entry") { entries::find(t) } else { None };
@@ -300,8 +300,8 @@ mod tests {
         };
         let all = add(Some(sent), 7, 100);
         assert_eq!((all[0].id, all[0].app.as_str(), all[0].title.as_str(), all[0].text.as_str()), (1, "Surat", "Judul", "isi"));
-        for (app, hints) in [("x", HashMap::from([("transient", Value::from(true))])), ("x", HashMap::from([("x-canonical-private-synchronous", Value::from("volume"))])), ("HanzDeck", HashMap::new())] {
-            assert_eq!(add(bus::take(&call(app, 0, "a", hints)), 8, 100).len(), 1, "yang sementara dan milik HanzDeck sendiri dilewati");
+        for (app, hints) in [("x", HashMap::from([("transient", Value::from(true))])), ("x", HashMap::from([("x-canonical-private-synchronous", Value::from("volume"))])), ("KCGNotch", HashMap::new())] {
+            assert_eq!(add(bus::take(&call(app, 0, "a", hints)), 8, 100).len(), 1, "yang sementara dan milik KCGNotch sendiri dilewati");
         }
         // Diperbarui dengan cepat berarti masih notifikasi yang sama; yang lama kemudian dianggap baru.
         let all = add(bus::take(&call("Surat", 42, "50%", HashMap::new())), 7, 105);

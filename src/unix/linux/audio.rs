@@ -136,7 +136,7 @@ fn watch(tool: Tool, to: Sender<Ask>) {
         sleep(Duration::from_secs(pause));
     }
 }
-/// Menyaring kabar yang menyangkut keluaran suara. Setiap pertanyaan HanzDeck sendiri juga memicu kabar, jadi yang itu dilewati.
+/// Menyaring kabar yang menyangkut keluaran suara. Setiap pertanyaan KCGNotch sendiri juga memicu kabar, jadi yang itu dilewati.
 #[derive(Default)]
 struct Ear {
     changed: bool,

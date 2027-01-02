@@ -65,7 +65,7 @@ pub struct Sensors {
     pub gpu_temperature_past: LoadHistory,
     pub gpu_past: [LoadHistory; MOST_GPUS],
     pub fan_past: [LoadHistory; MOST_FANS],
-    /// Suhu tertinggi sejak HanzDeck dibuka.
+    /// Suhu tertinggi sejak KCGNotch dibuka.
     pub hottest: Option<i32>,
     pub hottest_gpu: Option<i32>,
     /// Bertambah setiap ada bacaan baru, supaya pemakainya tahu kapan harus menggambar ulang.
@@ -216,7 +216,7 @@ pub fn rows(r: &mut Rows, a: &App) {
     }
     let (on, other) = (service.is_some(), service == Some(Service::Other));
     r.item("Baca putaran kipas (RPM)", Editor::Turn { on, enabled: !s.changing && !other && (own_data(a) || cfg!(test)), call: ("sensor", "kipas", i64::from(!on)) });
-    r.note("Laptop hanya membuka putaran kipas untuk administrator, jadi HanzDeck memasang pembaca kecil terpisah. Pembaca ini hanya membaca, dan Windows meminta izin sekali saja.");
+    r.note("Laptop hanya membuka putaran kipas untuk administrator, jadi KCGNotch memasang pembaca kecil terpisah. Pembaca ini hanya membaca, dan Windows meminta izin sekali saja.");
     if other {
         r.note("Pembacanya sudah dipasang oleh HanzDeck versi sebelumnya dan dipakai bersama. Untuk menghapusnya, buka Pengaturan di versi itu.");
     }

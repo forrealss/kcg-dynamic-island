@@ -125,7 +125,7 @@ fn address(target: &str) -> Done {
     if name == "gio" {
         c.arg("open");
     }
-    // Di sesi sendiri, supaya yang dibuka tetap berjalan setelah HanzDeck ditutup.
+    // Di sesi sendiri, supaya yang dibuka tetap berjalan setelah KCGNotch ditutup.
     unsafe {
         c.pre_exec(|| {
             libc::setsid();

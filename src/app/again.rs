@@ -1,4 +1,4 @@
-//! Menyimpan semuanya, lalu memulai HanzDeck lagi.
+//! Menyimpan semuanya, lalu memulai KCGNotch lagi.
 use super::*;
 use crate::win::program;
 
@@ -8,7 +8,7 @@ impl App {
         self.save_note();
         self.save();
     }
-    /// Argumen untuk HanzDeck berikutnya: menunggu yang ini selesai, lalu membuka Pengaturan di bagian ini.
+    /// Argumen untuk KCGNotch berikutnya: menunggu yang ini selesai, lalu membuka Pengaturan di bagian ini.
     pub fn again(&self, section: Option<&str>) -> Vec<String> {
         let mut all = vec![program::AFTER.to_owned(), std::process::id().to_string()];
         if let Some(s) = section {
@@ -28,7 +28,7 @@ impl App {
         }
         ok
     }
-    /// Menutup HanzDeck setelah putaran ini selesai.
+    /// Menutup KCGNotch setelah putaran ini selesai.
     pub fn finish(&mut self) {
         self.quit = true;
     }

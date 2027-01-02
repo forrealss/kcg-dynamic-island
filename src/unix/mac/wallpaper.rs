@@ -106,7 +106,7 @@ pub fn set_position(position: i32) {
 pub fn managed() -> bool {
     std::path::Path::new(&path()).is_dir()
 }
-/// Daftar gambar terbaru di Pengaturan Sistem tidak berubah karena HanzDeck, jadi tidak ada yang perlu disimpan.
+/// Daftar gambar terbaru di Pengaturan Sistem tidak berubah karena KCGNotch, jadi tidak ada yang perlu disimpan.
 pub fn recent() -> Vec<String> {
     vec![]
 }

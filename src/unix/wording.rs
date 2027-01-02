@@ -13,7 +13,7 @@ const OWN: &str = include_str!("tabel/linux.json");
 /// Tidak ada artinya di luar Windows.
 const SKIPPED: [&str; 16] = [
     "Sembunyikan taskbar Windows",
-    "Taskbar kembali sendiri saat Dock dimatikan atau HanzDeck ditutup, juga bila HanzDeck berhenti mendadak.",
+    "Taskbar kembali sendiri saat Dock dimatikan atau KCGNotch ditutup, juga bila KCGNotch berhenti mendadak.",
     "Ikon tersembunyi",
     "Sertakan ikon tersembunyi (uji coba)",
     "Ikon tersembunyi membuka panel milik Windows, yang tidak selalu mau tampil saat taskbar disembunyikan.",
@@ -25,7 +25,7 @@ const SKIPPED: [&str; 16] = [
     "Tekan Spasi di File Explorer atau desktop",
     "Tekan Spasi pada berkas yang dipilih untuk melihat isinya, dan tekan lagi untuk menutup. Panah berpindah ke berkas lain.",
     "Terpejam saat kata sandi diketik",
-    "HanzDeck hanya menanyakan ke Windows apakah kolom yang dipakai kolom sandi. Isinya tidak pernah dibaca.",
+    "KCGNotch hanya menanyakan ke Windows apakah kolom yang dipakai kolom sandi. Isinya tidak pernah dibaca.",
     "Pasang di semua layar",
     "Cast",
 ];
@@ -33,7 +33,7 @@ const SKIPPED: [&str; 16] = [
 const NOT_ON_MAC: [&str; 6] = [
     "Mirip macOS",
     "Ganti indikator volume Windows",
-    "HanzDeck menangani tombol volume di keyboard supaya indikator Windows tidak ikut muncul. Berhenti otomatis saat aplikasi layar penuh dipakai.",
+    "KCGNotch menangani tombol volume di keyboard supaya indikator Windows tidak ikut muncul. Berhenti otomatis saat aplikasi layar penuh dipakai.",
     "Notifikasi Windows",
     "Dibaca hanya di komputer ini dan tidak disimpan. Supaya notifikasi tidak muncul dobel, nyalakan \"Jangan ganggu\" di Windows; notifikasinya tetap masuk ke notch.",
     "Jangan ganggu di Windows",

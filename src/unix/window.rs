@@ -48,7 +48,7 @@ pub struct Window {
 
 impl Window {
     pub fn new() -> Result<Window> {
-        let view = View::new("HanzDeck", Kind::Notch, false)?;
+        let view = View::new("KCGNotch", Kind::Notch, false)?;
         Ok(Window { hwnd: Handle(view.id()), view })
     }
     pub fn show(&self, on: bool) {
@@ -80,7 +80,7 @@ impl Window {
     }
 }
 
-/// Menerima perintah untuk HanzDeck dengan folder data ini dari HanzDeck yang dijalankan sesudahnya.
+/// Menerima perintah untuk KCGNotch dengan folder data ini dari KCGNotch yang dijalankan sesudahnya.
 pub fn mark_folder(_window: Handle, folder: &Path) {
     if !cfg!(test) {
         program::listen(folder, |order| match order {
@@ -90,11 +90,11 @@ pub fn mark_folder(_window: Handle, folder: &Path) {
         });
     }
 }
-/// HanzDeck yang sedang berjalan dengan folder data ini.
+/// KCGNotch yang sedang berjalan dengan folder data ini.
 pub fn of_folder(folder: &Path) -> Option<Handle> {
     program::of_folder(folder)
 }
-/// Meminta HanzDeck lain yang sedang berjalan memperlihatkan diri.
+/// Meminta KCGNotch lain yang sedang berjalan memperlihatkan diri.
 pub fn call(other: Handle) {
     program::call(other);
 }

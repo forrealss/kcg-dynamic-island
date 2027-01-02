@@ -145,7 +145,7 @@ pub trait Part: Any {
     fn display(&mut self, a: &mut App, now: f64) {}
     /// Explorer dimulai ulang; tempat yang dipesan di tepi layar hilang.
     fn explorer(&mut self, a: &mut App, now: f64) {}
-    /// Aplikasi akan ditutup: simpan dan kembalikan yang pernah diubah di luar HanzDeck.
+    /// Aplikasi akan ditutup: simpan dan kembalikan yang pernah diubah di luar KCGNotch.
     fn quit(&mut self, a: &mut App) {}
 
     /// Kegiatan yang tampil di tengah notch tertutup: ikon dan teks.

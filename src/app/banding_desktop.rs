@@ -1,6 +1,6 @@
 //! Memotret yang tampil di luar notch dan Pengaturan: Dock, bar atas, menu, panel samping, Menu Mulai, Stage Manager, panel beban,
 //! widget, lirik melayang, pengenalan, tangkapan layar, dan layar siaga. Nama, isi, dan ukurannya sama dengan `DockSamples` dan
-//! `Diagnostics` versi C#. Hanya berjalan bila HANZDECK_BANDING berisi folder tujuannya; HANZDECK_SARING membatasinya.
+//! `Diagnostics` versi C#. Hanya berjalan bila KCGNOTCH_BANDING berisi folder tujuannya; KCGNOTCH_SARING membatasinya.
 use super::{
     banding::{BACK, K, Stage, WINDOW, over},
     *,

@@ -142,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "memutar video 640x360 di HANZDECK_VIDEO tanpa bunyi, pada jendela jauh di luar layar"]
+    #[ignore = "memutar video 640x360 di KCGNOTCH_VIDEO tanpa bunyi, pada jendela jauh di luar layar"]
     fn video_digambar() {
         #[link(name = "user32")]
         unsafe extern "system" {
@@ -153,7 +153,7 @@ mod tests {
         let parent = crate::win::sheet::Sheet::new("uji", true, false).unwrap();
         parent.place(-30_000, -30_000, 640, 412);
         let _ = unsafe { ShowWindow(parent.hwnd, SW_SHOWNOACTIVATE) };
-        let film = Film::open(&std::env::var("HANZDECK_VIDEO").unwrap(), Some(parent.hwnd), Link::new(to, HWND::default()), "x", 1).unwrap();
+        let film = Film::open(&std::env::var("KCGNOTCH_VIDEO").unwrap(), Some(parent.hwnd), Link::new(to, HWND::default()), "x", 1).unwrap();
         assert!(pump(&from, 500));
         assert_eq!(film.video_size(), Some((640, 360)));
         film.place((0, 0, 640, 360));

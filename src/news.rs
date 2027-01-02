@@ -7,7 +7,7 @@ pub enum News {
     /// Sampul lagu beserta warna yang paling terasa darinya.
     Cover(Option<(Picture, Color)>),
     Volume { level: Option<f32>, muted: bool, by_user: bool },
-    /// Persen, dan apakah diubah dari luar HanzDeck.
+    /// Persen, dan apakah diubah dari luar KCGNotch.
     Brightness(Option<u8>, bool),
     /// Keadaan radio; `turned` perubahan yang baru saja diminta, dan apakah Windows menurutinya.
     Radios { wifi: Option<bool>, bluetooth: Option<bool>, network: String, hotspot: Option<bool>, turned: Option<(crate::win::radio::Change, bool)> },

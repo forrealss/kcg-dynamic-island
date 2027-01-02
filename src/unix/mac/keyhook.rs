@@ -1,4 +1,4 @@
-//! Tombol volume di papan ketik, supaya indikatornya milik HanzDeck. Butuh izin Aksesibilitas; tanpa itu tombolnya tetap
+//! Tombol volume di papan ketik, supaya indikatornya milik KCGNotch. Butuh izin Aksesibilitas; tanpa itu tombolnya tetap
 //! bekerja seperti biasa dengan indikator bawaan macOS.
 use super::{audio::Ask, sys};
 use block2::RcBlock;

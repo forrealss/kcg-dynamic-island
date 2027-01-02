@@ -111,7 +111,7 @@ pub fn class_of(window: isize) -> String {
 pub fn is_desktop(window: isize) -> bool {
     window == 0
 }
-/// Pengguna masih di desktop: yang aktif desktopnya sendiri, atau panel HanzDeck yang selalu di atas.
+/// Pengguna masih di desktop: yang aktif desktopnya sendiri, atau panel KCGNotch yang selalu di atas.
 pub fn on_desktop(front: isize) -> bool {
     is_desktop(front) || view::is_own(front)
 }

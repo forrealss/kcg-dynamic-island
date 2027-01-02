@@ -294,7 +294,7 @@ pub fn write_file(s: &Settings, profile: &str) -> Option<String> {
     texts(&mut body, &|t| inside(t, profile).map(|rest| format!("{HOME}{rest}")));
     serde_json::to_string_pretty(&json!({ "lekuk": 1, "pengaturan": body })).ok()
 }
-/// Memakai tata letak dari berkas; None bila bukan buatan HanzDeck. Pintasan ke berkas yang tidak ada di komputer ini dibuang.
+/// Memakai tata letak dari berkas; None bila bukan buatan KCGNotch. Pintasan ke berkas yang tidak ada di komputer ini dibuang.
 pub fn read_file(text: &str, current: &Settings, profile: &str, exists: &dyn Fn(&str) -> bool) -> Option<Settings> {
     let mut root: Value = serde_json::from_str(text).ok()?;
     // Bentuk kedua dari HanzDeck Rust sebelum 0.3.

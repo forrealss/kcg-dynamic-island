@@ -73,7 +73,7 @@ pub fn start(link: Link) -> Sender<Option<u8>> {
     });
     to
 }
-/// Kabar saat kecerahannya diubah dari luar HanzDeck, misalnya lewat tombol di papan ketik.
+/// Kabar saat kecerahannya diubah dari luar KCGNotch, misalnya lewat tombol di papan ketik.
 fn watch(screen: &Screen, own: &AtomicI64, link: &Link) {
     let Ok(mut file) = File::open(screen.folder.join("actual_brightness")) else { return };
     let mut last = screen.now();

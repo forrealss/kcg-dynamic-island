@@ -1,31 +1,48 @@
 #!/bin/sh
-# Memasang HanzDeck untuk pengguna ini saja, tanpa sudo: program, ikon, dan pintasannya di ~/.local.
+# Memasang KCGNotch untuk pengguna ini saja, tanpa sudo: program, ikon, dan pintasannya di ~/.local.
 #   ./pasang.sh            memasang atau memperbarui
 #   ./pasang.sh --hapus    menghapus programnya; data dan setelan tetap ada
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-folder=$HOME/.local/opt/hanzdeck
-app=${XDG_DATA_HOME:-$HOME/.local/share}/applications/hanzdeck.desktop
-icon=${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps/hanzdeck.png
-link=$HOME/.local/bin/hanzdeck
+share=${XDG_DATA_HOME:-$HOME/.local/share}
+exe=$HOME/.local/opt/kcgnotch/kcgnotch
+link=$HOME/.local/bin/kcgnotch
+# Di desktop aplikasinya tetap dikenal sebagai "hanzdeck", nama lamanya, sama seperti di dalam programnya.
+app=$share/applications/hanzdeck.desktop
+icon=$share/icons/hicolor/256x256/apps/hanzdeck.png
+auto=${XDG_CONFIG_HOME:-$HOME/.config}/autostart/hanzdeck.desktop
+# Pemasangan dari sebelum berganti nama.
+old=$HOME/.local/opt/hanzdeck/hanzdeck
+oldlink=$HOME/.local/bin/hanzdeck
+
+# Menutup program ini bila sedang berjalan, lalu membuangnya beserta foldernya.
+buang() {
+    [ -x "$1" ] || return 0
+    "$1" --tutup || true
+    rm -f "$1"
+    rmdir "$(dirname "$1")" 2> /dev/null || true
+}
 
 if [ "${1:-}" = --hapus ]; then
-    [ -x "$folder/hanzdeck" ] && { "$folder/hanzdeck" --tutup || true; }
-    rm -f "$app" "$icon" "$link" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/hanzdeck.desktop" "$folder/hanzdeck"
-    rmdir "$folder" 2> /dev/null || true
-    echo "HanzDeck sudah dihapus. Datanya masih ada di ${XDG_DATA_HOME:-$HOME/.local/share}/hanzdeck-rust."
+    buang "$exe"
+    buang "$old"
+    rm -f "$app" "$icon" "$link" "$oldlink" "$auto"
+    echo "KCGNotch sudah dihapus. Datanya masih ada di $share, di folder kcgnotch atau hanzdeck-rust."
     exit 0
 fi
 
 command -v curl > /dev/null || echo "Catatan: pasang curl supaya cuaca, lirik, dan Tanya AI bisa dipakai."
-mkdir -p "$folder" "$(dirname "$app")" "$(dirname "$icon")" "$(dirname "$link")"
-[ -x "$folder/hanzdeck" ] && { "$folder/hanzdeck" --tutup || true; }
+mkdir -p "$(dirname "$exe")" "$(dirname "$app")" "$(dirname "$icon")" "$(dirname "$link")"
+[ -x "$exe" ] && { "$exe" --tutup || true; }
 # Ditulis di sebelahnya dulu, lalu ditukar sekaligus.
-cp "$here/hanzdeck" "$folder/hanzdeck.baru"
-chmod 755 "$folder/hanzdeck.baru"
-mv -f "$folder/hanzdeck.baru" "$folder/hanzdeck"
-cp "$here/hanzdeck.png" "$icon"
-ln -sf "$folder/hanzdeck" "$link"
-sed "s|@PROGRAM@|$folder/hanzdeck|" "$here/hanzdeck.desktop" > "$app"
+cp "$here/kcgnotch" "$exe.baru"
+chmod 755 "$exe.baru"
+mv -f "$exe.baru" "$exe"
+cp "$here/kcgnotch.png" "$icon"
+ln -sf "$exe" "$link"
+sed "s|@PROGRAM@|$exe|" "$here/kcgnotch.desktop" > "$app"
+buang "$old"
+rm -f "$oldlink"
+if [ -f "$auto" ]; then sed -i "s|$old|$exe|; s|^Name=.*|Name=KCGNotch|" "$auto"; fi
 command -v update-desktop-database > /dev/null && update-desktop-database "$(dirname "$app")" > /dev/null 2>&1 || true
-echo "Selesai. Buka HanzDeck dari menu aplikasi, atau jalankan: $link"
+echo "Selesai. Buka KCGNotch dari menu aplikasi, atau jalankan: $link"

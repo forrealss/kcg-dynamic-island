@@ -16,7 +16,7 @@ pub fn record(folder: &Path, text: &str) {
     let fresh = std::fs::metadata(&path).is_ok_and(|m| m.len() > LARGEST);
     let now = clock::local();
     let (y, m, d) = clock::date(clock::day_of(now));
-    let line = format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}  HanzDeck Rust {}\r\n{text}\r\n\r\n", now / 3600 % 24, now / 60 % 60, now % 60, env!("CARGO_PKG_VERSION"));
+    let line = format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}  KCGNotch {}\r\n{text}\r\n\r\n", now / 3600 % 24, now / 60 % 60, now % 60, env!("CARGO_PKG_VERSION"));
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).write(true).append(!fresh).truncate(fresh).open(path) {
         let _ = f.write_all(line.as_bytes());
     }

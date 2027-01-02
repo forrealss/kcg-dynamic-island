@@ -1,4 +1,4 @@
-//! Jendela HanzDeck di macOS, dan kejadian yang diterimanya. Semuanya milik thread utama, kecuali `wake`.
+//! Jendela KCGNotch di macOS, dan kejadian yang diterimanya. Semuanya milik thread utama, kecuali `wake`.
 use super::{
     bits,
     drop::Receiver,
@@ -123,7 +123,7 @@ pub fn inner(r: NSRect, k: f64, tall: f64) -> (i32, i32, i32, i32) {
 /// Tombol pengubah menurut kejadian terakhir.
 static STATE: AtomicU64 = AtomicU64::new(0);
 static NEWS: AtomicBool = AtomicBool::new(false);
-/// Nomor jendela milik HanzDeck, untuk dibaca dari thread mana pun.
+/// Nomor jendela milik KCGNotch, untuk dibaca dari thread mana pun.
 static OWN: Mutex<Vec<isize>> = Mutex::new(vec![]);
 /// Aplikasi lain yang terakhir aktif, menurut nomor prosesnya.
 static BEFORE: AtomicI32 = AtomicI32::new(0);

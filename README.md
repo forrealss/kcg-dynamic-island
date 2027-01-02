@@ -1,23 +1,25 @@
-# HanzDeck versi Rust
+# KCGNotch
 
 Notch di tengah atas layar yang terbuka menjadi panel saat ditunjuk, ditambah Dock, bar atas, Menu Mulai, widget, dan perkakas lain. Untuk **Windows 10/11**, dengan versi beta untuk **Linux** dan **macOS**.
 
-Ini penulisan ulang [HanzDeck](https://github.com/hanzhighmekaniq/Lekuk) (C# + WPF) dengan Rust supaya jauh lebih ringan. Di Windows hanya satu berkas `.exe` sekitar 5 MB, dengan RAM sekitar 40 MB saat hanya notch yang tampil, dan sekitar 75 MB dengan Dock, bar atas, Stage Manager, dan tiga widget menyala sekaligus.
+KCGNotch adalah penulisan ulang [HanzDeck](https://github.com/hanzhighmekaniq/Lekuk) (C# + WPF) dengan Rust supaya jauh lebih ringan. Di Windows hanya satu berkas `.exe` sekitar 5 MB, dengan RAM sekitar 40 MB saat hanya notch yang tampil, dan sekitar 75 MB dengan Dock, bar atas, Stage Manager, dan tiga widget menyala sekaligus.
 
 <p align="center">
   <img src="docs/gambar/demo.gif" width="720" alt="Notch tertutup menampilkan jam, lirik, dan baterai, lalu terbuka dan berpindah ke Beranda, Hari ini, Pusat Kontrol, Musik, Kalender, Salat, Cuaca, dan Sistem">
 </p>
 
-> Branch `hanzdeck-rust` berisi HanzDeck versi Rust. Kode versi C# ada di branch [`master`](../../tree/master).
+> Dulu bernama **HanzDeck Rust**, jadi branch-nya masih `hanzdeck-rust`. Kode HanzDeck versi C# ada di branch [`master`](../../tree/master).
 
 ## Download
 
 | Komputer | Unduhan |
 |---|---|
-| **Windows 10/11** (64-bit) | [HanzDeck-Rust-0.2.0-windows-x64.exe](https://github.com/forrealss/kcg-dynamic-island/releases/download/hanzdeck-rust-v0.2.0/HanzDeck-Rust-0.2.0-windows-x64.exe) |
-| **Linux** beta, Intel/AMD | [HanzDeck-Rust-0.2.0-linux-x64.tar.gz](https://github.com/forrealss/kcg-dynamic-island/releases/download/hanzdeck-rust-beta-v0.2.0/HanzDeck-Rust-0.2.0-linux-x64.tar.gz) |
-| **Linux** beta, ARM | [HanzDeck-Rust-0.2.0-linux-arm64.tar.gz](https://github.com/forrealss/kcg-dynamic-island/releases/download/hanzdeck-rust-beta-v0.2.0/HanzDeck-Rust-0.2.0-linux-arm64.tar.gz) |
-| **macOS 11** ke atas beta, Intel dan Apple Silicon | [HanzDeck-Rust-0.2.0-macos.zip](https://github.com/forrealss/kcg-dynamic-island/releases/download/hanzdeck-rust-beta-v0.2.0/HanzDeck-Rust-0.2.0-macos.zip) |
+| **Windows 10/11** (64-bit) | [HanzDeck-Rust-0.2.0-windows-x64.exe](https://github.com/forrealss/kcg-notch-rust/releases/download/hanzdeck-rust-v0.2.0/HanzDeck-Rust-0.2.0-windows-x64.exe) |
+| **Linux** beta, Intel/AMD | [HanzDeck-Rust-0.2.0-linux-x64.tar.gz](https://github.com/forrealss/kcg-notch-rust/releases/download/hanzdeck-rust-beta-v0.2.0/HanzDeck-Rust-0.2.0-linux-x64.tar.gz) |
+| **Linux** beta, ARM | [HanzDeck-Rust-0.2.0-linux-arm64.tar.gz](https://github.com/forrealss/kcg-notch-rust/releases/download/hanzdeck-rust-beta-v0.2.0/HanzDeck-Rust-0.2.0-linux-arm64.tar.gz) |
+| **macOS 11** ke atas beta, Intel dan Apple Silicon | [HanzDeck-Rust-0.2.0-macos.zip](https://github.com/forrealss/kcg-notch-rust/releases/download/hanzdeck-rust-beta-v0.2.0/HanzDeck-Rust-0.2.0-macos.zip) |
+
+Berkas versi 0.2.0 masih memakai nama lama, HanzDeck. Nama KCGNotch muncul mulai versi berikutnya.
 
 Versi lain dan sidik SHA-256-nya ada di halaman [Releases](../../releases). Versi berikutnya ditawarkan dari dalam aplikasi.
 
@@ -25,7 +27,7 @@ Versi lain dan sidik SHA-256-nya ada di halaman [Releases](../../releases). Vers
 
 Di Linux dan macOS, lihat dulu [cara memasangnya](#linux-dan-macos-beta). Di Windows:
 
-1. Taruh file `.exe`-nya di folder tetap, misalnya `Dokumen\HanzDeck`, lalu klik dua kali. Tidak ada yang perlu dipasang.
+1. Taruh file `.exe`-nya di folder tetap, misalnya `Dokumen\KCGNotch`, lalu klik dua kali. Tidak ada yang perlu dipasang.
 2. Programnya belum bertanda tangan digital, jadi SmartScreen bisa menampilkan *"Windows protected your PC"*: klik **More info → Run anyway**.
 3. Saat pertama dibuka, ada perkenalan empat langkah untuk memilih bahasa, susunan, dan tampilannya, lalu tur singkat.
 4. Notch muncul di **tengah atas layar utama**. Arahkan mouse ke sana untuk membukanya.
@@ -36,10 +38,10 @@ Di Linux dan macOS, lihat dulu [cara memasangnya](#linux-dan-macos-beta). Di Win
 |---|---|
 | Notch tetap terbuka | Klik ikon pin di kanan atas |
 | Pindah halaman | Klik ikon di baris atas |
-| Membuka Pengaturan | Klik ikon roda gigi, atau klik kanan ikon HanzDeck di dekat jam |
+| Membuka Pengaturan | Klik ikon roda gigi, atau klik kanan ikon KCGNotch di dekat jam |
 | Jalan sendiri saat laptop menyala | **Pengaturan → Umum → Mulai saat masuk Windows** |
 | Mengulang perkenalan atau turnya | **Pengaturan → Umum → Pengenalan** |
-| Menutup aplikasi | Klik kanan ikon HanzDeck di dekat jam → **Tutup HanzDeck** |
+| Menutup aplikasi | Klik kanan ikon KCGNotch di dekat jam → **Tutup KCGNotch** |
 
 Kalau file `.exe`-nya dipindah, matikan lalu nyalakan lagi **Mulai saat masuk Windows**.
 
@@ -58,7 +60,7 @@ tar xzf HanzDeck-Rust-0.2.0-linux-x64.tar.gz
 
 Pemasangannya hanya untuk pengguna ini, tanpa `sudo`. Bukanya dari menu aplikasi, menghapusnya dengan `./hanzdeck/pasang.sh --hapus`.
 
-HanzDeck memakai X11. Di Wayland ia berjalan lewat XWayland, jadi letak mouse, pintasan global, dan jendela aplikasi hanya terbaca selama jendela XWayland yang dipakai. Di GNOME, ikonnya di panel butuh ekstensi AppIndicator (sudah ada di Ubuntu).
+KCGNotch memakai X11. Di Wayland ia berjalan lewat XWayland, jadi letak mouse, pintasan global, dan jendela aplikasi hanya terbaca selama jendela XWayland yang dipakai. Di GNOME, ikonnya di panel butuh ekstensi AppIndicator (sudah ada di Ubuntu).
 
 Sebagian fitur memakai program yang biasanya sudah terpasang. Yang tidak ada hanya mematikan fiturnya sendiri:
 
@@ -75,7 +77,7 @@ Sebagian fitur memakai program yang biasanya sudah terpasang. Yang tidak ada han
 
 ### macOS
 
-1. Buka berkas zip-nya, lalu pindahkan **HanzDeck** ke folder **Applications**.
+1. Buka berkas zip-nya, lalu pindahkan aplikasinya ke folder **Applications**.
 2. Programnya belum ditandatangani Apple, jadi saat pertama dibuka macOS menolaknya. Buka **Pengaturan Sistem → Privasi & Keamanan**, lalu klik **Buka Juga**.
 3. Ikonnya ada di bar menu. Klik kanan untuk membuka Pengaturan atau menutupnya.
 
@@ -86,7 +88,7 @@ Izin diminta hanya saat fiturnya dipakai: Perekaman Layar untuk tangkapan layar,
 | | Linux | macOS |
 |---|---|---|
 | Dock, bar atas, Stage Manager | ada; panel bawaan desktopnya tetap tampil | tidak ada, karena milik macOS tidak bisa diganti |
-| Notifikasi aplikasi lain | yang datang sejak HanzDeck berjalan | tidak dibuka macOS untuk aplikasi lain |
+| Notifikasi aplikasi lain | yang datang sejak KCGNotch berjalan | tidak dibuka macOS untuk aplikasi lain |
 | Pratinjau berkas dengan tombol spasi | hanya dari notch dan rak | hanya dari notch dan rak |
 | Cast, ikon tersembunyi, dan menu aplikasi lain di bar atas | tidak ada | tidak ada |
 | Mengganti indikator volume bawaan | hanya bila desktopnya belum punya | tidak bisa |
@@ -144,7 +146,7 @@ Semua gambar memakai data dan ikon contoh.
 
 ## Data dan privasi
 
-- Tugas, catatan, dan pengaturan disimpan di `%LOCALAPPDATA%\HanzDeck Rust`, terpisah dari versi C#. Di Linux di `~/.local/share/hanzdeck-rust`, dan di macOS di `~/Library/Application Support/HanzDeck Rust`. Folder lain bisa dipilih dengan `hanzdeck --data <folder>`.
+- Tugas, catatan, dan pengaturan disimpan di `%LOCALAPPDATA%\KCGNotch`, terpisah dari versi C#. Di Linux di `~/.local/share/kcgnotch`, dan di macOS di `~/Library/Application Support/KCGNotch`. Data dari saat aplikasinya masih bernama HanzDeck Rust tetap dipakai di foldernya yang lama. Folder lain bisa dipilih dengan `--data <folder>`.
 - Jadwal salat dihitung di komputer, tanpa internet.
 - Kunci API dan alamat langganan kalender disimpan di Credential Manager Windows, Keychain macOS, atau keyring Linux, tidak di berkas pengaturan.
 - Datanya dicadangkan sekali sehari ke satu berkas ZIP, dan 14 yang terakhir disimpan. Kunci API dan alamat langganan kalender tidak ikut. Memulihkan dan mengganti foldernya ada di **Pengaturan → Umum**.
@@ -168,7 +170,7 @@ Butuh [Rust](https://rustup.rs) dan Visual Studio Build Tools (C++ dan Windows S
 cargo build --release
 ```
 
-Hasilnya `target\release\hanzdeck.exe`. Di Linux dan macOS perintahnya sama dan cukup dengan Rust; di Linux dibutuhkan juga penaut bawaan (`build-essential`), dan di macOS Xcode Command Line Tools.
+Hasilnya `target\release\kcgnotch.exe`. Di Linux dan macOS perintahnya sama dan cukup dengan Rust; di Linux dibutuhkan juga penaut bawaan (`build-essential`), dan di macOS Xcode Command Line Tools.
 
 | Bagian | Isi |
 |---|---|
@@ -193,7 +195,7 @@ cargo test
 |---|---|
 | Open-Meteo dan LRCLIB sungguhan | `cargo test online -- --ignored` |
 | Volume, kecerahan, dan mulai saat masuk Windows; diubah sekejap lalu dikembalikan | `cargo test laptop -- --ignored` |
-| Memotret semua halaman dengan data contoh | isi `HANZDECK_FOTO` dengan folder tujuan, lalu `cargo test foto` |
+| Memotret semua halaman dengan data contoh | isi `KCGNOTCH_FOTO` dengan folder tujuan, lalu `cargo test foto` |
 
 Di GitHub Actions, semua tes dijalankan di Windows, Linux, dan macOS. Di Linux dan macOS programnya juga dibuka sungguhan, dicoba dengan mouse tiruan, lalu dipotret (`uji/linux.sh` dan `uji/mac.sh`).
 
@@ -204,11 +206,11 @@ Jadwal salatnya diuji terhadap 20 jadwal resmi Kemenag: selisihnya paling banyak
 Naikkan `version` di `Cargo.toml` dan tautan di bagian [Download](#download), lalu push tag-nya. GitHub Actions menjalankan tes, membangun, dan menerbitkannya.
 
 ```powershell
-git tag hanzdeck-rust-v0.2.0
-git push origin hanzdeck-rust-v0.2.0
+git tag kcgnotch-v0.3.0
+git push origin kcgnotch-v0.3.0
 ```
 
-Versi Linux dan macOS diterbitkan tersendiri sebagai prarilis, dengan tag `hanzdeck-rust-beta-v0.2.0`.
+Versi Linux dan macOS diterbitkan tersendiri sebagai prarilis, dengan tag `kcgnotch-beta-v0.3.0`. HanzDeck Rust 0.2.0 hanya mengenali tag lama, `hanzdeck-rust-v…` dan `hanzdeck-rust-beta-v…`; tag itu juga diterima, dan rilisnya ikut memuat berkas bernama lama.
 
 ## Asal-usul
 

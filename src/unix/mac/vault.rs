@@ -6,7 +6,7 @@ use std::ptr::{NonNull, null, null_mut};
 
 type Query = CFRetained<CFDictionary<CFString, CFType>>;
 
-/// Semua yang disimpan HanzDeck, atau hanya yang bernama `target`, dengan keterangan tambahannya.
+/// Semua yang disimpan KCGNotch, atau hanya yang bernama `target`, dengan keterangan tambahannya.
 fn query(target: Option<&str>, more: &[(&CFString, &CFType)]) -> Query {
     let (account, name) = (CFString::from_str("HanzDeck"), target.map(CFString::from_str));
     unsafe {

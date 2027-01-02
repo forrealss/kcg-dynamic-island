@@ -61,7 +61,7 @@ pub fn set_starts(on: bool) -> bool {
 fn entry(program: &str) -> String {
     // Tanda yang berarti khusus di berkas .desktop: dikutip dulu untuk perintahnya, lalu garis miringnya digandakan lagi untuk isi berkasnya.
     let quoted = program.chars().flat_map(|c| if "\"`$\\".contains(c) { vec!['\\', c] } else if c == '%' { vec!['%', '%'] } else { vec![c] }).collect::<String>().replace('\\', "\\\\");
-    format!("[Desktop Entry]\nType=Application\nName=HanzDeck\nExec=\"{quoted}\" {BY_WINDOWS}\nIcon=hanzdeck\nX-GNOME-Autostart-enabled=true\n")
+    format!("[Desktop Entry]\nType=Application\nName=KCGNotch\nExec=\"{quoted}\" {BY_WINDOWS}\nIcon=hanzdeck\nX-GNOME-Autostart-enabled=true\n")
 }
 /// Berkasnya masih berlaku dan menjalankan program ini.
 fn runs(text: &str, program: &str) -> bool {

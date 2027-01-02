@@ -285,7 +285,7 @@ impl App {
         let same = self.shade.as_ref().is_some_and(|s| s.page == page && s.monitor.device == m.device);
         if !same {
             self.drop_shade(now);
-            let Ok(layer) = Layer::new("Panel HanzDeck", Level::Top, true) else { return };
+            let Ok(layer) = Layer::new("Panel KCGNotch", Level::Top, true) else { return };
             let mut s = Shade {
                 layer,
                 page,

@@ -42,7 +42,7 @@ fn take(a: &mut App, text: &str, all: &[Installed], taskbar: Vec<DockItem>) {
             t(match why {
                 Problem::Missing => "Tidak ada kode setelan di clipboard. Salin pesannya dulu, lalu coba lagi.",
                 Problem::Broken => "Kodenya tidak utuh. Minta dikirim ulang, lalu salin seluruhnya.",
-                Problem::Newer => "Kode ini dibuat versi HanzDeck yang lebih baru. Perbarui dulu aplikasinya.",
+                Problem::Newer => "Kode ini dibuat versi KCGNotch yang lebih baru. Perbarui dulu aplikasinya.",
             }),
             None,
         ),

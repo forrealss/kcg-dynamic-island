@@ -21,7 +21,7 @@ fn info(culture: &str, what: u32) -> String {
     String::from_utf16_lossy(&text[..n.max(1) as usize - 1])
 }
 
-/// Budaya utama negara ini: yang bahasanya dikenal HanzDeck, atau yang pertama di daftar Windows.
+/// Budaya utama negara ini: yang bahasanya dikenal KCGNotch, atau yang pertama di daftar Windows.
 fn culture(country: &str) -> Option<String> {
     if let Some(known) = country::culture(country) {
         return Some(known);

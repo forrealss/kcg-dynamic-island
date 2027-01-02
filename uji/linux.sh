@@ -1,5 +1,5 @@
 #!/bin/bash
-# Menjalankan HanzDeck sungguhan di layar tiruan, mencobanya dengan mouse dan keyboard tiruan, lalu memotret hasilnya.
+# Menjalankan KCGNotch sungguhan di layar tiruan, mencobanya dengan mouse dan keyboard tiruan, lalu memotret hasilnya.
 #   uji/linux.sh <program> <folder foto>
 # Butuh xvfb, openbox, picom, xdotool, imagemagick, dbus, dan python3. Data pengguna tidak disentuh: semuanya di folder sementara.
 set -u
@@ -39,7 +39,7 @@ mulai; sleep 5
 foto 02-tertutup
 ke 720 6 1.6; foto 03-beranda
 # Tinggi jendela notch-nya; yang terbuka jauh lebih tinggi.
-tinggi() { for w in $(xdotool search --name '^HanzDeck$'); do xdotool getwindowgeometry --shell "$w"; done | sed -n 's/^HEIGHT=//p' | sort -n | tail -1; }
+tinggi() { for w in $(xdotool search --name '^KCGNotch$'); do xdotool getwindowgeometry --shell "$w"; done | sed -n 's/^HEIGHT=//p' | sort -n | tail -1; }
 cek "terbuka saat ditunjuk" '[ "$(tinggi)" -gt 150 ]'
 # Ikon halaman berjajar di baris atas panel, di layar 1440 mulai dari sekitar x = 430.
 n=10
@@ -52,7 +52,7 @@ cek "tertutup saat ditinggalkan" '[ "$(tinggi)" -lt 150 ]'
 xdotool key ctrl+alt+f; sleep 1.5
 cek "pintasan global membuka pencarian" '[ "$(tinggi)" -gt 150 ]'
 xdotool type --delay 60 '12*12'; sleep 1.5; foto 31-cari
-# Salinan dari HanzDeck terbaca aplikasi lain, dan sebaliknya.
+# Salinan dari KCGNotch terbaca aplikasi lain, dan sebaliknya.
 xdotool key Return; sleep 1
 cek "hasil hitungannya tersalin" '[ "$(timeout 3 xclip -o -selection clipboard)" = 144 ]'
 printf 'teks dari aplikasi lain' | xclip -i -selection clipboard > /dev/null 2>&1; sleep 1.5

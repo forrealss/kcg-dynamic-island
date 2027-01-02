@@ -2,7 +2,7 @@
 //!
 //! Tiap merek punya fungsinya sendiri. Nomornya mengikuti driver Linux: lenovo-wmi, acer-wmi, dan asus-wmi.
 //! HP sengaja tidak ada: menanyakan kipasnya bisa ikut mengubah mode pendinginnya.
-//! Hanya terbuka untuk administrator, jadi dipakai dari layanan di `fans`, bukan dari HanzDeck sendiri.
+//! Hanya terbuka untuk administrator, jadi dipakai dari layanan di `fans`, bukan dari KCGNotch sendiri.
 use crate::core::hardware::{acer_fans, acer_value, asus_rpm, sane};
 use windows::{
     Win32::System::{

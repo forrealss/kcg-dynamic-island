@@ -1,4 +1,4 @@
-// Dijalankan osascript selama HanzDeck hidup; lihat media.rs. Setiap perubahan lagu ditulis sebagai satu baris JSON:
+// Dijalankan osascript selama KCGNotch hidup; lihat media.rs. Setiap perubahan lagu ditulis sebagai satu baris JSON:
 // {"track": {...}} atau {"track": null}, lalu {"art": "..."} bila pemutarnya menyertakan sampulnya.
 ObjC.import('Foundation')
 ObjC.import('stdlib')
@@ -12,7 +12,7 @@ const Now = $.NSClassFromString('MRNowPlayingRequest')
 let told = '', drawn = ''
 
 function look() {
-  if ($.getppid() !== parent) $.exit(0) // HanzDeck-nya sudah tidak ada.
+  if ($.getppid() !== parent) $.exit(0) // KCGNotch-nya sudah tidak ada.
   let track = null, art = null
   try {
     const item = Now.localNowPlayingItem, info = item.nowPlayingInfo
@@ -40,7 +40,7 @@ function look() {
   drawn = id
 }
 
-// Kabar dari MediaRemote, dan pemeriksaan tiap lima detik untuk kabar yang terlewat dan HanzDeck yang sudah berhenti.
+// Kabar dari MediaRemote, dan pemeriksaan tiap lima detik untuk kabar yang terlewat dan KCGNotch yang sudah berhenti.
 function follow() {
   ObjC.registerSubclass({ name: 'HanzDeckTelinga', methods: { 'ada:': { types: ['void', ['id']], implementation: function (_) { look() } } } })
   const ear = $.HanzDeckTelinga.alloc.init

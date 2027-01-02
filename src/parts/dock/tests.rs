@@ -365,7 +365,7 @@ fn susunan_dan_pengaturan() {
 
 #[test]
 fn foto_dock() {
-    let Some(to) = std::env::var_os("HANZDECK_FOTO").map(PathBuf::from) else { return };
+    let Some(to) = std::env::var_os("KCGNOTCH_FOTO").map(PathBuf::from) else { return };
     crate::win::com_alone();
     let _bahasa = crate::lang::only("id");
     let _ = std::fs::create_dir_all(&to);

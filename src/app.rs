@@ -2461,13 +2461,13 @@ fn jarak_bawah_notch_sama_dengan_sampingnya() {
 #[cfg(test)]
 #[test]
 fn foto() {
-    // Hanya bila diminta: HANZDECK_FOTO berisi folder tujuannya.
-    let Some(to) = std::env::var_os("HANZDECK_FOTO") else { return };
+    // Hanya bila diminta: KCGNOTCH_FOTO berisi folder tujuannya.
+    let Some(to) = std::env::var_os("KCGNOTCH_FOTO") else { return };
     let data = std::env::temp_dir().join(format!("hanzdeck-foto-{}", std::process::id()));
     crate::win::sharp();
     crate::win::com_alone();
-    // HANZDECK_BAHASA memotret dalam bahasa lain, misalnya "ru".
-    let _bahasa = std::env::var("HANZDECK_BAHASA").ok().and_then(|c| lang::AVAILABLE.iter().find(|l| l.1 == c)).map(|l| lang::only(l.1));
+    // KCGNOTCH_BAHASA memotret dalam bahasa lain, misalnya "ru".
+    let _bahasa = std::env::var("KCGNOTCH_BAHASA").ok().and_then(|c| lang::AVAILABLE.iter().find(|l| l.1 == c)).map(|l| lang::only(l.1));
     photos(data.clone(), Path::new(&to)).unwrap();
     let _ = std::fs::remove_dir_all(data);
 }
@@ -2638,7 +2638,7 @@ fn photos(folder: PathBuf, to: &Path) -> crate::gfx::Result<()> {
         }
     }
     a.options = None;
-    if let Some(ffmpeg) = std::env::var_os("HANZDECK_FFMPEG") {
+    if let Some(ffmpeg) = std::env::var_os("KCGNOTCH_FFMPEG") {
         film(a, &ffmpeg, &to.join("demo.gif"));
     }
     Ok(())

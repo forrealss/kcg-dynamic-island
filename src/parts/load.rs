@@ -411,7 +411,7 @@ impl Panel {
                 all.extend([
                     Block::Tiles([Tile { marked: shape.both, ..Tile::heat("CPU".into(), h.temperature) }].into_iter().chain(gpu).collect()),
                     graph(30.0, 100.0, warmth, [&s.temperature_past].into_iter().chain(shape.both.then_some(&s.gpu_temperature_past)).collect()),
-                    Block::Peak(f("Tertinggi sejak HanzDeck dibuka: {0}", &[&most])),
+                    Block::Peak(f("Tertinggi sejak KCGNotch dibuka: {0}", &[&most])),
                     Block::Heading("Kemungkinan penyebabnya"),
                 ]);
             }

@@ -86,7 +86,7 @@ fn work(m: (i32, i32, i32, i32), whole: &[u32], each: &[u32]) -> (i32, i32, i32,
     if cut.2 - cut.0 < (m.2 - m.0) / 2 || cut.3 - cut.1 < (m.3 - m.1) / 2 { m } else { cut }
 }
 /// Tepi teratas yang boleh dipakai notch dan bar: tepat di bawah panel desktop bila ada di atas, seperti di GNOME.
-/// Panelnya selalu digambar di atas jendela biasa, jadi notch di tepi layar akan tertutup. Bar milik HanzDeck sendiri tidak dihitung.
+/// Panelnya selalu digambar di atas jendela biasa, jadi notch di tepi layar akan tertutup. Bar milik KCGNotch sendiri tidak dihitung.
 fn roof(x: &Server, (left, top, w, h): (i32, i32, i32, i32)) -> i32 {
     let struts = managed(x).into_iter().filter(|win| process_of(x, *win) != std::process::id()).filter_map(|win| x.numbers(win, "_NET_WM_STRUT_PARTIAL").try_into().ok().map(|s: [u32; 12]| (s[2] as i32, s[8] as i32, s[9] as i32)));
     let own = managed(x).into_iter().any(|win| process_of(x, win) == std::process::id() && x.numbers(win, "_NET_WM_STRUT_PARTIAL").get(2).is_some_and(|t| *t > 0));
@@ -96,7 +96,7 @@ fn roof(x: &Server, (left, top, w, h): (i32, i32, i32, i32)) -> i32 {
     static KNOWN: Mutex<Vec<((i32, i32), i32)>> = Mutex::new(vec![]);
     let mut panel = others.max(shell);
     if let Ok(mut k) = KNOWN.lock() {
-        // Selama bar HanzDeck ikut mengurangi areanya, dipakai yang terakhir diketahui.
+        // Selama bar KCGNotch ikut mengurangi areanya, dipakai yang terakhir diketahui.
         if own && others == 0 {
             panel = k.iter().find(|k| k.0 == (left, top)).map_or(0, |k| k.1);
         } else {
@@ -277,7 +277,7 @@ pub fn shape_cursor(window: isize, shape: Shape) {
         d.set_cursor(window as u32, shape);
     }
 }
-/// Menyembunyikan kursor di atas jendela milik HanzDeck, atau menampilkannya lagi.
+/// Menyembunyikan kursor di atas jendela milik KCGNotch, atau menampilkannya lagi.
 pub fn show_cursor(on: bool) {
     use x11rb::protocol::xfixes::ConnectionExt as _;
     if let Some(d) = desk() {

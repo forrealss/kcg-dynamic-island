@@ -69,7 +69,7 @@ fn top_color(p: &Picture) -> [f32; 3] {
 
 impl View {
     fn new(monitor: Monitor) -> Option<View> {
-        let layer = Layer::new("Bar atas HanzDeck", Level::Top, false).ok()?;
+        let layer = Layer::new("Bar atas KCGNotch", Level::Top, false).ok()?;
         Some(View {
             space: AppBar::new(layer.hwnd),
             layer,

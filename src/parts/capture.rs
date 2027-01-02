@@ -68,10 +68,10 @@ struct Stage {
 #[derive(Default)]
 pub struct Capture {
     busy: bool,
-    /// Jendela HanzDeck yang disembunyikan selama layarnya ditangkap.
+    /// Jendela KCGNotch yang disembunyikan selama layarnya ditangkap.
     hidden: Vec<isize>,
     stage: Option<Stage>,
-    /// Berkas yang disimpan selama HanzDeck berjalan, untuk tombol di kartunya.
+    /// Berkas yang disimpan selama KCGNotch berjalan, untuk tombol di kartunya.
     files: Vec<String>,
     /// Tulisan terakhir untuk tombol "Terjemahkan", dan sampai kapan diingat.
     text: Option<(String, f64)>,

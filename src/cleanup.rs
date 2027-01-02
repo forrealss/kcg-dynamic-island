@@ -1,4 +1,4 @@
-//! Dijalankan tanpa tampilan saat HanzDeck dihapus atau akan diperbarui: menutup yang masih berjalan, lalu mengembalikan semua
+//! Dijalankan tanpa tampilan saat KCGNotch dihapus atau akan diperbarui: menutup yang masih berjalan, lalu mengembalikan semua
 //! yang pernah diubah di luar foldernya sendiri.
 use crate::{
     default_folder,
@@ -9,7 +9,7 @@ use std::path::Path;
 
 /// Mengembalikan semuanya; diikuti `--data` tanpa nama folder, pengaturan, tugas, catatan, dan API key ikut dihapus.
 const CLEAN: &str = "--bersihkan";
-/// Hanya menutup HanzDeck yang sedang berjalan, misalnya sebelum diperbarui.
+/// Hanya menutup KCGNotch yang sedang berjalan, misalnya sebelum diperbarui.
 const QUIT: &str = "--tutup";
 
 /// Hasilnya kode keluar program, atau None bila perintahnya bukan urusan berkas ini.
@@ -59,7 +59,7 @@ fn run(folder: &Path, data: bool) -> i32 {
     i32::from(!clean)
 }
 
-/// Meminta HanzDeck dengan folder data ini menutup dirinya sendiri, lalu menunggu sampai berkasnya lepas.
+/// Meminta KCGNotch dengan folder data ini menutup dirinya sendiri, lalu menunggu sampai berkasnya lepas.
 /// None bila memang tidak sedang berjalan, salah bila harus dihentikan paksa.
 fn stop(folder: &Path) -> Option<bool> {
     program::stop(window::of_folder(folder).filter(|_| !cfg!(test))?)
@@ -75,7 +75,7 @@ fn leave() {
     }
 }
 
-/// Folder yang ditunjuk sendiri bisa berisi berkas lain, jadi hanya milik HanzDeck yang dihapus di sana.
+/// Folder yang ditunjuk sendiri bisa berisi berkas lain, jadi hanya milik KCGNotch yang dihapus di sana.
 const FILES: [&str; 17] = ["pengaturan", "cuaca", "waktu", "tugas", "catatan", "rak", "air", "uang", "pengingat", "kurs", "baterai", "naskah", "menu-mulai", "hook-token", "taskbar-asli", "galat", "pembaruan"];
 const KINDS: [&str; 5] = ["json", "txt", "baru", "rusak", "tmp"];
 const FOLDERS: [&str; 7] = ["pintasan", "kalender", "lirik", "wallpaper", "pembaruan", "cadangan", "pulihkan"];

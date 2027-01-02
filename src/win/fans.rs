@@ -40,8 +40,10 @@ use windows::{
 const NAME: &str = "HanzDeckRustSensor";
 /// Layanan milik versi C#; bila sudah ada cukup dibaca, tidak pernah diubah.
 const OTHER: &str = "HanzDeckSensor";
-const TITLE: &str = "HanzDeck Rust Sensor";
-const ABOUT: &str = "Membaca putaran kipas dan suhu laptop untuk HanzDeck. Tidak mengatur apa pun.";
+const TITLE: &str = "KCGNotch Sensor";
+/// Foldernya di Program Files tetap memakai nama lama, supaya yang sudah terpasang bisa diganti dan dihapus.
+const FOLDER: &str = "HanzDeck Rust Sensor";
+const ABOUT: &str = "Membaca putaran kipas dan suhu laptop untuk KCGNotch. Tidak mengatur apa pun.";
 const LISTING: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\HanzDeckRustSensor";
 
 // Argumen program untuk layanannya.
@@ -73,7 +75,7 @@ pub fn offered() -> bool {
     installed().is_some() || ok && ["lenovo", "acer", "asus"].iter().any(|m| maker.starts_with(m))
 }
 
-// ---------------------------------------------------------------- membaca dari HanzDeck
+// ---------------------------------------------------------------- membaca dari KCGNotch
 
 /// Dipanggil dari thread latar. None bila layanannya tidak ada atau tidak menjawab.
 pub fn read() -> Option<FanReading> {
@@ -207,7 +209,7 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// Folder dan berkas layanannya. Di Program Files hanya administrator yang bisa menggantinya, jadi program lain tidak bisa menumpang hak layanan ini.
 fn place() -> Result<(PathBuf, PathBuf)> {
     let all = taken(unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, None) }?);
-    let folder = PathBuf::from(all).join(TITLE);
+    let folder = PathBuf::from(all).join(FOLDER);
     let file = folder.join(format!("{NAME}.exe"));
     Ok((folder, file))
 }
@@ -242,7 +244,7 @@ fn install() -> Result<i32> {
         ChangeServiceConfig2W(*service, SERVICE_CONFIG_DESCRIPTION, Some((&raw const about).cast()))?;
         // Muncul di daftar aplikasi Windows, supaya bisa dihapus dari sana juga.
         let remove = format!("\"{file}\" {REMOVE}");
-        for (name, text) in [("DisplayName", TITLE), ("DisplayVersion", env!("CARGO_PKG_VERSION")), ("Publisher", "HanzDeck"), ("DisplayIcon", &file), ("UninstallString", &remove)] {
+        for (name, text) in [("DisplayName", TITLE), ("DisplayVersion", env!("CARGO_PKG_VERSION")), ("Publisher", "KCGNotch"), ("DisplayIcon", &file), ("UninstallString", &remove)] {
             let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
             RegSetKeyValueW(HKEY_LOCAL_MACHINE, &HSTRING::from(LISTING), &HSTRING::from(name), REG_SZ.0, Some(wide.as_ptr().cast()), wide.len() as u32 * 2).ok()?;
         }
