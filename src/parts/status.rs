@@ -7,7 +7,9 @@
 //!
 //! Selama deretannya tampil, pemiliknya memanggil `App::use_status(nama, true)` supaya jaringan dan kecepatannya dipantau.
 use super::{
-    Part, dock_icons,
+    Part,
+    calls::{self, Calls, Sign},
+    dock_icons,
     flyout::{Beside, Sheet},
     links::Links,
     load, marks,
@@ -24,11 +26,11 @@ use crate::{
     lang::{f, t},
     pages::volume_icon,
     settings::{BarItem, ControlModule, StartLogo},
-    theme::{Color, RED, Theme},
+    theme::{BLACK, Color, GREEN, RED, Theme, WHITE},
     win::{
         appmenus::{self, Entry},
         apps, appwindows,
-        keyboards,
+        icons, keyboards, live,
         net::{self, Net},
         outputs::{self, Output},
         places, tray,
@@ -197,6 +199,10 @@ enum Mark {
     Gap(f32),
     Logo(StartLogo),
     Sky(Sky, bool),
+    /// Ikon sebuah aplikasi, dan apakah sudah siap digambar.
+    App(String, bool),
+    /// Kotak berisi, tanda untuk menghentikan.
+    Square,
 }
 
 /// Gaya teks di deretannya.
@@ -219,6 +225,28 @@ impl Ink {
     }
 }
 
+/// Tanda mic, kamera, dan panggilan. Hijau berarti sedang dipakai; mic yang dimatikan tanpa alas, dan tercoret merah.
+fn signs(a: &App) -> Vec<Cell> {
+    let Some(c) = a.part::<Calls>() else { return vec![] };
+    let app = |path: &str| Mark::App(path.to_owned(), icons::get(&a.link(), live::PART, path, 32).is_some());
+    let glyph = |g: &str| Mark::Glyph(g.into(), 14.0);
+    c.signs().into_iter().map(|s| {
+        let muted = s == Sign::Mic && c.silent();
+        let marks = match s {
+            Sign::Share => vec![Mark::Square],
+            Sign::Call => vec![app(c.now.call.as_ref().map_or("", |w| &w.path)), Mark::Gap(5.0), glyph("\u{E778}")],
+            Sign::Camera => vec![glyph("\u{E714}")],
+            Sign::Mic => vec![glyph(if muted { "\u{F781}" } else { "\u{E720}" })],
+        };
+        let pill = match s {
+            Sign::Share => Some(RED),
+            Sign::Mic if muted => None,
+            _ => Some(GREEN),
+        };
+        Cell { item: BarItem::Control, menu: None, marks, tip: c.tip(s), alarm: muted, faded: c.waits(s), sign: Some(s), pill, x: 0.0, w: 0.0 }
+    }).collect()
+}
+
 /// Satu tombol di deretannya.
 #[derive(Clone, PartialEq, Debug)]
 struct Cell {
@@ -229,6 +257,9 @@ struct Cell {
     tip: String,
     alarm: bool,
     faded: bool,
+    /// Tanda mic, kamera, atau panggilan, dan warna alasnya. Isi bar biasa tidak punya keduanya.
+    sign: Option<Sign>,
+    pill: Option<Color>,
     x: f32,
     w: f32,
 }
@@ -250,6 +281,10 @@ pub struct Strip {
     above: bool,
     /// Piksel tiap satuan di bar atas, yang letak isinya dibulatkan ke piksel; 0 di Dock, karena ikon di sebelahnya bergerak halus.
     pub grid: f32,
+    /// Tanda mic, kamera, dan panggilan tampil di ujung kirinya.
+    pub signs: bool,
+    /// Lebar yang tersedia; 0 berarti tidak dibatasi.
+    pub room: f32,
     items: Vec<BarItem>,
     /// Tinggi barisnya, dan tinggi tombol di tengahnya.
     tall: f32,
@@ -264,7 +299,7 @@ pub struct Strip {
 impl Strip {
     /// `part` nama fitur pemiliknya. `above` berarti panelnya muncul ke atas, untuk Dock; selain itu turun dari bar atas.
     pub fn new(part: &'static str, above: bool) -> Strip {
-        Strip { part, above, grid: 0.0, items: vec![], tall: 0.0, button: 0.0, cells: vec![], over: None, down: None, press: None, pulling: false }
+        Strip { part, above, grid: 0.0, signs: false, room: 0.0, items: vec![], tall: 0.0, button: 0.0, cells: vec![], over: None, down: None, press: None, pulling: false }
     }
     /// `height` tinggi untuk tombolnya, di tengah baris setinggi `tall`.
     pub fn set(&mut self, items: Vec<BarItem>, height: f32, tall: f32) {
@@ -282,14 +317,22 @@ impl Strip {
 
     /// Menyusun isinya dari keadaan terbaru; benar bila ada yang berubah.
     pub fn arrange(&mut self, a: &mut App) -> bool {
-        let mut cells = vec![];
+        let mut cells = if self.signs { signs(a) } else { vec![] };
         for item in self.items.clone() {
             self.add(a, item, &mut cells);
         }
         let (g, mut x) = (a.gfx(), 0.0);
         for c in &mut cells {
             let inside: f32 = c.marks.iter().map(|m| self.measure(g, m)).sum();
-            (c.x, c.w) = (x, (inside + 14.0).max(if c.menu.is_some() { 0.0 } else { 30.0 }));
+            c.w = (inside + 14.0).max(if c.menu.is_some() { 0.0 } else { 30.0 });
+        }
+        // Yang tidak muat terpotong di kiri, tempat tanda mic dan panggilan. Jadi ikon biasa di sebelahnya yang mengalah.
+        while self.room > 0.0 && cells.first().is_some_and(|c| c.sign.is_some()) && cells.iter().map(|c| c.w).sum::<f32>() > self.room {
+            let Some(i) = cells.iter().position(|c| c.sign.is_none()) else { break };
+            cells.remove(i);
+        }
+        for c in &mut cells {
+            c.x = x;
             x += c.w;
         }
         if cells == self.cells {
@@ -302,7 +345,7 @@ impl Strip {
     }
 
     fn add(&self, a: &mut App, item: BarItem, out: &mut Vec<Cell>) {
-        let plain = |marks: Vec<Mark>, tip: String| Cell { item, menu: None, marks, tip, alarm: false, faded: false, x: 0.0, w: 0.0 };
+        let plain = |marks: Vec<Mark>, tip: String| Cell { item, menu: None, marks, tip, alarm: false, faded: false, sign: None, pill: None, x: 0.0, w: 0.0 };
         let icon = |glyph: &str, tip: String| plain(vec![Mark::Glyph(glyph.into(), 15.0)], tip);
         let number = |glyph: &str, text: Option<String>, width: f32, tip: String, alarm: bool| {
             text.map(|text| Cell { alarm, ..plain(vec![Mark::Glyph(glyph.into(), 13.0), Mark::Gap(5.0), Mark::Text(text, Ink::Number, Some(width))], tip) })
@@ -399,7 +442,7 @@ impl Strip {
         let Some(r) = a.part::<Running>() else { return };
         let active = r.active();
         let title = if active == 0 { t("Desktop") } else { r.of(active).map(|x| x.app.name.clone()).unwrap_or_default() };
-        let cell = |menu, text: String, bold| Cell { item: BarItem::AppName, menu, marks: vec![Mark::Text(text, if bold { Ink::Name } else { Ink::Menu }, None)], tip: String::new(), alarm: false, faded: false, x: 0.0, w: 0.0 };
+        let cell = |menu, text: String, bold| Cell { item: BarItem::AppName, menu, marks: vec![Mark::Text(text, if bold { Ink::Name } else { Ink::Menu }, None)], tip: String::new(), alarm: false, faded: false, sign: None, pill: None, x: 0.0, w: 0.0 };
         if !title.is_empty() {
             out.push(cell(None, title, true));
         }
@@ -428,6 +471,8 @@ impl Strip {
             Mark::Gap(w) => *w,
             Mark::Logo(_) => 20.0,
             Mark::Sky(..) => 17.0,
+            Mark::App(..) => 16.0,
+            Mark::Square => 10.0,
         }
     }
     pub fn paint(&self, a: &App, g: &Gfx, th: &Theme, x: f32, y: f32) {
@@ -440,6 +485,13 @@ impl Strip {
                 }
                 g.fill(r, 7.0, th.hover);
             }
+            if let Some(pill) = c.pill {
+                // Telepon yang ditunjuk memerah, karena menekannya mengakhiri panggilan.
+                let (p, over) = (r.inset(1.5, (r.h - 22.0).max(0.0) / 2.0), self.over == Some(i) && !c.faded);
+                g.fill(p, p.h / 2.0, if over && c.sign == Some(Sign::Call) { RED } else { pill }.fade(if c.faded { 0.45 } else if over { 0.85 } else { 1.0 }));
+            }
+            // Di atas hijau terang tulisannya hitam, di atas merah putih.
+            let on = c.pill.map(|p| if p == GREEN && !(self.over == Some(i) && c.sign == Some(Sign::Call)) { BLACK } else { WHITE });
             let inside: f32 = c.marks.iter().map(|m| self.measure(g, m)).sum();
             let ink = if c.alarm { RED } else { th.fg }.fade(if c.faded { 0.45 } else { 1.0 });
             let mut at = r.x + self.snap(7.0 + (r.w - 14.0 - inside) / 2.0);
@@ -451,7 +503,7 @@ impl Strip {
                 let area = rect(at, top + self.snap((tall - h) / 2.0), w, h);
                 match m {
                     // Hanya angkanya yang memerah; baterai sebaliknya, ikonnya.
-                    Mark::Glyph(text, size) => g.text(text, area, Txt::icon(*size, if c.item == BarItem::Battery { ink } else { th.fg.fade(if c.faded { 0.45 } else { 1.0 }) }).top()),
+                    Mark::Glyph(text, size) => g.text(text, area, Txt::icon(*size, if let Some(on) = on { on } else if c.item == BarItem::Battery || c.sign.is_some() { ink } else { th.fg.fade(if c.faded { 0.45 } else { 1.0 }) }).top()),
                     Mark::Text(text, style, _) => g.text(text, rect(area.x, area.y, w + 2.0, h), style.style(if c.item == BarItem::Battery { th.fg } else { ink }).top()),
                     Mark::Gap(_) => {}
                     Mark::Logo(logo) => {
@@ -459,6 +511,11 @@ impl Strip {
                         marks::start_logo(g, *logo, image.as_deref(), area.inset(1.0, 1.0), th.fg);
                     }
                     Mark::Sky(sky, day) => marks::weather(g, area, *sky, *day, th.light),
+                    Mark::App(path, _) => match icons::get(&a.link(), live::PART, path, 32) {
+                        Some(p) => g.picture(&p, area, 3.0),
+                        None => g.text("\u{E717}", area.inset(1.0, 1.0), Txt::icon(14.0, on.unwrap_or(th.fg)).top()),
+                    },
+                    Mark::Square => g.fill(area, 2.0, on.unwrap_or(RED)),
                 }
                 at += w;
             }
@@ -536,7 +593,7 @@ impl Strip {
                 true
             }
             Pane::Wheel(by) => {
-                let Some(i) = found else { return false };
+                let Some(i) = found.filter(|i| self.cells[*i].sign.is_none()) else { return false };
                 match self.cells[i].item {
                     // Roda mouse langsung mengubah volume, seperti di taskbar.
                     BarItem::Volume => a.set_volume(a.volume.unwrap_or(0.0) + if by > 0.0 { 0.02 } else { -0.02 }),
@@ -574,6 +631,15 @@ impl Strip {
 
     fn click(&mut self, a: &mut App, here: &Here, i: usize, now: f64) {
         let c = self.cells[i].clone();
+        if let Some(sign) = c.sign {
+            a.close_shade(false, now);
+            return match sign {
+                Sign::Share => a.order((live::PART, "berhenti", 0)),
+                Sign::Call => a.order((live::PART, "akhiri", 0)),
+                Sign::Mic => a.order((live::PART, "mic", 0)),
+                Sign::Camera => a.open_flyout(self.beside(here, i), 300.0, calls::sheet),
+            };
+        }
         use BarItem::*;
         if !self.above && !matches!(c.item, Control | Wifi | Bluetooth | Assistant | Notifications | Clock | Weather) {
             a.close_shade(false, now);
@@ -643,6 +709,9 @@ impl Strip {
     }
 
     fn menu(&self, a: &mut App, here: &Here, i: usize) {
+        if self.cells[i].sign.is_some() {
+            return a.open_flyout(self.beside(here, i), 300.0, calls::sheet);
+        }
         let (item, above, me, place) = (self.cells[i].item, self.above, self.middle(here, i), here.clone());
         a.open_flyout(self.beside(here, i), 248.0, move |_, s| {
             s.title(t(name(item)));
@@ -776,9 +845,13 @@ impl Strip {
 
 #[cfg(test)]
 impl Strip {
+    pub fn sign_at(&self, s: Sign) -> Option<(f32, f32)> {
+        let i = self.cells.iter().position(|c| c.sign == Some(s))?;
+        Some((self.area(i).cx(), self.area(i).cy()))
+    }
     /// Titik tengah ikon ini, dihitung dari sudut kiri atas deretannya.
     pub fn middle_of(&self, item: BarItem) -> Option<(f32, f32)> {
-        let i = self.cells.iter().position(|c| c.item == item)?;
+        let i = self.cells.iter().position(|c| c.item == item && c.sign.is_none())?;
         Some((self.area(i).cx(), self.area(i).cy()))
     }
 }
@@ -790,6 +863,8 @@ fn height(m: &Mark) -> f32 {
         Mark::Gap(_) => 0.0,
         Mark::Logo(_) => 20.0,
         Mark::Sky(..) => 17.0,
+        Mark::App(..) => 16.0,
+        Mark::Square => 10.0,
     }
 }
 

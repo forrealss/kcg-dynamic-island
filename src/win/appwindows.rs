@@ -19,7 +19,7 @@ fn h(hwnd: isize) -> HWND {
     HWND(hwnd as *mut _)
 }
 
-fn each(mut f: impl FnMut(HWND) -> bool) {
+pub fn each(mut f: impl FnMut(HWND) -> bool) {
     extern "system" fn next(hwnd: HWND, l: LPARAM) -> BOOL {
         let f = unsafe { &mut *(l.0 as *mut &mut dyn FnMut(HWND) -> bool) };
         f(hwnd).into()
@@ -112,6 +112,10 @@ pub fn shown(hwnd: isize) -> bool {
 }
 pub fn topmost(hwnd: isize) -> bool {
     extended(hwnd).contains(WS_EX_TOPMOST)
+}
+/// Jendela kecil yang melayang di atas semuanya dan tidak masuk taskbar.
+pub fn floating(hwnd: isize) -> bool {
+    extended(hwnd).contains(WS_EX_TOPMOST | WS_EX_TOOLWINDOW)
 }
 pub fn set_topmost(hwnd: isize, on: bool) {
     let _ = unsafe { SetWindowPos(h(hwnd), Some(if on { HWND_TOPMOST } else { HWND_NOTOPMOST }), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) };

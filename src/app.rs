@@ -2562,6 +2562,13 @@ fn photos(folder: PathBuf, to: &Path) -> crate::gfx::Result<()> {
     }
     (a.set.theme, a.set.bar_color) = (NotchTheme::Dark, String::new());
     a.th = Theme::of(&a.set, false);
+    for (muted, name) in [(false, "bar-panggilan"), (true, "bar-panggilan-mati")] {
+        a.with::<parts::calls::Calls>(|c, _| c.sample(muted));
+        if let Some(s) = parts::bar::Bar::photo(&mut a) {
+            let _ = std::fs::write(to.join(format!("{name}.bmp")), bmp(&s));
+        }
+    }
+    a.with::<parts::calls::Calls>(|c, _| c.now = Default::default());
     {
         use crate::settings::{LyricsBack as Back, LyricsInk as Ink};
         a.sample();
@@ -2872,6 +2879,10 @@ impl App {
         let mut a = App::quiet(folder).unwrap();
         a.set.alert_volume = 0;
         a
+    }
+    /// Pesan singkat yang sedang tampil.
+    pub fn told(&self) -> Option<&Hud> {
+        self.hud.as_ref().map(|h| &h.0)
     }
     /// Gaya kaca dengan gambar buatan, supaya wallpaper pemilik komputernya tidak ikut terfoto.
     pub fn sample_glass(&mut self) {

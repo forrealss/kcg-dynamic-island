@@ -18,6 +18,7 @@ use crate::{
         appbar::AppBar,
         appwindows,
         layer::{Layer, Level},
+        live,
         window::{self, Monitor, Pane},
     },
 };
@@ -117,9 +118,15 @@ impl View {
         (self.left.grid, self.right.grid) = (self.monitor.dpi, self.monitor.dpi);
         self.left.set(left, tall, tall);
         self.right.set(right, tall, tall);
+        self.right.signs = s.bar_calls;
         self.left.arrange(a);
-        self.right.arrange(a);
+        self.arrange_right(a);
         self.stale = true;
+    }
+    /// Deretan kanan, yang tandanya tidak boleh masuk ke tempat notch.
+    fn arrange_right(&mut self, a: &mut App) -> bool {
+        self.right.room = self.most(a).1;
+        self.right.arrange(a)
     }
     fn locate(&mut self, a: &App, again: bool) {
         // Bila boleh menghilang, jendela maksimal harus bisa memakai tempatnya.
@@ -305,7 +312,7 @@ impl Part for Bar {
             if glass {
                 v.dress(a);
             } else if fresh || second {
-                let changed = v.left.arrange(a) | v.right.arrange(a);
+                let changed = v.left.arrange(a) | v.arrange_right(a);
                 v.stale |= changed;
             }
             if fresh || second {
@@ -344,7 +351,7 @@ impl Part for Bar {
         }
         let look = |s: &Settings| {
             let bar = (s.bar_on, s.bar_all_screens, s.bar_left.clone(), s.bar_right.clone(), s.bar_height, s.bar_material, s.bar_color.clone(), s.bar_opacity);
-            let hide = (s.bar_auto_hide, s.bar_hide_maximized, s.bar_date, s.bar_seconds, s.bar_battery_percent, s.theme, s.accent.clone());
+            let hide = (s.bar_auto_hide, s.bar_hide_maximized, s.bar_date, s.bar_seconds, (s.bar_battery_percent, s.bar_calls), s.theme, s.accent.clone());
             (bar, hide, s.start_logo, s.start_image.clone(), s.clock, s.language)
         };
         if self.on != a.set.bar_on || look(before) != look(&a.set) {
@@ -381,6 +388,10 @@ impl Part for Bar {
         r.toggle("Persentase baterai", s.bar_battery_percent, |s, v| s.bar_battery_percent = v);
         r.toggle("Tanggal di sebelah jam", s.bar_date, |s, v| s.bar_date = v);
         r.toggle("Jam menampilkan detik", s.bar_seconds, |s, v| s.bar_seconds = v);
+        if live::ABLE {
+            r.toggle("Tanda mic, kamera, dan panggilan", s.bar_calls, |s, v| s.bar_calls = v);
+            r.note("Hijau berarti sedang dipakai aplikasi lain. Klik mic untuk mematikannya, telepon untuk mengakhiri panggilan, dan kotak merah untuk berhenti membagikan layar. KCG Notch hanya melihat aplikasi mana yang memakainya, tanpa merekam apa pun.");
+        }
         // Isi yang belum dipakai di sisi mana pun bisa ditambahkan ke tiap sisi.
         let free: Vec<BarItem> = BarItem::ALL.iter().copied().filter(|i| !s.bar_left.contains(i) && !s.bar_right.contains(i)).collect();
         for (title, items, list, remove, add) in [
@@ -450,6 +461,46 @@ impl Bar {
 mod tests {
     use super::*;
     use crate::Page;
+
+    #[test]
+    fn tanda_panggilan_bisa_ditekan_dan_tidak_pernah_terpotong() {
+        use crate::{parts::calls::{Calls, Sign}, win::live::Ask};
+        crate::parts::trial("bar-panggilan", |a| {
+            let (to, from) = std::sync::mpsc::channel();
+            // Layar kecil dengan semua ikon yang mungkin dipasang.
+            a.set.bar_right = vec![BarItem::Weather, BarItem::Cpu, BarItem::Ram, BarItem::Tray, BarItem::Wifi, BarItem::Volume, BarItem::Search, BarItem::Control, BarItem::Clock];
+            let mut v = View::new(Monitor { device: "uji".into(), w: 1024, h: 768, work: (0, 0, 1024, 768), dpi: 1.5, ..Default::default() }).unwrap();
+            v.dress(a);
+            let (plain, room) = (v.right.width(), v.most(a).1);
+            assert!(v.right.sign_at(Sign::Mic).is_none());
+            a.with::<Calls>(|c, _| {
+                c.sample(false);
+                c.listen_with(to);
+            });
+            assert!(v.arrange_right(a) && v.right.width() <= room && plain + 100.0 > room, "{plain} {} {room}", v.right.width());
+            assert!(v.right.middle_of(BarItem::Clock).is_some(), "jamnya tetap ada");
+            let press = |a: &mut App, v: &mut View, s: Sign| {
+                let (x, y) = v.right.sign_at(s).unwrap();
+                let (x, y) = (((v.wide() - SIDE - v.right.width() + x) * 1.5) as i32, (y * 1.5) as i32);
+                v.input(a, Pane::Down(x, y), 0.0);
+                v.input(a, Pane::Up(x, y), 0.0);
+                a.run_soon();
+            };
+            for s in [Sign::Share, Sign::Call, Sign::Mic] {
+                press(a, &mut v, s);
+                let Ok(Ask::Stop(asked)) = from.try_recv() else { panic!("{s:?} tidak menghentikan apa pun") };
+                let want = match s {
+                    Sign::Share => matches!(asked, crate::win::live::Stop::Share(_)),
+                    Sign::Call => matches!(asked, crate::win::live::Stop::Call(_)),
+                    _ => matches!(asked, crate::win::live::Stop::Mic(true)),
+                };
+                assert!(want, "{s:?}: {asked:?}");
+            }
+            press(a, &mut v, Sign::Camera);
+            assert!(a.flyout_open() && from.try_recv().is_err(), "kamera hanya membuka menunya");
+            a.close_flyout(false);
+        });
+    }
 
     #[test]
     fn ikon_cari_membuka_spotlight_dan_menariknya_membuka_pusat_kontrol() {

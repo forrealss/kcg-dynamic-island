@@ -118,6 +118,23 @@ impl Drop for Query {
     }
 }
 
+/// Proses yang sedang menyandikan video dengan GPU, misalnya untuk membagikan layar.
+pub struct Encoders(Query, isize);
+impl Encoders {
+    pub fn new() -> Encoders {
+        let q = Query::open();
+        let engines = q.add(w!(r"\GPU Engine(*engtype_VideoEncode)\Utilization Percentage"));
+        Encoders(q, engines)
+    }
+    /// Dihitung sejak pembacaan sebelumnya, jadi yang pertama selalu kosong.
+    pub fn read(&mut self) -> Vec<u32> {
+        if self.1 == 0 || !self.0.collect() {
+            return vec![];
+        }
+        values(self.1).into_iter().filter(|v| v.1 > 0.1).filter_map(|v| v.0.split('_').nth(1)?.parse().ok()).collect()
+    }
+}
+
 /// Nama dan angka tiap bagian sebuah penghitung.
 fn values(counter: isize) -> Vec<(String, f64)> {
     // Pecahan, tanpa batas 100%: prosesor yang sedang ngebut melewatinya.
@@ -380,7 +397,7 @@ impl ProcessLoad {
     }
 }
 
-fn path_of(process: u32) -> String {
+pub fn path_of(process: u32) -> String {
     unsafe {
         let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) else { return String::new() };
         let (mut text, mut length) = ([0u16; 1024], 1024);

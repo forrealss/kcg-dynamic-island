@@ -15,6 +15,7 @@ pub mod http;
 pub mod icons;
 pub mod images;
 pub mod keyboards;
+pub mod live;
 pub mod media;
 pub mod net;
 pub mod notices;

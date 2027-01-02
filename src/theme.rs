@@ -37,6 +37,8 @@ impl Color {
 pub const RED: Color = rgb(0xFF453A);
 pub const DEEP_RED: Color = rgb(0xC4271D);
 pub const BLUE: Color = rgb(0x0A84FF);
+/// Mic atau kamera sedang dipakai, hijau yang sama dengan tandanya di ponsel.
+pub const GREEN: Color = rgb(0x30D158);
 pub const WHITE: Color = rgb(0xFFFFFF);
 pub const BLACK: Color = rgb(0);
 pub const ORANGE: Color = rgb(0xFF9F0A);

@@ -6,6 +6,7 @@
 pub mod backup;
 pub mod bar;
 pub mod calendar;
+pub mod calls;
 pub mod capture;
 pub mod chat;
 pub mod coding;
@@ -195,6 +196,7 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(spotlight::Spotlight::default())),
         Some(Box::new(search::Search::default())),
         Some(Box::new(start::Start::default())),
+        Some(Box::new(calls::Calls::default())),
         Some(Box::new(bar::Bar::default())),
         Some(Box::new(lyric::Lyric::default())),
         Some(Box::new(wallpaper::Wallpaper::new(store.0.clone()))),

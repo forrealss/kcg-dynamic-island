@@ -14,6 +14,7 @@ pub mod http;
 pub mod images;
 pub mod keys;
 pub mod layer;
+pub mod live;
 pub mod media;
 pub mod pane;
 pub mod plain;

@@ -491,6 +491,8 @@ pub struct Settings {
     pub bar_date: bool,
     pub bar_seconds: bool,
     pub bar_battery_percent: bool,
+    /// Tanda mic, kamera, panggilan, dan layar yang dibagikan.
+    pub bar_calls: bool,
     pub stage_on: bool,
     pub stage_side: StageSide,
     pub stage_count: i32,
@@ -751,6 +753,7 @@ impl Default for Settings {
             bar_date: true,
             bar_seconds: false,
             bar_battery_percent: true,
+            bar_calls: true,
             stage_on: false,
             stage_side: StageSide::Left,
             stage_count: 4,
