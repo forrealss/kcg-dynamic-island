@@ -186,7 +186,7 @@ Ada juga **bar atas** dengan nama dan menu aplikasi, ikon sistem, serta jam.
 | Mic hijau | mic dimatikan di Windows, jadi tidak ada aplikasi yang mendengar; tandanya menjadi merah dan tercoret |
 | Kamera hijau | melihat aplikasi mana yang memakainya |
 
-Menghentikannya berarti menekan tombol milik aplikasinya sendiri. Klik kanan tandanya untuk pilihan lain, termasuk menutup aplikasinya. Semuanya bisa dimatikan di **Pengaturan → Bar atas**.
+Menghentikannya berarti menekan tombol milik aplikasinya sendiri. Klik kanan tandanya untuk pilihan lain, termasuk menutup aplikasinya. Bar yang bersembunyi ikut muncul sebentar setiap kali ada tanda baru. Semuanya bisa dimatikan di **Pengaturan → Bar atas**.
 
 Lainnya: tangkapan layar (daerah, layar penuh, atau menyalin teksnya), pratinjau berkas dengan tombol spasi, indikator volume dan kecerahan, serta pintasan keyboard yang bisa direkam ulang.
 

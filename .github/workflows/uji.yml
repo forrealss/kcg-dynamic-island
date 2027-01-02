@@ -44,6 +44,35 @@ jobs:
         env:
           BATAS: 25000
         run: uji/foto.sh foto atur - 2 640 21
+      # Chrome dan Edge membagikan layarnya sungguhan, lalu dihentikan dari tanda di bar atas.
+      - name: Tanda berbagi layar
+        if: ${{ !cancelled() }}
+        run: uji/lapor.sh "Tanda di bar atas" pwsh -NoProfile -File uji/siaran.ps1 target/release/kcgnotch.exe foto
+      - name: Foto tandanya
+        if: ${{ !cancelled() }}
+        env:
+          BATAS: 20000
+        run: uji/foto.sh foto tanda 1024x120 1 1024 31
+
+  # Windows Server tidak mendukung Night light, jadi ubinnya dicoba di Windows 11.
+  windows-11:
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pasang Rust
+        run: rustup toolchain install
+      - name: Bangun
+        run: cargo build --release --locked
+      - name: Cahaya malam
+        run: uji/lapor.sh "Cahaya malam di Windows 11" pwsh -NoProfile -File uji/malam.ps1 target/release/kcgnotch.exe foto
 
   linux:
     runs-on: ubuntu-24.04

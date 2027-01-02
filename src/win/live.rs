@@ -17,7 +17,7 @@ use windows::{
         Foundation::{CloseHandle, HWND, PROPERTYKEY, RECT},
         Media::{
             Audio::{Endpoints::*, *},
-            MediaFoundation::{IMFSensorActivitiesReport, IMFSensorActivitiesReportCallback, IMFSensorActivitiesReportCallback_Impl, IMFSensorActivityMonitor, MF_VERSION, MFCreateSensorActivityMonitor, MFSTARTUP_LITE, MFStartup},
+            MediaFoundation::{IMFSensorActivitiesReport, IMFSensorActivitiesReportCallback, IMFSensorActivitiesReportCallback_Impl, IMFSensorActivityMonitor, MF_VERSION, MFCreateSensorActivityMonitor, MFSTARTUP_LITE, MFShutdown, MFStartup},
         },
         System::{
             Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
@@ -394,7 +394,7 @@ struct Watch {
     ear: IAudioSessionNotification,
     mics: Vec<Mic>,
     camera: Vec<u32>,
-    _monitor: Option<IMFSensorActivityMonitor>,
+    monitor: Option<IMFSensorActivityMonitor>,
     /// Berkas aplikasi tiap proses yang sedang dipantau, dan nama tiap aplikasinya.
     hosts: HashMap<u32, String>,
     names: HashMap<String, String>,
@@ -419,7 +419,7 @@ impl Watch {
             let _ = all.RegisterEndpointNotificationCallback(&ear.cast::<IMMNotificationClient>()?);
             let eye: IMFSensorActivitiesReportCallback = Eye(to).into();
             let monitor = MFStartup(MF_VERSION, MFSTARTUP_LITE).and_then(|_| MFCreateSensorActivityMonitor(&eye)).and_then(|m| m.Start().map(|_| m)).ok();
-            Ok(Watch { all, ear, mics: vec![], camera: vec![], _monitor: monitor, hosts: HashMap::new(), names: HashMap::new(), encoders: None, buttons: None, asked: None, call: None, own: None, sought: None, alive: None })
+            Ok(Watch { all, ear, mics: vec![], camera: vec![], monitor, hosts: HashMap::new(), names: HashMap::new(), encoders: None, buttons: None, asked: None, call: None, own: None, sought: None, alive: None })
         }
     }
     fn listen(&mut self) {
@@ -555,6 +555,21 @@ impl Watch {
     }
 }
 
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.mics.clear();
+        unsafe {
+            if let Ok(e) = self.ear.cast::<IMMNotificationClient>() {
+                let _ = self.all.UnregisterEndpointNotificationCallback(&e);
+            }
+            if let Some(m) = self.monitor.take() {
+                let _ = m.Stop();
+            }
+            let _ = MFShutdown();
+        }
+    }
+}
+
 /// Mulai memantau sampai diminta berhenti. Yang berganti dikabarkan lewat `link`.
 pub fn watch(link: Link) -> Sender<Ask> {
     let (to, from) = channel();
@@ -625,7 +640,7 @@ mod tests {
         println!("sebelum: {}", memory());
         let (to, from) = channel();
         let mut w = Watch::new(to).unwrap();
-        println!("pemantau kamera: {}, {}", w._monitor.is_some(), memory());
+        println!("pemantau kamera: {}, {}", w.monitor.is_some(), memory());
         let time = Instant::now();
         w.listen();
         println!("{} mic, {:?}", w.mics.len(), time.elapsed());

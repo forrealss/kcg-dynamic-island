@@ -62,8 +62,9 @@ foreach ($w in $browser) {
         Test-Lulus "tandanya hilang lagi ($n)" (Wait-Sampai { -not (Get-Merah) } 10)
     }
     $env:KCGNOTCH_BROWSER = $w.Jalur
-    cargo test --locked -- --ignored --exact win::live::tests::panggilan_di_browser_bisa_diakhiri 2>&1 | Select-String '^test ' | Select-Object -First 1
-    Test-Lulus "panggilan di halamannya diakhiri, dengan tombol yang benar ($n)" ($LASTEXITCODE -eq 0 -and (& $milik) -match 'panggilan berakhir')
+    $hasil = cargo test --locked -- --ignored --exact win::live::tests::panggilan_di_browser_bisa_diakhiri 2>&1; $kode = $LASTEXITCODE
+    if ($kode) { $hasil | Select-Object -Last 12 }
+    Test-Lulus "panggilan di halamannya diakhiri, dengan tombol yang benar ($n)" ($kode -eq 0 -and (& $milik) -match 'panggilan berakhir')
     Get-Process $w.Proses -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 2
 }
 $p.Refresh(); $awal = $p.TotalProcessorTime; Start-Sleep 8; $p.Refresh()
