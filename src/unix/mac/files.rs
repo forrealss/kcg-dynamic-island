@@ -8,8 +8,7 @@ use std::{
     sync::mpsc::{Sender, channel},
 };
 
-/// Jawaban untuk fitur yang meminta: yang dicari, dan alamat lengkap berkasnya.
-pub struct Found(pub String, pub Vec<String>);
+pub use crate::shared::files::Found;
 
 /// Hasil terbanyak yang alamatnya diperiksa; sisanya sudah terlalu lama tidak diubah.
 const MOST: isize = 600;
@@ -24,7 +23,7 @@ pub fn start(link: Link, owner: &'static str, limit: usize) -> Sender<String> {
                 query = newer;
             }
             let found = autoreleasepool(|_| find(&query, &home, limit));
-            link.send(News::Part(owner, Box::new(Found(query, found))));
+            link.send(News::Part(owner, Box::new(Found::new(query, found))));
         }
     });
     to

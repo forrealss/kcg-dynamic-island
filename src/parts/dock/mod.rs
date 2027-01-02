@@ -97,16 +97,11 @@ fn entries(a: &App) -> Vec<Entry> {
 }
 
 impl App {
-    /// Titik tengah tombol Mulai sebagai bagian dari lebar layar ini; None bila tidak ada.
-    pub fn dock_start(&self, device: &str) -> Option<f32> {
-        let w = self.part::<Dock>()?.windows.iter().find(|w| w.device() == device)?;
-        w.tiles.iter().find(|t| t.kind() == DockKind::Start && !t.leaving).map(|t| w.center_of(t.id))
-    }
     /// Semua jendela menurut urutan isi Dock.
     pub fn dock_order(&self) -> Vec<isize> {
         entries(self).into_iter().filter_map(|e| e.1).flat_map(|r| r.windows).map(|w| w.hwnd).collect()
     }
-    /// Menyeret aplikasi dengan mouse, misalnya dari Menu Mulai. Dilepas di atas Dock berarti disematkan.
+    /// Menyeret aplikasi dengan mouse, misalnya dari Spotlight. Dilepas di atas Dock berarti disematkan.
     pub fn carry_app(&mut self, name: &str, target: &str) {
         let app = (name.to_owned(), target.to_owned());
         self.with::<Dock>(|d, _| d.carried = Some(app));

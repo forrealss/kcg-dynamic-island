@@ -182,6 +182,18 @@ impl App {
             a.input(input);
         });
     }
+    /// Menu klik kanan kolom ketik di jendela milik sebuah fitur. Tombol yang dipilih dikirim sebagai perintah `call`, untuk `board_clip`.
+    pub fn board_edit_menu(&mut self, board: &mut Board, view: View, th: Theme, (x, y): (i32, i32), (name, what): (&'static str, &'static str)) {
+        let copies = self.on_board(board, view, |a| {
+            let m = a.at(x as f32, y as f32);
+            a.hits.iter().rev().find(|h| h.area.has(m)).and_then(|h| if let Act::Focus(id) = h.act { Some(id) } else { None }).is_some_and(|id| a.aim_menu(id, m))
+        });
+        self.open_edit_menu(th, copies, move |a, k| a.order((name, what, k.0 as i64)));
+    }
+    /// Menyalin, memotong, atau menempel di kolom ketik jendela milik sebuah fitur.
+    pub fn board_clip(&mut self, board: &mut Board, view: View, k: VIRTUAL_KEY) {
+        self.on_board(board, view, |a| a.clip_field(k));
+    }
     /// Bentuk kursor di titik ini, menurut yang terakhir digambar di sana.
     pub(super) fn cursor_at(&self, m: (f32, f32)) -> window::Shape {
         match self.hits.iter().rposition(|h| h.area.has(m)).map(|i| (i, &self.hits[i].act)) {
@@ -247,7 +259,6 @@ impl App {
                 };
                 4.0 * unit + 3.0 * 8.0 + 32.0
             }
-            Page::Search => 460.0,
             _ => PANEL_WIDTH,
         }
     }

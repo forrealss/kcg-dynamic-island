@@ -9,8 +9,7 @@ use windows::{
     core::{HSTRING, IUnknown, Interface, Result, w},
 };
 
-/// Jawaban untuk fitur yang meminta: yang dicari, dan alamat lengkap berkasnya.
-pub struct Found(pub String, pub Vec<String>);
+pub use crate::shared::files::Found;
 
 /// Memulai pencari. Yang dikirim ke sini dicari satu per satu; hanya yang terakhir bila menumpuk. Selesai saat pengirimnya dibuang.
 pub fn start(link: Link, owner: &'static str, limit: usize) -> Sender<String> {
@@ -33,7 +32,7 @@ pub fn start(link: Link, owner: &'static str, limit: usize) -> Sender<String> {
                     vec![]
                 }
             };
-            link.send(News::Part(owner, Box::new(Found(query, found))));
+            link.send(News::Part(owner, Box::new(Found::new(query, found))));
         }
         drop(index);
         unsafe { CoUninitialize() };

@@ -15,9 +15,9 @@ for awal in "$@"; do
 done
 [ "$n" -gt 100 ] || exit 0
 jajar lembar/*.png -tile "${kolom}x" -geometry +4+4 -background '#303030' lembar.png
-# Satu langkah memuat paling banyak 29 potong; seluruh pekerjaannya 50.
+# Satu langkah memuat paling banyak 29 potong; seluruh pekerjaannya 50, jadi yang mengirim tiga lembar memperkecil BATAS-nya.
 for mutu in 60 45 35 25 15 8; do
   gambar lembar.png -quality $mutu lembar.webp
-  [ "$(wc -c < lembar.webp)" -lt 55000 ] && break
+  [ "$(wc -c < lembar.webp)" -lt "${BATAS:-55000}" ] && break
 done
 base64 < lembar.webp | tr -d '\n' | perl "$sini/kirim.pl" "foto $nama"

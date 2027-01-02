@@ -185,7 +185,11 @@ pub fn split(m: &Monitor) -> bool {
 }
 
 pub fn foreground() -> Handle {
-    Handle(side().and_then(|x| x.number(x.root, "_NET_ACTIVE_WINDOW")).unwrap_or(0) as isize)
+    let Some(x) = side() else { return Handle(0) };
+    // Jendela sendiri yang berjenis dock tidak selalu dilaporkan pengelola jendela sebagai yang aktif, walau menerima ketikan.
+    let typed = x.conn.get_input_focus().ok().and_then(|c| c.reply().ok()).map_or(0, |r| r.focus);
+    let own = typed > 1 && x.number(typed, "_NET_WM_PID") == Some(std::process::id());
+    Handle(if own { typed } else { x.number(x.root, "_NET_ACTIVE_WINDOW").unwrap_or(0) } as isize)
 }
 pub fn activate(window: Handle) {
     if let Some(x) = side().filter(|_| !window.is_invalid()) {

@@ -60,9 +60,6 @@ choices! {
     DockHiding { Never, WhenCovered, Always }
     DockSystem { Off, Wide, Always }
     StartLogo { Lekuk, Windows, Grid, Image }
-    StartStyle { Classic, Drawer }
-    StartPlace { Auto, Left, Center, Right }
-    StartSize { Small, Medium, Large }
     BarItem { Logo, AppName, Search, Assistant, Weather, Cpu, Ram, Network, Tray, Language, Bluetooth, Wifi, Volume, Battery, Notifications, Control, Clock, Temperature, Gpu, Fan }
     StageSide { Left, Right }
     HotkeyAction { PinNotch, AskAi, Capture, CaptureFull, CaptureArea, Search, ControlCenter, Launcher, Shelf, PowerMenu, LockScreen, Prompter, ReadText, Translate, Today, LyricsLock }
@@ -476,9 +473,7 @@ pub struct Settings {
     pub dock_icon_folder: String,
     pub start_logo: StartLogo,
     pub start_image: String,
-    pub start_style: StartStyle,
-    pub start_place: StartPlace,
-    pub start_size: StartSize,
+    /// Tombol Windows membuka Spotlight, bukan Menu Mulai Windows.
     pub start_windows_key: bool,
     pub start_pins: Vec<DockItem>,
     pub start_seeded: bool,
@@ -740,9 +735,6 @@ impl Default for Settings {
             dock_icon_folder: String::new(),
             start_logo: StartLogo::Lekuk,
             start_image: String::new(),
-            start_style: StartStyle::Classic,
-            start_place: StartPlace::Auto,
-            start_size: StartSize::Medium,
             start_windows_key: false,
             start_pins: vec![],
             start_seeded: false,

@@ -177,6 +177,26 @@ impl Pieces {
     }
 }
 
+/// Pembaca lamanya saja: "10 menit", "1 jam 30 menit", atau angka polos yang dibaca sebagai menit.
+pub struct Length {
+    pub code: &'static str,
+    pieces: Pieces,
+    shape: Regex,
+}
+impl Length {
+    pub fn new(code: &'static str) -> Length {
+        let pieces = Pieces::new(Words::of(code));
+        Length { code, shape: new(format!("^{}$", pieces.length)), pieces }
+    }
+    /// Dalam milidetik, paling lama sehari.
+    pub fn read(&self, s: &str) -> Option<i64> {
+        let text = prepare(s);
+        let read = self.shape.find(&text).map(|m| self.pieces.read_length(&text, &m)).filter(|l| l.0 == 0).map(|l| l.1);
+        let minutes = read.or_else(|| text.iter().all(char::is_ascii_digit).then(|| string(&text).parse().ok()).flatten())?;
+        (minutes > 0.0 && minutes <= 1440.0).then_some((minutes * 60_000.0).round() as i64)
+    }
+}
+
 impl Grammar {
     pub fn new(code: &'static str, habits: Habits) -> Grammar {
         let words = Pieces::new(Words::of(code));

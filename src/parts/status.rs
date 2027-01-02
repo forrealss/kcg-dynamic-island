@@ -13,7 +13,6 @@ use super::{
     load, marks,
     running::Running,
     sensor::Sensors,
-    start,
 };
 use crate::{
     Act, Page,
@@ -541,13 +540,11 @@ impl Strip {
                 match self.cells[i].item {
                     // Roda mouse langsung mengubah volume, seperti di taskbar.
                     BarItem::Volume => a.set_volume(a.volume.unwrap_or(0.0) + if by > 0.0 { 0.02 } else { -0.02 }),
-                    item if !self.above && self.page_of(item).is_some() => {
+                    BarItem::Control | BarItem::Wifi | BarItem::Bluetooth if !self.above => {
                         if by > 0.0 {
                             a.close_shade(false, now);
-                        } else if let Some(page) = self.page_of(item)
-                            && a.shade_page() != Some(page)
-                        {
-                            a.toggle_shade(page, &here.monitor, here.bar, Some(self.middle(here, i)), now);
+                        } else if a.shade_page() != Some(Page::Control) {
+                            a.toggle_shade(Page::Control, &here.monitor, here.bar, Some(self.middle(here, i)), now);
                         }
                     }
                     _ => return false,
@@ -558,20 +555,11 @@ impl Strip {
         }
     }
 
-    /// Panel yang turun dari ikon ini saat ditarik atau digulir.
-    fn page_of(&self, item: BarItem) -> Option<Page> {
-        match item {
-            BarItem::Search => Some(Page::Search),
-            BarItem::Control | BarItem::Wifi | BarItem::Bluetooth => Some(Page::Control),
-            _ => None,
-        }
-    }
-    /// Ikonnya ditarik ke bawah seperti di ponsel: panelnya mengikuti mouse.
+    /// Ikonnya ditarik ke bawah seperti di ponsel: Pusat Kontrol mengikuti mouse.
     fn pull(&mut self, a: &mut App, here: &Here, at: (f32, f32), now: f64) -> bool {
         let Some(from) = self.press.filter(|_| !self.above) else { return false };
         let (dx, dy) = (at.0 - from.0, at.1 - from.1);
-        let page = self.down.filter(|i| self.cells[*i].item == BarItem::Search).map_or(Page::Control, |_| Page::Search);
-        if !self.pulling && (dy < 8.0 || dy < dx.abs() || a.shade_page() == Some(page)) {
+        if !self.pulling && (dy < 8.0 || dy < dx.abs() || a.shade_page() == Some(Page::Control)) {
             return false;
         }
         if !std::mem::replace(&mut self.pulling, true) {
@@ -580,21 +568,18 @@ impl Strip {
         // Yang ditarik tidak ikut dihitung sebagai klik.
         self.down = None;
         let x = here.left as f32 / here.monitor.dpi - here.monitor.left as f32 / here.monitor.dpi + from.0;
-        a.pull_shade(page, &here.monitor, here.bar, Some(x), dy.max(0.0), now);
+        a.pull_shade(Page::Control, &here.monitor, here.bar, Some(x), dy.max(0.0), now);
         true
     }
 
     fn click(&mut self, a: &mut App, here: &Here, i: usize, now: f64) {
         let c = self.cells[i].clone();
         use BarItem::*;
-        if !self.above && !matches!(c.item, Control | Wifi | Bluetooth | Search | Assistant | Notifications | Clock | Weather) {
+        if !self.above && !matches!(c.item, Control | Wifi | Bluetooth | Assistant | Notifications | Clock | Weather) {
             a.close_shade(false, now);
         }
         match c.item {
-            Logo => {
-                let center = self.middle(here, i) * here.monitor.dpi / here.monitor.w.max(1) as f32;
-                a.toggle_start(Some(start::Anchor { device: here.monitor.device.clone(), center, from_top: !self.above }));
-            }
+            Logo | Search => a.toggle_spotlight(),
             AppName => match c.menu {
                 Some((at, entry)) => {
                     let active = a.part::<Running>().map_or(0, Running::active);
@@ -602,7 +587,6 @@ impl Strip {
                 }
                 None => self.window_menu(a, here, i),
             },
-            Search => self.show(a, here, i, Page::Search, now),
             Assistant => self.show(a, here, i, Page::Chat, now),
             Notifications => self.show(a, here, i, Page::Notifications, now),
             Weather => self.show(a, here, i, Page::Weather, now),

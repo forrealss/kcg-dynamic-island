@@ -34,9 +34,6 @@ pub fn screenshots() -> String {
     let pictures = known(&FOLDERID_Pictures);
     format!("{}\\Screenshots", if pictures.is_empty() { "C:" } else { &pictures })
 }
-pub fn documents() -> String {
-    known(&FOLDERID_Documents)
-}
 
 /// SID pengguna ini; nama folder miliknya di dalam Tempat Sampah.
 fn sid() -> Result<String> {

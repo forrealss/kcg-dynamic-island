@@ -40,6 +40,13 @@ layar foto:02-tertutup ke:720,44 tunggu:1.6 foto:03-terbuka
 cek "terbuka saat ditunjuk" '[ "$(tinggi)" -gt 150 ]'
 layar ke:500,54 klik tunggu:0.8 foto:04-halaman ke:564,54 klik tunggu:0.8 ketik:12x12 tunggu:1.2 foto:05-cari tombol:Escape tunggu:0.5 tombol:Escape ke:720,700 tunggu:1.5 foto:06-tertutup
 cek "tertutup saat ditinggalkan" '[ "$(tinggi)" -lt 150 ]'
+# Pintasan global hanya terdengar selama jendela XWayland yang dipakai, jadi kolom di notch ditunjuk lebih dulu. Shift menghangatkan
+# keyboard tiruannya, yang tombol pertamanya selalu hilang.
+spotlight() { xwininfo -root -tree | sed -n 's/^ *\(0x[0-9a-f]*\) "Spotlight".*/\1/p' | while read -r w; do xwininfo -id "$w" | grep -q IsViewable && echo "$w"; done | head -1; }
+layar ke:720,44 tunggu:1.6 ke:564,54 klik tunggu:0.8 tombol:Shift_L tunggu:0.3 tombol:Control_L+Alt_L+f tunggu:1.5 foto:07-spotlight
+cek "pintasan global membuka Spotlight" '[ -n "$(spotlight)" ]'
+layar ketik:todo tombol:space ketik:beli tunggu:1 foto:08-spotlight-hasil tombol:Return tunggu:1
+cek "ketikannya sampai ke Spotlight, dan menutup sesudahnya" 'grep -q "\"Beli\"" "$data/tugas.json" && [ -z "$(spotlight)" ]'
 cek "masih jalan" hidup
 xprop -root _NET_WORKAREA _NET_SUPPORTING_WM_CHECK 2> /dev/null
 cat "$data/galat.txt" 2> /dev/null | head -20

@@ -9,6 +9,7 @@ pub mod capture;
 pub mod clip;
 pub mod drop;
 pub mod fans;
+pub mod files;
 pub mod film;
 pub mod http;
 pub mod icons;

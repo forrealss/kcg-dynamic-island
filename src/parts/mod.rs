@@ -13,6 +13,7 @@ pub mod color;
 pub mod desk;
 pub mod dock;
 pub mod dock_icons;
+pub mod find;
 pub mod fluent;
 pub mod flyout;
 pub mod glass;
@@ -37,6 +38,7 @@ pub mod search;
 pub mod sensor;
 pub mod sharing;
 pub mod shelf;
+pub mod spotlight;
 pub mod stack;
 pub mod stage;
 pub mod standby;
@@ -187,8 +189,10 @@ pub fn all(store: &crate::settings::Store) -> Vec<Option<Box<dyn Part>>> {
         Some(Box::new(watch::Watch::default())),
         Some(Box::new(notices::Notices::default())),
         Some(Box::new(shelf::Shelf::default())),
-        // Keduanya mengisi bagian "Tangkapan dan pencarian", menurut urutan ini.
+        Some(Box::new(find::Finder::default())),
+        // Ketiganya mengisi bagian "Tangkapan dan pencarian", menurut urutan ini.
         Some(Box::new(capture::Capture::default())),
+        Some(Box::new(spotlight::Spotlight::default())),
         Some(Box::new(search::Search::default())),
         Some(Box::new(start::Start::default())),
         Some(Box::new(bar::Bar::default())),
@@ -415,11 +419,6 @@ pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str), save: &dyn Fn(&crate::
         a.with::<search::Search>(|s, a| s.sample(a, text));
         shot(a, &format!("cari-{name}"));
     }
-    // Selebar panel di bar atas.
-    a.with::<search::Search>(|s, a| {
-        s.sample(a, "kal");
-        alone(s, a, 460.0, None, &|s| save(s, "cari-sempit"));
-    });
     for (style, name, mice) in [(ShelfStyle::Bento, "bento", [(100.0, 145.0), (440.0, 60.0)]), (ShelfStyle::Classic, "klasik", [(60.0, 60.0), (500.0, 60.0)])] {
         a.set.shelf_style = style;
         for (i, mouse) in mice.into_iter().enumerate() {
@@ -469,6 +468,7 @@ pub fn photos(a: &mut App, shot: &dyn Fn(&mut App, &str), save: &dyn Fn(&crate::
         shot(a, &format!("peringatan-{name}"));
         a.alert = None;
     }
+    spotlight::tests::photos(a, save);
     capture::photos(a, save);
     preview::photos(a, save);
     backup::photos(a, shot, save);

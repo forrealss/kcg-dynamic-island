@@ -9,10 +9,7 @@ use crate::{
         shelf,
     },
     lang::{f, t},
-    parts::{
-        running::{Running, RunningApp},
-        start,
-    },
+    parts::running::{Running, RunningApp},
     settings::{DockItem, DockKind},
     win::{
         appwindows, apps, media, places,
@@ -41,8 +38,7 @@ pub fn click(a: &mut App, shared: &mut Shared, w: &mut Window, id: u64, new: boo
     let (Some(tile), now) = (w.tile(id).cloned(), a.now()) else { return };
     match tile.kind() {
         DockKind::Separator => {}
-        DockKind::Start => a.toggle_start(Some(start::Anchor { device: w.device().into(), center: w.center_of(id), from_top: false })),
-        DockKind::Search => a.open_page(Page::Search, now),
+        DockKind::Start | DockKind::Search => a.toggle_spotlight(),
         DockKind::Control => a.open_page(Page::Control, now),
         DockKind::Notes => a.open_page(Page::Notes, now),
         DockKind::Player if a.track.is_none() => a.open_page(Page::Music, now),
@@ -251,7 +247,7 @@ pub fn drop_files(a: &mut App, w: &Window, id: Option<u64>, files: Vec<String>) 
     });
 }
 
-/// Menyematkan aplikasi ini di Dock, misalnya dari Menu Mulai.
+/// Menyematkan aplikasi ini di Dock, misalnya dari Spotlight.
 pub fn pin_to_dock(a: &mut App, name: &str, target: &str, _path: &str) {
     add(a, vec![DockItem::app(name, target)]);
 }

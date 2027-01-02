@@ -152,7 +152,7 @@ impl View {
         let (x, y) = window::cursor();
         let (m, shared) = (&self.monitor, self.shared(a));
         let here = x >= m.left && x < m.left + m.w;
-        let hold = a.flyout_open() || a.menu_open() || a.load_on(&m.device) || a.shade_on(&m.device) || a.start_on_top() == Some(m.device.as_str()) || shared && a.keeps_bar(now);
+        let hold = a.flyout_open() || a.menu_open() || a.load_on(&m.device) || a.shade_on(&m.device) || shared && a.keeps_bar(now);
         let distance = if here { (y - m.roof).max(0) as f32 / m.dpi } else { -1.0 };
         let hide = (a.set.bar_auto_hide || self.maximized) && !self.hover.update(now, distance, a.set.bar_height as f32, hold);
         if shared {
@@ -449,6 +449,27 @@ impl Bar {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Page;
+
+    #[test]
+    fn ikon_cari_membuka_spotlight_dan_menariknya_membuka_pusat_kontrol() {
+        crate::parts::trial("bar-cari", |a| {
+            let mut v = View::new(Monitor { device: "uji".into(), w: 1920, h: 1080, work: (0, 0, 1920, 1080), dpi: 1.0, ..Default::default() }).unwrap();
+            v.dress(a);
+            let (x, y) = v.right.middle_of(BarItem::Search).unwrap();
+            let (x, y) = ((v.wide() - SIDE - v.right.width() + x) as i32, y as i32);
+            let open = |a: &App| a.part::<crate::parts::spotlight::Spotlight>().unwrap().is_open();
+            for now in [true, false] {
+                v.input(a, Pane::Down(x, y), 0.0);
+                v.input(a, Pane::Up(x, y), 0.0);
+                assert!(open(a) == now && a.shade_page().is_none());
+            }
+            v.input(a, Pane::Down(x, y), 0.0);
+            v.input(a, Pane::Move(x, y + 120), 0.0);
+            v.input(a, Pane::Up(x, y + 120), 0.0);
+            assert!(!open(a) && a.shade_page() == Some(Page::Control));
+        });
+    }
 
     #[test]
     fn warna_teks_mengikuti_latarnya() {

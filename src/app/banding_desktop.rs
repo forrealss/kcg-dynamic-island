@@ -11,8 +11,8 @@ use crate::{
         wallpaper as painter,
     },
     parts::{
-        bar::Bar, capture, chat, desk, dock::Dock, glass::Glass, intro, load, lyric::Lyric, pictures::Pictures, running::{Running, RunningApp}, sensor::Sensors,
-        stage::Stage as Lanes, standby, start::Start, status::Status, tour, widget_art,
+        bar::Bar, capture, chat, desk, dock::Dock, glass::Glass, intro, load, lyric::Lyric, pictures::Pictures, running::{Running, RunningApp}, sensor::Sensors, spotlight::Spotlight,
+        stage::Stage as Lanes, standby, status::Status, tour, widget_art,
     },
     settings::*,
     win::{apps, appwindows::AppWindow, capture::Area, icons, net::Net, wallpaper as paper},
@@ -117,7 +117,7 @@ fn foto_desktop_untuk_dibandingkan() {
     let _bahasa = lang::only("id");
     clock::set_style(ClockStyle::Hours24);
     // Tiap kelompok mulai dari keadaan yang sama, supaya hasilnya tidak berbeda saat dipotret sendirian.
-    let groups: [(&str, fn(&Stage, &mut App)); 3] = [("dock-", dock), ("data-baru", newer), ("", others)];
+    let groups: [(&str, fn(&Stage, &mut App)); 4] = [("dock-", dock), ("spotlight-", spotlight), ("data-baru", newer), ("", others)];
     for (name, scenes) in groups {
         if s.group(name) {
             at(20, 10, 9);
@@ -147,6 +147,58 @@ const BUILT_IN: [&str; 9] = [
 /// Jendela karangan di layar contoh.
 fn window(hwnd: isize, title: &str, minimized: bool) -> AppWindow {
     AppWindow { hwnd, id: String::new(), path: String::new(), title: title.into(), minimized, monitor: "contoh".into() }
+}
+
+/// Aplikasi sungguhan dari Windows saja, seperti di `DockSamples`; berkasnya karangan.
+fn spotlight(s: &Stage, a: &mut App) {
+    let (wall, m) = (Wall::new(), screen());
+    a.with::<Glass>(|g, _| g.sample(&m, 100, wall.glass(100)));
+    let real: Vec<_> = apps::real().into_iter().filter(|x| x.target.to_lowercase().contains("microsoft") || x.target.to_lowercase().contains("windows.")).collect();
+    let mut known: Vec<_> = BUILT_IN.iter().filter_map(|id| real.iter().find(|x| x.target.eq_ignore_ascii_case(&format!("{FOLDER}{id}")))).collect();
+    if known.is_empty() {
+        known = real.iter().collect();
+    }
+    let pin = |x: &&apps::Installed| DockItem { program: x.path.clone(), ..DockItem::app(&x.name, &x.target) };
+    (a.set.dock_on, a.set.start_seeded) = (false, true);
+    a.set.start_pins = known.iter().chain(known.iter().take(4)).map(pin).collect();
+    // Berkas contohnya benar-benar ada, supaya ikonnya sama.
+    let folder = PathBuf::from(a.folder()).join("contoh");
+    let _ = std::fs::create_dir_all(folder.join("Catatan kuliah"));
+    let files: Vec<String> = ["Catatan rapat.txt", "Catatan belanja.docx", "Catatan perjalanan.pdf", "Catatan kuliah"].map(|n| folder.join(n).to_string_lossy().into_owned()).into();
+    files[..3].iter().for_each(|p| drop(std::fs::write(p, "contoh")));
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let shots: [(&str, &str, usize, PartTheme); 10] = [
+        ("kosong", "", 0, PartTheme::Dark),
+        ("hasil", "cat", 0, PartTheme::Dark),
+        ("berkas", "catatan", 3, PartTheme::Dark),
+        ("terang", "no", 0, PartTheme::Light),
+        ("hitung", "25*48", 0, PartTheme::Dark),
+        ("perintah", "tugas belanja besok jam 10", 0, PartTheme::Dark),
+        ("pengaturan", "bluetooth", 0, PartTheme::Dark),
+        ("web", "resep soto ayam lamongan", 0, PartTheme::Dark),
+        ("aplikasi", "*", 0, PartTheme::Dark),
+        ("aplikasi-terang", "*", 0, PartTheme::Light),
+    ];
+    for (name, text, down, theme) in shots {
+        let name = format!("spotlight-{name}");
+        if !s.wants(&name) {
+            continue;
+        }
+        a.set.dock_theme = theme;
+        let found = if !text.is_empty() && "catatan".starts_with(text) { &files[..] } else { &[] };
+        let mut made = None;
+        a.with::<Spotlight>(|x, a| {
+            x.pose(a, m.clone(), real.clone());
+            made = Some(x.photo_of(a, text, found, down));
+        });
+        let made = made.unwrap();
+        // Jendela versi C# selalu setinggi isinya yang paling panjang; wallpapernya memenuhi jendela itu.
+        let (w, h) = (828, 586);
+        let share = (1920.0 * h as f32 / 1080.0).max(w as f32);
+        let mut sheet = Sheet::new(w, h, wall.back((w, h), ((1.0 - w as f32 / share) / 2.0, 0.0, w as f32 / share, 1.0)));
+        sheet.put(&made, 0, 0);
+        sheet.save(s, &name);
+    }
 }
 
 fn dock(s: &Stage, a: &mut App) {
@@ -222,29 +274,6 @@ fn dock(s: &Stage, a: &mut App) {
         wall.save(s, name, &made, (0.0, 0.0, 1.0, made.h as f32 / 1080.0));
         a.set = base.clone();
     }
-
-    let pins = || (0..known.len()).chain(0..4).map(&pin).collect::<Vec<_>>();
-    for (name, text, style, size) in [("dock-mulai", "", StartStyle::Classic, StartSize::Medium), ("dock-mulai-kecil", "", StartStyle::Classic, StartSize::Small), ("dock-mulai-cari", "kal", StartStyle::Classic, StartSize::Medium), ("dock-mulai-laci", "", StartStyle::Drawer, StartSize::Medium)] {
-        if !s.wants(name) {
-            continue;
-        }
-        (a.set.start_seeded, a.set.start_pins, a.set.start_style, a.set.start_size) = (true, pins(), style, size);
-        let mut made = None;
-        // Menunya dibuka di layar sungguhan, yang taskbar-nya setinggi 48.
-        let room = Monitor { work: (0, 0, 1920, 1032), ..m.clone() };
-        a.with::<Start>(|x, a| {
-            x.fill_with(real.clone());
-            made = x.photo_on(a, text, room, Some(Arc::new(wall.glass(100))));
-        });
-        let made = made.unwrap();
-        // Jendela versi C# 16 lebih tinggi, untuk geserannya saat muncul.
-        let extra = if style == StartStyle::Drawer { 0 } else { 16 };
-        let size = (made.w, made.h + extra);
-        let mut sheet = Sheet::new(size.0, size.1, wall.back(size, (0.0, 0.0, 1.0, 1.0)));
-        sheet.put(&made, 0, extra);
-        sheet.save(s, name);
-    }
-    a.set = base.clone();
 
     running.push(RunningApp { app: known[2].clone(), windows: vec![window(6, "Kalkulator", false), window(7, "Kalkulator", false)] });
     running.push(RunningApp { app: known[3].clone(), windows: vec![window(8, "Gambar tanpa judul - Paint", false)] });

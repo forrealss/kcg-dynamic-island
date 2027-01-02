@@ -48,13 +48,23 @@ for x in 470 500 530 560 590 620 650 680 710 740 770; do
 done
 ke 720 600 1.2; foto 30-tertutup-lagi
 cek "tertutup saat ditinggalkan" '[ "$(tinggi)" -lt 150 ]'
-# Pintasan global membuka pencarian, dan ketikannya sampai ke kolomnya.
+# Pintasan global membuka Spotlight, dan ketikannya sampai ke kolomnya.
+spotlight() { xdotool search --onlyvisible --name '^Spotlight$' 2> /dev/null | head -1; }
 xdotool key ctrl+alt+f; sleep 1.5
-cek "pintasan global membuka pencarian" '[ "$(tinggi)" -gt 150 ]'
-xdotool type --delay 60 '12*12'; sleep 1.5; foto 31-cari
+cek "pintasan global membuka Spotlight" '[ -n "$(spotlight)" ]'; foto 31-spotlight
+xdotool type --delay 60 '12*12'; sleep 1.5; foto 34-spotlight-hasil
 # Salinan dari KCG Notch terbaca aplikasi lain, dan sebaliknya.
 xdotool key Return; sleep 1
 cek "hasil hitungannya tersalin" '[ "$(timeout 3 xclip -o -selection clipboard)" = 144 ]'
+cek "Spotlight menutup setelah hasilnya dipakai" '[ -z "$(spotlight)" ]'
+xdotool key ctrl+alt+f; sleep 1; xdotool type --delay 60 'todo beli beras'; sleep 0.8; xdotool key Return; sleep 1
+cek "perintahnya tersimpan" 'grep -q "Beli beras" "$data/tugas.json"'
+xdotool key ctrl+alt+f; sleep 1; xdotool key Down; sleep 1; xdotool key Down; sleep 0.5; foto 35-spotlight-aplikasi
+cek "semua aplikasi terbuka" '[ -n "$(spotlight)" ]'
+xdotool mousemove 200 700 mousedown 1; sleep 0.12; xdotool mouseup 1; sleep 0.8
+cek "klik di luarnya menutup Spotlight" '[ -z "$(spotlight)" ]'
+xdotool key ctrl+alt+f; sleep 1; xdotool key ctrl+alt+f; sleep 0.8
+cek "pintasan yang sama menutupnya lagi" '[ -z "$(spotlight)" ]'
 printf 'teks dari aplikasi lain' | xclip -i -selection clipboard > /dev/null 2>&1; sleep 1.5
 ke 720 600 1; ke 720 6 1.6; klik 445 22 1; foto 32-salinan
 ke 720 600 1

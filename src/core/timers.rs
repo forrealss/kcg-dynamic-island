@@ -40,6 +40,12 @@ impl Countdown {
     pub fn reset(&mut self) {
         (self.ends, self.paused) = (None, None);
     }
+    /// Mulai dari awal dengan lama ini, paling sebentar semenit dan paling lama sehari.
+    pub fn begin(&mut self, length: i64, now: i64) {
+        self.reset();
+        self.length = length.clamp(MIN, 24 * 60 * MIN);
+        self.start(now);
+    }
     pub fn add(&mut self, minutes: i64, now: i64) {
         let by = minutes * MIN;
         if let Some(e) = &mut self.ends {

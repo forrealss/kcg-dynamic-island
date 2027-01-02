@@ -20,7 +20,7 @@ fn items(a: &App) -> Vec<Item> {
     let mut all = vec![
         new("Sematkan / lepas notch", (NAME, "sematkan", 0)),
         new("Pengaturan…", ("app", "pengaturan", 0)),
-        new("Cari", page(Page::Search)),
+        new("Cari", ("spotlight", "buka", 0)),
         new("Tanya AI", page(Page::Chat)),
         new("Tangkap layar", ("tangkap", "pilih", 0)),
         Item::pick(t("Mode tenang"), s.quiet_mode, (NAME, "tenang", 0)),
@@ -115,8 +115,7 @@ mod tests {
             assert!(a.set.fps == Some(120) && pick(a, &["FPS animasi", "120"]).on && !pick(a, &["FPS animasi", "Otomatis"]).on);
             a.order(pick(a, &["FPS animasi", "Otomatis"]).call.unwrap());
             assert_eq!(a.set.fps, None);
-            a.order(pick(a, &["Cari"]).call.unwrap());
-            assert!(a.is_open(Page::Search));
+            assert_eq!(pick(a, &["Cari"]).call, Some(("spotlight", "buka", 0)));
             // Semua perintahnya punya penerima.
             for i in items(a).into_iter().flat_map(|i| [vec![i.clone()], i.sub].concat()) {
                 assert!(i.call.is_none_or(|c| c.0 == "app" || a.parts.iter().flatten().any(|p| p.name() == c.0)), "{}", i.label);

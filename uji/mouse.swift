@@ -1,4 +1,4 @@
-// Mouse dan keyboard tiruan untuk uji/mac.sh: mouse ke|klik|kanan x y, mouse ketik "teks", mouse spasi (Option+Spasi), mouse esc, mouse enter, atau mouse latar.
+// Mouse dan keyboard tiruan untuk uji/mac.sh: mouse ke|klik|kanan x y, mouse ketik "teks", mouse spasi (Option+Spasi), mouse esc, mouse enter, mouse bawah, atau mouse latar.
 import AppKit
 import CoreGraphics
 import Foundation
@@ -17,7 +17,7 @@ if a.count == 3, a[1] == "ketik" {
             usleep(15_000)
         }
     }
-} else if a.count == 2, let key = ["spasi": 49, "esc": 53, "enter": 36][a[1]] {
+} else if a.count == 2, let key = ["spasi": 49, "esc": 53, "enter": 36, "bawah": 125][a[1]] {
     for down in [true, false] {
         let e = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(key), keyDown: down)
         if a[1] == "spasi" { e?.flags = .maskAlternate }
@@ -43,6 +43,6 @@ if a.count == 3, a[1] == "ketik" {
     default: break
     }
 } else {
-    print("mouse ke|klik|kanan x y, mouse ketik \"teks\", mouse spasi, mouse esc, mouse enter, atau mouse latar")
+    print("mouse ke|klik|kanan x y, mouse ketik \"teks\", mouse spasi, mouse esc, mouse enter, mouse bawah, atau mouse latar")
     exit(2)
 }

@@ -27,6 +27,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    env:
+      BATAS: 40000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,10 +50,13 @@ jobs:
         run: uji/lapor.sh "Uji sungguhan di Linux" uji/linux.sh target/release/kcgnotch foto
       - name: Foto halaman
         if: ${{ !cancelled() }}
-        run: uji/foto.sh foto halaman 900x430 3 560 02 03 1 2 3
+        run: uji/foto.sh foto halaman 900x430 3 560 02 03 1 2 32
       - name: Foto layar
         if: ${{ !cancelled() }}
         run: uji/foto.sh foto layar - 2 820 01 4
+      - name: Foto Spotlight
+        if: ${{ !cancelled() }}
+        run: uji/foto.sh foto spotlight - 2 900 31 34 35
 
   # Desktop bawaan Ubuntu dan Fedora. Di Wayland, KCG Notch berjalan lewat XWayland.
   gnome:
@@ -74,13 +79,15 @@ jobs:
         run: uji/lapor.sh "Uji di GNOME" uji/gnome.sh target/release/kcgnotch foto
       - name: Foto
         if: ${{ !cancelled() }}
-        run: uji/foto.sh foto gnome - 2 820 0
+        run: uji/foto.sh foto gnome - 2 820 03 05 07 08
 
   macos:
     runs-on: macos-15
     timeout-minutes: 40
     permissions:
       contents: read
+    env:
+      BATAS: 40000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,10 +110,13 @@ jobs:
         run: uji/lapor.sh "Uji sungguhan di macOS" uji/mac.sh target/release/kcgnotch foto
       - name: Foto halaman
         if: ${{ !cancelled() }}
-        run: uji/foto.sh foto halaman 900x470 3 560 02 03 1 2 3
+        run: uji/foto.sh foto halaman 900x470 3 560 02 03 1 2 32
       - name: Foto layar
         if: ${{ !cancelled() }}
         run: uji/foto.sh foto layar - 2 820 01 4
+      - name: Foto Spotlight
+        if: ${{ !cancelled() }}
+        run: uji/foto.sh foto spotlight - 2 900 31 33 34 35
 
   # Arsip untuk diunduh pengguna, dicoba tanpa diterbitkan. Lama, jadi hanya bila diminta.
   kemas:
@@ -157,3 +167,31 @@ jobs:
         run: cargo build --release --locked
       - name: Bandingkan
         run: uji/lapor.sh "Dibanding versi C#" pwsh -NoProfile -File uji/banding.ps1 target/release/kcgnotch.exe 1.8.0
+
+  # Foto tampilan yang sama di versi C# dan versi Rust, berdampingan. Hanya bila diminta.
+  sandingkan:
+    if: contains(github.event.head_commit.message, '[sandingkan]')
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Pasang Rust
+        run: rustup toolchain install
+      - name: Potret
+        run: uji/lapor.sh "Berdampingan dengan versi C#" uji/sandingkan.sh 1.8.0 spotlight foto
+      - name: Foto pertama
+        if: ${{ !cancelled() }}
+        run: uji/foto.sh foto sanding-1 - 2 828 spotlight-kosong spotlight-berkas
+      - name: Foto kedua
+        if: ${{ !cancelled() }}
+        run: uji/foto.sh foto sanding-2 - 2 828 spotlight-terang spotlight-aplikasi-1 spotlight-aplikasi-2

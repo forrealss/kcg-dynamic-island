@@ -159,6 +159,8 @@ fn settings(page: &str) -> Done {
         "bluetooth" => ("bluetooth", "kcm_bluetooth", "bluetooth", &["blueman-manager", "blueberry"]),
         "sound" => ("sound", "kcm_pulseaudio", "sound", &["mate-volume-control", "pavucontrol", "pavucontrol-qt"]),
         "display" => ("display", "kcm_kscreen", "display", &["xfce4-display-settings", "mate-display-properties", "arandr", "wdisplays"]),
+        "nightlight" => ("display", "kcm_nightlight", "nightlight", &["xfce4-display-settings", "mate-display-properties", "arandr", "wdisplays"]),
+        "personalization-background" => ("background", "kcm_wallpaper", "backgrounds", &["xfdesktop-settings", "mate-appearance-properties", "nitrogen", "waypaper"]),
         "notifications" | "privacy-notifications" => ("notifications", "kcm_notifications", "notifications", &["xfce4-notifyd-config", "mate-notification-properties"]),
         "powersleep" | "batterysaver" => ("power", "kcm_powerdevilprofilesconfig", "power", &["xfce4-power-manager-settings", "mate-power-preferences"]),
         "regionlanguage" => ("keyboard", "kcm_keyboard", "keyboard", &["xfce4-keyboard-settings", "mate-keyboard-properties"]),

@@ -215,19 +215,32 @@ fn melepas_dan_mengembalikan_tidak_membatalkan_perubahan_lain() {
 }
 
 #[test]
-fn urutan_isi_dan_letak_tombol_mulai() {
+fn urutan_isi() {
     let mut a = app();
     start(&mut a, false);
     let names = |a: &App| entries(a).iter().map(|e| e.0.as_ref().map_or_else(|| "jalan".to_owned(), |p| format!("{:?}", p.1.kind))).collect::<Vec<_>>();
     // Aplikasi berjalan yang tidak tersemat menyusul setelah aplikasi atau grup terakhir.
     assert_eq!(names(&a)[6..9], ["Group", "jalan", "Separator"]);
     assert_eq!(a.dock_order(), [1, 2, 3, 4, 5]);
-    let center = a.dock_start("contoh").unwrap();
-    assert!(center > 0.2 && center < 0.5 && a.dock_start("layar lain").is_none(), "{center}");
     a.change(|s| s.dock_items = vec![of(DockKind::Start), of(DockKind::Trash)]);
     assert_eq!(names(&a), ["Start", "jalan", "jalan", "jalan", "Trash"]);
     a.change(|s| s.dock_running = false);
     assert_eq!(names(&a), ["Start", "Trash"]);
+    clean(a);
+}
+
+#[test]
+fn tombol_mulai_dan_cari_membuka_spotlight() {
+    let mut a = app();
+    start(&mut a, false);
+    let open = |a: &App| a.part::<crate::parts::spotlight::Spotlight>().unwrap().is_open();
+    for kind in [DockKind::Start, DockKind::Search] {
+        let id = find(&mut a, |t| t.kind() == kind);
+        for now in [true, false] {
+            with(&mut a, |w, s, a| actions::click(a, s, w, id, false));
+            assert_eq!(open(&a), now, "{kind:?}: klik kedua menutupnya lagi");
+        }
+    }
     clean(a);
 }
 

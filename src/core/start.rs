@@ -1,4 +1,4 @@
-//! Aturan Menu Mulai: sematan bawaan Windows, pengelompokan menurut huruf, dan yang tidak perlu tampil.
+//! Aturan semua aplikasi: sematan bawaan Windows, dan yang tidak perlu tampil.
 use serde_json::Value;
 
 /// Nomor aplikasinya, atau berkas .lnk yang bisa memuat variabel seperti %ALLUSERSPROFILE%.
@@ -31,14 +31,6 @@ pub fn is_noise(name: &str) -> bool {
     ["uninstall", "copot", "readme", "release notes", "documentation", "website", "manual", "help"].iter().any(|w| name == *w || name.starts_with(&format!("{w} ")) || name.ends_with(&format!(" {w}")))
 }
 
-/// Huruf untuk pengelompokan; angka dan simbol menjadi satu kelompok. É dan E masuk ke huruf yang sama.
-pub fn letter(name: &str) -> String {
-    let Some(c) = name.trim().chars().next().filter(|c| c.is_alphabetic()) else { return "#".into() };
-    const BASE: [(&str, char); 14] = [("ÀÁÂÃÄÅĀĂĄ", 'A'), ("ÇĆĈĊČ", 'C'), ("ĎĐ", 'D'), ("ÈÉÊËĒĔĖĘĚ", 'E'), ("ĜĞĠĢ", 'G'), ("ÌÍÎÏĨĪĬĮİ", 'I'), ("ĹĻĽ", 'L'), ("ÑŃŅŇ", 'N'), ("ÒÓÔÕÖŌŎŐ", 'O'), ("ŔŖŘ", 'R'), ("ŚŜŞŠ", 'S'), ("ŢŤ", 'T'), ("ÙÚÛÜŨŪŬŮŰŲ", 'U'), ("ÝŶŸŹŻŽ", 'Y')];
-    let upper = c.to_uppercase().next().unwrap_or(c);
-    BASE.iter().find(|b| b.0.contains(upper)).map_or(upper, |b| if matches!(upper, 'Ź' | 'Ż' | 'Ž') { 'Z' } else { b.1 }).to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,8 +46,7 @@ mod tests {
     }
 
     #[test]
-    fn huruf_dan_yang_dilewati() {
-        assert_eq!(["Élan", "7-Zip", "ž", "chrome", " .NET", "Ünal"].map(letter), ["E", "#", "Z", "C", "#", "U"]);
+    fn yang_dilewati() {
         assert!(is_noise("Uninstall Foo") && is_noise("Foo Help") && is_noise("README") && !is_noise("Helper") && !is_noise("Manualku"));
     }
 }

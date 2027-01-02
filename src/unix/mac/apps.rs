@@ -89,8 +89,9 @@ enum Goal {
 /// Halaman Pengaturan Sistem untuk halaman Pengaturan Windows ini; kosong berarti halaman utamanya.
 fn settings(page: &str) -> &'static str {
     match page {
-        "display" => "com.apple.Displays-Settings.extension",
-        "network" => "com.apple.Network-Settings.extension",
+        "display" | "nightlight" => "com.apple.Displays-Settings.extension",
+        "network" | "network-status" => "com.apple.Network-Settings.extension",
+        "network-vpn" => "com.apple.NetworkExtensionSettingsUI.NESettingsUIExtension",
         "network-wifi" => "com.apple.wifi-settings-extension",
         "bluetooth" => "com.apple.BluetoothSettings",
         "sound" => "com.apple.Sound-Settings.extension",
@@ -100,6 +101,17 @@ fn settings(page: &str) -> &'static str {
         "yourinfo" => "com.apple.Users-Groups-Settings.extension",
         "notifications" | "privacy-notifications" => "com.apple.Notifications-Settings.extension",
         "privacy-webcam" => "com.apple.preference.security?Privacy_Camera",
+        "privacy-microphone" => "com.apple.preference.security?Privacy_Microphone",
+        "storagesense" => "com.apple.settings.Storage",
+        "startupapps" => "com.apple.LoginItems-Settings.extension",
+        "personalization-background" => "com.apple.Wallpaper-Settings.extension",
+        "personalization-colors" => "com.apple.Appearance-Settings.extension",
+        "lockscreen" => "com.apple.Lock-Screen-Settings.extension",
+        "mousetouchpad" => "com.apple.Trackpad-Settings.extension",
+        "typing" => "com.apple.Keyboard-Settings.extension",
+        "printers" => "com.apple.Print-Scan-Settings.extension",
+        "windowsupdate" => "com.apple.Software-Update-Settings.extension",
+        "about" => "com.apple.SystemProfiler.AboutExtension",
         "privacy-location" => "com.apple.preference.security?Privacy_LocationServices",
         _ => "",
     }
@@ -231,6 +243,13 @@ mod tests {
         assert_eq!((of("trash:///", ""), of("~/Unduhan", "")), (Goal::Path("/Users/a/.Trash".into()), Goal::Path("/Users/a/Unduhan".into())));
         assert_eq!((of("https://contoh.id", ""), of("www.contoh.id", ""), of("mailto:a@contoh.id", "")), (Goal::Web("https://contoh.id".into()), Goal::Web("https://www.contoh.id".into()), Goal::Web("mailto:a@contoh.id".into())));
         assert_eq!((of("/tmp/a: b", ""), of("app:com.apple.Safari", "")), (Goal::Path("/tmp/a: b".into()), Goal::App("app:com.apple.Safari".into())));
+    }
+
+    #[test]
+    fn halaman_yang_bisa_dicari_punya_padanan() {
+        for p in crate::core::search::pages::all() {
+            assert!(!settings(p.address).is_empty(), "{}", p.address);
+        }
     }
 
     #[test]

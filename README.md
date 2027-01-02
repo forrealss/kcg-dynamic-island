@@ -1,6 +1,6 @@
 # KCG Notch
 
-Notch di tengah atas layar yang terbuka menjadi panel saat ditunjuk, ditambah Dock, bar atas, Menu Mulai, widget, dan perkakas lain. Untuk **Windows 10/11**, dengan versi beta untuk **Linux** dan **macOS**.
+Notch di tengah atas layar yang terbuka menjadi panel saat ditunjuk, ditambah Spotlight, Dock, bar atas, widget, dan perkakas lain. Untuk **Windows 10/11**, dengan versi beta untuk **Linux** dan **macOS**.
 
 Ini versi Rust dari KCG Notch, penulisan ulang [versi C#](https://github.com/forrealss/kcgnotch) supaya jauh lebih ringan: satu berkas `.exe` 5 MB yang tidak perlu dipasang, dengan RAM 30 sampai 40 MB saat hanya notch yang tampil. Perbandingannya ada [di bawah](#dibanding-versi-c).
 
@@ -21,7 +21,7 @@ Versi lain dan sidik SHA-256-nya ada di halaman [Releases](../../releases). Vers
 
 ## Dibanding versi C#
 
-Tampilan, setelan, dan kelakuan kedua versi dibuat sama. Yang paling terasa bedanya ukuran dan RAM. Pilih versi Rust bila ingin yang ringan, dan versi C# bila butuh Spotlight atau pembaca layar.
+Tampilan, setelan, dan kelakuan kedua versi dibuat sama. Yang paling terasa bedanya ukuran dan RAM. Pilih versi Rust bila ingin yang ringan, dan versi C# bila butuh pembaca layar.
 
 | | C# 1.8.0 | Rust 0.3.0 |
 |---|---|---|
@@ -38,12 +38,11 @@ Tampilan, setelan, dan kelakuan kedua versi dibuat sama. Yang paling terasa beda
 
 RAM, waktu buka, dan CPU diukur di mesin yang sama: Windows Server 2025 milik GitHub, tanpa kartu grafis, dengan [`uji/banding.ps1`](uji/banding.ps1). Angka RAM-nya termasuk pustaka Windows yang dipakai bersama aplikasi lain, sedangkan Task Manager hanya menghitung yang milik aplikasinya sendiri. Di laptopmu angkanya bisa berbeda.
 
-**Hanya ada di versi C#:**
+**Hanya ada di versi C#:** nama tombol untuk pembaca layar, dan petunjuk tombol saat dipilih dengan keyboard.
 
-- **Spotlight**, kolom cari di tengah layar dengan `Alt+Spasi`, yang sejak 1.8.0 juga menggantikan Menu Mulai. Di sini pencariannya ada di halaman Cari.
-- Nama tombol untuk pembaca layar, dan petunjuk tombol saat dipilih dengan keyboard.
+**Hanya ada di versi Rust:** macOS (beta).
 
-**Hanya ada di versi Rust:** macOS (beta), serta Menu Mulai klasik dan selayar penuh.
+Spotlight sudah ada di kode versi Rust, tetapi belum di 0.3.0: di sana tombol Mulai masih membuka Menu Mulai.
 
 **Pindah dari versi C#?** Keduanya bisa dipasang berdampingan, tetapi buka salah satu saja supaya notch-nya tidak bertumpuk. Datanya terpisah. Setelan bisa dibawa lewat kode atau berkas di **Pengaturan → Umum**; tugas, catatan, kunci API, kalender langganan, dan sambungan Claude Code perlu dimasukkan lagi, dan cadangan dari versi C# belum bisa dipulihkan di sini.
 
@@ -139,6 +138,23 @@ Izin diminta hanya saat fiturnya dipakai: Perekaman Layar untuk tangkapan layar,
 
 Ada juga **Notifikasi** Windows, **Ngoding** (status Claude Code, termasuk saat ia menunggu izin), **Prompter** naskah berjalan, dan **Kamera warna** yang menyebut nama warna di depan kamera.
 
+### Spotlight
+
+Kolom cari di tengah layar, dibuka dengan `Alt+Spasi` (di Linux `Ctrl+Alt+F`, di macOS `Option+Spasi`) atau tombol Mulai di Dock dan bar atas. Di Pengaturan, tombol Windows bisa dipilih untuk membukanya juga.
+
+<p align="center"><img src="docs/gambar/spotlight.png" width="640" alt="Spotlight dengan hasil aplikasi, halaman, folder, dan berkas, serta rincian hasil yang terpilih di kanan"></p>
+
+| Ketik | Yang terjadi dengan Enter |
+|---|---|
+| `vis cod` | membuka Visual Studio Code; nama berkas dan folder juga ikut dicari |
+| `25*48`, `15% dari 80rb`, `100 usd` | hasil hitungan atau kursnya disalin |
+| `bluetooth` | halamannya di pengaturan sistem terbuka |
+| `tugas belanja besok jam 10`, `ingatkan minum obat setiap 2 jam` | tugas atau pengingatnya disimpan |
+| `timer 10 menit`, `catat ide baru` | timernya berjalan, catatannya disimpan |
+| `github.com` | situsnya terbuka |
+
+Panah kanan melengkapi namanya, dan `Ctrl+Enter` menunjukkan berkasnya di File Explorer. Panah bawah selagi kolomnya kosong menampilkan semua aplikasi, dengan yang disematkan di baris teratas.
+
 ### Di desktop
 
 Semuanya mati sampai dinyalakan di Pengaturan.
@@ -146,9 +162,10 @@ Semuanya mati sampai dinyalakan di Pengaturan.
 | | |
 |---|---|
 | **Dock** seperti macOS: pembesaran, grup, pratinjau jendela, dan paket ikon<br><img src="docs/gambar/dock.png" alt="Dock dengan ikon aplikasi, folder, dan deretan status"> | **Widget**: 17 jenis dalam beberapa ukuran dan warna<br><img src="docs/gambar/widget.png" alt="Widget catatan, tugas, tanggal, jam, dan musik"> |
-| **Menu Mulai**, klasik atau selayar penuh<br><img src="docs/gambar/menu-mulai.png" alt="Menu Mulai dengan aplikasi yang disematkan dan semua aplikasi"> | **Stage Manager**: jendela lain berjajar di tepi layar<br><img src="docs/gambar/stage-manager.png" width="220" alt="Pratinjau jendela yang berjajar di tepi kiri layar"> |
 | **Wallpaper** gradasi, abstrak, foto, atau pola; yang asli selalu bisa dipulihkan<br><img src="docs/gambar/wallpaper.png" alt="Pembuat wallpaper dengan pratinjau dan pilihan palet"> | **Layar siaga** saat laptop didiamkan<br><img src="docs/gambar/layar-siaga.png" alt="Jam besar, cuaca, dan jadwal salat di layar hitam"> |
-| **Lirik melayang**, juga sepenuh layar<br><img src="docs/gambar/lirik.png" alt="Lirik melayang dengan latar warna lagu"> | **Bar atas** dengan nama dan menu aplikasi, ikon sistem, serta jam |
+| **Lirik melayang**, juga sepenuh layar<br><img src="docs/gambar/lirik.png" alt="Lirik melayang dengan latar warna lagu"> | **Stage Manager**: jendela lain berjajar di tepi layar<br><img src="docs/gambar/stage-manager.png" width="220" alt="Pratinjau jendela yang berjajar di tepi kiri layar"> |
+
+Ada juga **bar atas** dengan nama dan menu aplikasi, ikon sistem, serta jam.
 
 Lainnya: tangkapan layar (daerah, layar penuh, atau menyalin teksnya), pratinjau berkas dengan tombol spasi, indikator volume dan kecerahan, serta pintasan keyboard yang bisa direkam ulang.
 
@@ -176,6 +193,7 @@ Semua gambar memakai data dan ikon contoh.
 | Cuaca | nama kota yang dicari dan koordinatnya, ke Open-Meteo |
 | Lirik | judul, artis, album, dan durasi lagu, ke LRCLIB; bisa dimatikan |
 | Konversi mata uang | permintaan kurs harian ke exchangerate-api.com; angkanya tidak ikut dikirim |
+| Cari di web | yang diketik, ke Google, hanya bila baris "di web" yang dipilih |
 | Kalender | permintaan ke alamat langganan yang kamu tambahkan, tiap 30 menit |
 | Tanya AI dan Terjemahan | pertanyaan atau teksnya, ke penyedia AI yang kamu pilih dengan kuncimu sendiri |
 | Pembaruan | permintaan daftar rilis ke GitHub sekali sehari, tanpa data kamu; bisa dimatikan |
@@ -195,7 +213,7 @@ Hasilnya `target\release\kcgnotch.exe`. Di Linux dan macOS perintahnya sama dan 
 | `src/app.rs` | keadaan aplikasi, lingkaran utama, penggambaran notch, perintah |
 | `src/pages/` | tampilan tiap halaman |
 | `src/options/` | jendela Pengaturan |
-| `src/parts/` | fitur yang berdiri sendiri: halaman tambahan, Dock, bar, Menu Mulai, widget, lirik, dan lainnya |
+| `src/parts/` | fitur yang berdiri sendiri: halaman tambahan, Spotlight, Dock, bar, widget, lirik, dan lainnya |
 | `src/core/` | logika tanpa tampilan: salat, cuaca, lirik, tugas, timer, catatan |
 | `src/win/` | hubungan ke Windows: jendela, suara, kecerahan, musik, jaringan, tray |
 | `src/unix/` | hubungan ke Linux (`linux/`) dan macOS (`mac/`), dengan nama fungsi yang sama seperti `src/win/` |

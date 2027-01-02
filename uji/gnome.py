@@ -12,7 +12,7 @@ BUS = Gio.bus_get_sync(Gio.BusType.SESSION)
 REMOTE = "org.gnome.Mutter.RemoteDesktop"
 # Ukuran layar tiruannya di gnome.sh.
 SIZE = (1440, 900)
-KEYS = {"Return": 0xFF0D, "Escape": 0xFF1B, "Shift_L": 0xFFE1, "Control_L": 0xFFE3, "Alt_L": 0xFFE9}
+KEYS = {"Return": 0xFF0D, "Escape": 0xFF1B, "space": 0x20, "Shift_L": 0xFFE1, "Control_L": 0xFFE3, "Alt_L": 0xFFE9}
 
 
 def call(to, path, face, name, args=None):

@@ -1759,13 +1759,17 @@ impl App {
         }
         self.edited(id, k == VK_X);
     }
-    fn field_menu(&mut self, id: FieldId, m: (f32, f32)) {
+    /// Menaruh kursor di titik yang diklik kanan; benar bila ada yang terpilih dan boleh disalin.
+    fn aim_menu(&mut self, id: FieldId, m: (f32, f32)) -> bool {
         self.focus_on(id);
         let marks = self.fields[&id].marks();
         self.point(id, m, false);
         let f = self.fields.entry(id).or_default();
         f.keep(marks);
-        let copies = !secret(id) && !f.chosen().is_empty();
+        !secret(id) && !f.chosen().is_empty()
+    }
+    fn field_menu(&mut self, id: FieldId, m: (f32, f32)) {
+        let copies = self.aim_menu(id, m);
         self.open_edit_menu(self.th, copies, move |a, k| {
             a.focus_on(id);
             a.clip_field(k);
@@ -1853,6 +1857,12 @@ impl App {
         let f = self.fields.get(&id).unwrap_or(&plain);
         let hidden = f.masked();
         ui.field_at(Drawn { id, area: r, lines: false, size, pad, rise: 0.0, tail: 0.0, face: Face::Display }, if secret(id) { &hidden } else { f }, hint, self.focus == Some(id), self.caret_on());
+    }
+    /// Kolom satu baris tanpa latar dan bingkai, untuk jendela yang isinya memang hanya kolom itu.
+    pub fn paint_field_bare(&self, ui: &mut Ui, r: Rect, id: FieldId, hint: &str, size: f32) {
+        let (plain, ink) = (Field::default(), ui.th.fg);
+        let f = self.fields.get(&id).unwrap_or(&plain);
+        ui.field_text(Drawn { id, area: r, lines: false, size, pad: 3.5, rise: 0.0, tail: 0.0, face: Face::Display }, f, hint, self.focus == Some(id), self.caret_on().then_some(ink));
     }
     /// Kolom berbaris banyak; `rise` jarak tulisannya dari tepi atas, `tail` ruang tambahan di kanan.
     pub fn paint_lines(&self, ui: &mut Ui, area: Rect, id: FieldId, hint: &str, rise: f32, tail: f32) {
@@ -2203,6 +2213,13 @@ impl App {
             Some(id) => self.tasks.update(id, q, local),
             None => drop(self.tasks.add(q, local)),
         }
+        self.store.save("tugas.json", &self.tasks);
+        self.dirty = true;
+    }
+
+    /// Menambah tugas dari luar halamannya, misalnya dari Spotlight.
+    pub fn add_task(&mut self, q: quick::QuickTask) {
+        self.tasks.add(q, clock::local());
         self.store.save("tugas.json", &self.tasks);
         self.dirty = true;
     }
@@ -2567,17 +2584,6 @@ fn photos(folder: PathBuf, to: &Path) -> crate::gfx::Result<()> {
     for (right, name) in [(false, "kiri"), (true, "kanan")] {
         if let Some(s) = parts::stage::Stage::photo(&mut a, right) {
             let _ = std::fs::write(to.join(format!("jajar-{name}.bmp")), bmp(&s));
-        }
-    }
-    for (style, size, text, name) in [(crate::settings::StartStyle::Classic, crate::settings::StartSize::Medium, "", "klasik"), (crate::settings::StartStyle::Classic, crate::settings::StartSize::Large, "kal", "cari"), (crate::settings::StartStyle::Drawer, crate::settings::StartSize::Medium, "", "laci")] {
-        (a.set.start_style, a.set.start_size) = (style, size);
-        let mut made = None;
-        a.with::<parts::start::Start>(|s, a| {
-            s.sample(a);
-            made = s.photo(a, text);
-        });
-        if let Some(s) = made {
-            let _ = std::fs::write(to.join(format!("mulai-{name}.bmp")), bmp(&s));
         }
     }
     for (name, page, set) in parts::chat::page::SHOTS.iter().chain(&parts::translate::SHOTS).chain(&parts::coding::SHOTS) {

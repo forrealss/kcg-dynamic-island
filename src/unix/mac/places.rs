@@ -22,9 +22,6 @@ fn folder(which: NSSearchPathDirectory) -> String {
 pub fn downloads() -> String {
     folder(NSSearchPathDirectory::DownloadsDirectory)
 }
-pub fn documents() -> String {
-    folder(NSSearchPathDirectory::DocumentDirectory)
-}
 /// Folder untuk tangkapan layar: pilihan pengguna di macOS, atau di dalam Pictures. Desktop, tempat bawaannya, butuh izin sendiri.
 pub fn screenshots() -> String {
     let own = || {

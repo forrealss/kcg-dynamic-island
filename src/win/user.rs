@@ -1,32 +1,9 @@
-//! Nama dan foto akun Windows, serta susunan Menu Mulai bawaannya. Semuanya hanya dibaca di komputer ini.
+//! Susunan Menu Mulai bawaan Windows. Hanya dibaca di komputer ini.
 use std::{
     os::windows::process::CommandExt,
     path::Path,
     time::{Duration, Instant},
 };
-use windows::{
-    Storage::Streams::IRandomAccessStream,
-    System::{KnownUserProperties, User, UserAuthenticationStatus, UserPictureSize, UserType},
-    core::{HSTRING, Interface, Result},
-};
-
-/// Nama tampilan dan fotonya bila ada. Dipanggil dari thread latar.
-pub fn read() -> (String, Option<Vec<u8>>) {
-    let plain = || std::env::var("USERNAME").unwrap_or_default();
-    let Ok(user) = find() else { return (plain(), None) };
-    let name = || -> Result<String> {
-        let value = user.GetPropertyAsync(&KnownUserProperties::DisplayName()?)?.join()?;
-        Ok(value.cast::<windows::Foundation::IReference<HSTRING>>()?.Value()?.to_string_lossy())
-    };
-    let picture = || -> Result<Vec<u8>> {
-        let stream: IRandomAccessStream = user.GetPictureAsync(UserPictureSize::Size64x64)?.join()?.OpenReadAsync()?.join()?.cast()?;
-        super::speech::bytes_of(&stream)
-    };
-    (name().ok().filter(|n| !n.is_empty()).unwrap_or_else(plain), picture().ok().filter(|p| !p.is_empty()))
-}
-fn find() -> Result<User> {
-    User::FindAllAsyncByTypeAndStatus(UserType::LocalUser, UserAuthenticationStatus::LocallyAuthenticated)?.join()?.GetAt(0)
-}
 
 /// Aplikasi yang disematkan di Menu Mulai Windows, lewat perintah resmi Export-StartLayout. Kosong bila Windows menolak.
 pub fn start_layout(folder: &Path) -> String {

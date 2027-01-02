@@ -533,10 +533,6 @@ impl Window {
         left += widths.iter().take(index.unwrap_or(0)).map(|w| w + self.gap).sum::<f64>();
         rect(left as f32, (self.height - self.bottom - self.plate_height - 8.0) as f32, index.map_or(0.0, |i| widths[i]) as f32, (self.plate_height + 8.0) as f32)
     }
-    /// Titik tengah ikon ini dari kiri layar, 0 sampai 1.
-    pub fn center_of(&self, id: u64) -> f32 {
-        self.rest_of(id).cx() / self.wide() as f32
-    }
     /// Tempat panel yang dibuka dari ikon ini, atau dari alasnya.
     pub fn beside(&self, id: Option<u64>) -> Beside {
         let ((x, y), k, r) = (self.origin(), self.dpi() as f32, id.map_or(self.plate, |id| self.rest_of(id)));

@@ -74,7 +74,6 @@ impl Hotkeys {
             HotkeyAction::Translate => toggle(a, Page::Translate, now),
             HotkeyAction::Today => toggle(a, Page::Today, now),
             HotkeyAction::AskAi => toggle(a, Page::Chat, now),
-            HotkeyAction::Search => toggle(a, Page::Search, now),
             HotkeyAction::ControlCenter => toggle(a, Page::Control, now),
             HotkeyAction::Shelf => toggle(a, Page::Shelf, now),
             HotkeyAction::PowerMenu => {
@@ -83,7 +82,7 @@ impl Hotkeys {
                     a.act(Act::PowerMenu(true));
                 }
             }
-            HotkeyAction::Launcher => a.toggle_start(None),
+            HotkeyAction::Search | HotkeyAction::Launcher => a.toggle_spotlight(),
             HotkeyAction::LockScreen => shell::lock(),
             HotkeyAction::Prompter => a.order(("prompter", "pintasan", 0)),
             HotkeyAction::LyricsLock => {
@@ -236,7 +235,7 @@ impl Part for Hotkeys {
 
 #[cfg(test)]
 mod tests {
-    use super::{super::trial, *};
+    use super::{super::{spotlight::Spotlight, trial}, *};
 
     fn of(a: &App, action: HotkeyAction) -> Hotkey {
         a.set.hotkeys.iter().find(|k| k.action == action).unwrap().clone()
@@ -271,11 +270,18 @@ mod tests {
     fn menekan_lagi_menutup_notch() {
         trial("pintasan-tekan", |a| {
             let press = |a: &mut App, action: HotkeyAction| a.order(("pintasan", "tekan", action as i64));
-            for (action, page) in [(HotkeyAction::AskAi, Page::Chat), (HotkeyAction::Search, Page::Search), (HotkeyAction::Shelf, Page::Shelf), (HotkeyAction::Today, Page::Today), (HotkeyAction::Translate, Page::Translate)] {
+            for (action, page) in [(HotkeyAction::AskAi, Page::Chat), (HotkeyAction::Shelf, Page::Shelf), (HotkeyAction::Today, Page::Today), (HotkeyAction::Translate, Page::Translate)] {
                 press(a, action);
                 assert!(a.is_open(page), "{action:?}");
                 press(a, action);
                 assert!(!a.is_open(page), "{action:?}");
+            }
+            // Keduanya membuka Spotlight, di jendelanya sendiri.
+            for action in [HotkeyAction::Search, HotkeyAction::Launcher] {
+                press(a, action);
+                assert!(a.part::<Spotlight>().unwrap().is_open() && !a.notch_open(), "{action:?}");
+                press(a, action);
+                assert!(!a.part::<Spotlight>().unwrap().is_open(), "{action:?}");
             }
             press(a, HotkeyAction::PowerMenu);
             assert!(a.is_open(Page::Control) && a.power_menu);

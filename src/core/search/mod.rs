@@ -1,7 +1,12 @@
-//! Kecocokan nama dengan yang diketik di kotak cari, hitungan, dan mata uang.
+//! Kecocokan nama dengan yang diketik di kotak cari, hitungan, mata uang, perintah, dan susunan hasilnya.
+pub mod address;
 pub mod calculator;
+pub mod command;
 pub mod currency;
 pub mod decimal;
+pub mod groups;
+pub mod kinds;
+pub mod pages;
 
 /// Huruf kecil tanpa tanda baca di atas atau bawahnya, supaya "cafe" cocok dengan "Café".
 pub fn fold(text: &str) -> Vec<char> {

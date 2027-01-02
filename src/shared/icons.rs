@@ -125,6 +125,15 @@ fn keep(k: &mut Kept, key: Key, picture: Option<Arc<Picture>>) {
     }
 }
 
+/// Melupakan gambar seukuran ini, misalnya setelah jendela yang memakainya ditutup.
+pub fn release(sizes: &[u32]) {
+    kept(|k| let_go(k, sizes));
+}
+fn let_go(k: &mut Kept, sizes: &[u32]) {
+    k.all.retain(|key, _| !sizes.contains(&key.1));
+    k.bytes = k.all.values().filter_map(|p| p.0.as_ref()).map(|p| p.pixels.len()).sum();
+}
+
 /// Gambar dengan nomor yang tidak pernah terpakai lagi.
 pub fn picture(w: u32, h: u32, pixels: Vec<u8>) -> Picture {
     static NEXT: AtomicU64 = AtomicU64::new(1 << 61);
@@ -188,5 +197,8 @@ mod tests {
         let mut left: Vec<&str> = k.all.keys().map(|k| k.0.as_str()).collect();
         left.sort();
         assert_eq!((left, k.bytes), (vec!["b", "c"], 3_000_000));
+        keep(&mut k, ("d".into(), 240, false), one(1_000_000));
+        let_go(&mut k, &[240, 96]);
+        assert_eq!((k.all.len(), k.bytes), (2, 3_000_000), "hanya yang seukuran itu yang dilepas");
     }
 }

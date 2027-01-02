@@ -11,7 +11,7 @@ use super::{
     repeat::Repeat,
 };
 use crate::clock::{DAY, day_of};
-use grammar::Grammar;
+use grammar::{Grammar, Length};
 pub use money::UNIT;
 use std::{cell::RefCell, rc::Rc};
 
@@ -52,6 +52,10 @@ pub struct QuickMoney {
 
 thread_local! {
     static GRAMMAR: RefCell<Option<Rc<Grammar>>> = const { RefCell::new(None) };
+    /// Aturan bahasa selain bahasa tampilan.
+    static OTHERS: RefCell<Vec<Rc<Grammar>>> = const { RefCell::new(vec![]) };
+    /// Pembaca lamanya saja, yang jauh lebih cepat disusun.
+    static LENGTHS: RefCell<Vec<Rc<Length>>> = const { RefCell::new(vec![]) };
 }
 
 /// Aturan bahasa yang dipakai sekarang. Disusun saat pertama dibutuhkan.
@@ -64,9 +68,37 @@ fn now(code: &'static str, habits: Habits) -> Rc<Grammar> {
         _ => g.insert(Rc::new(Grammar::new(code, habits))).clone(),
     })
 }
+/// Aturan bahasa lain; kosong berarti bahasa tampilan. Urutan tanggalnya tetap menurut wilayah pengguna.
+fn grammar_in(code: &'static str) -> Rc<Grammar> {
+    if code.is_empty() || code == crate::lang::code() {
+        return grammar();
+    }
+    let habits = Habits { month_first: culture::habits().month_first, ..Habits::of(code) };
+    OTHERS.with_borrow_mut(|all| {
+        all.retain(|g| g.code != code || g.habits == habits);
+        if let Some(g) = all.iter().find(|g| g.code == code) {
+            return g.clone();
+        }
+        let made = Rc::new(Grammar::new(code, habits));
+        all.push(made.clone());
+        made
+    })
+}
+fn length_in(code: &'static str) -> Rc<Length> {
+    LENGTHS.with_borrow_mut(|all| {
+        if let Some(l) = all.iter().find(|l| l.code == code) {
+            return l.clone();
+        }
+        let made = Rc::new(Length::new(code));
+        all.push(made.clone());
+        made
+    })
+}
 /// Melepas aturannya; dipanggil saat halaman yang memakainya ditutup.
 pub fn forget() {
     GRAMMAR.set(None);
+    OTHERS.set(vec![]);
+    LENGTHS.set(vec![]);
 }
 
 /// "rapat besok jam 10 sampai 11", "bayar pajak 28 des", "angkat jemuran 10 menit lagi", "buang sampah setiap senin dan kamis".
@@ -80,6 +112,18 @@ pub fn task_on(text: &str, day: i64, now: i64) -> QuickTask {
 /// "minum obat setiap 2 jam", "jurnal setiap hari 21.00", "futsal setiap rabu jam 7 malam".
 pub fn reminder(text: &str) -> Option<QuickReminder> {
     grammar().read_reminder(text)
+}
+/// Seperti `task` dan `reminder`, untuk kalimat dalam bahasa lain, misalnya kalimat Indonesia di tampilan berbahasa Inggris.
+pub fn task_in(code: &'static str, text: &str, now: i64) -> QuickTask {
+    grammar_in(code).read_task(text, now)
+}
+pub fn reminder_in(code: &'static str, text: &str) -> Option<QuickReminder> {
+    grammar_in(code).read_reminder(text)
+}
+/// "10 menit", "1 jam 30 menit", "25", dalam bahasa apa pun; hasilnya milidetik, paling lama sehari.
+pub fn length(text: &str) -> Option<i64> {
+    let own = crate::lang::code();
+    [own].into_iter().chain(crate::lang::AVAILABLE.iter().map(|l| l.1).filter(|c| *c != own)).find_map(|code| length_in(code).read(text))
 }
 /// "kopi 25rb", "+5jt gaji", "makan siang 32.000 #kantor".
 pub fn money(text: &str, decimals: u32) -> Option<QuickMoney> {
@@ -198,6 +242,42 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn lamanya_timer_dalam_bahasa_apa_pun() {
+        let _bahasa = crate::lang::only("id");
+        let minutes = |text: &str| length(text).map(|ms| ms / 60_000);
+        for (text, want) in [
+            ("10 menit", Some(10)),
+            ("1 jam 30 menit", Some(90)),
+            ("25", Some(25)),
+            ("10 minutes", Some(10)),
+            ("1 hour 30 minutes", Some(90)),
+            ("20 минут", Some(20)),
+            ("sehari", Some(1440)),
+            ("2 hari", None),
+            ("mie instan", None),
+            ("0", None),
+            ("1441", None),
+            ("99999999999999999999999", None),
+            ("-5", None),
+            ("", None),
+        ] {
+            assert_eq!(minutes(text), want, "{text}");
+        }
+        forget();
+    }
+
+    #[test]
+    fn kalimat_bahasa_lain_dibaca_dengan_aturannya_sendiri() {
+        let _bahasa = crate::lang::only("en");
+        let day = days(2026, 12, 25) * DAY;
+        assert_eq!(task_in("id", "belanja besok jam 10", now()).title, "Belanja");
+        assert_eq!(task_in("id", "belanja besok jam 10", now()).due, Some(day + 10 * 3600));
+        assert_eq!(reminder_in("id", "minum obat setiap 2 jam").map(|r| r.minutes), Some(120));
+        assert_eq!(task_in("", "groceries tomorrow at 10", now()).due, Some(day + 10 * 3600));
+        forget();
     }
 
     #[test]

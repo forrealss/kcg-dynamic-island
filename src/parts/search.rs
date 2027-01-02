@@ -1,28 +1,21 @@
-//! Cari: aplikasi, berkas, hitungan, mata uang, halaman, dan pengaturan dari satu kolom.
-use super::{Part, chat::Chat};
+//! Cari: aplikasi, berkas, hitungan, mata uang, halaman, dan pengaturan dari satu kolom di notch.
+use super::{
+    Part,
+    find::{Found, Run, ask_row, web_row},
+};
 use crate::{
     Act, FieldId, Page,
     app::App,
-    clock,
-    core::{
-        chat::{model, provider},
-        search::{
-            calculator,
-            currency::{self, Rates},
-            score,
-        },
-        shelf::name_of,
-    },
+    core::search::score,
     geom::{Rect, rect},
-    lang::{code, f, t},
-    options::{self, Rows, SECTIONS},
+    lang::t,
+    options::Rows,
     ui::Ui,
     win::{
         apps::{self, Installed},
-        files, http, icons, region,
+        files, icons,
     },
 };
-use serde::{Deserialize, Serialize};
 use std::{
     any::Any,
     sync::{Arc, mpsc::Sender},
@@ -35,40 +28,6 @@ const ROW: f32 = 44.0;
 const MOST: usize = 7;
 /// Berkas baru dicari setelah ketikannya berhenti selama ini.
 const PAUSE: f64 = 140.0;
-/// Hasil yang tidak perlu dibandingkan kecocokannya selalu paling atas.
-const FIRST: i32 = 2000;
-
-#[derive(Clone, PartialEq, Debug)]
-enum Run {
-    Copy(String),
-    Open(String),
-    Page(Page),
-    Section(&'static str),
-    Ask(String),
-    ReadText,
-    Nothing,
-}
-
-#[derive(Clone, PartialEq, Debug)]
-struct Found {
-    title: String,
-    detail: String,
-    glyph: &'static str,
-    /// Ikon asli aplikasi atau berkas menurut alamatnya; None berarti memakai `glyph`.
-    icon: Option<String>,
-    score: i32,
-    run: Run,
-}
-
-/// Kurs yang tersimpan, dan kapan diambil.
-#[derive(Default, Serialize, Deserialize)]
-#[serde(default)]
-struct Saved {
-    read: i64,
-    rates: Rates,
-}
-
-struct NewRates(Option<Rates>);
 
 #[derive(Default)]
 pub struct Search {
@@ -84,20 +43,11 @@ pub struct Search {
     finder: Option<Sender<String>>,
     /// Kapan berkasnya mulai dicari.
     due: Option<f64>,
-    saved: Option<Saved>,
-    tried: i64,
-    busy: bool,
-    failed: bool,
-    /// Banyaknya hasil yang pernah dibuka, supaya Menu Mulai tahu kapan harus menutup.
-    pub ran: u32,
 }
 
 impl Search {
-    pub fn empty(&self) -> bool {
-        self.query.is_empty()
-    }
-    /// Baris hasilnya saja, tanpa kolom ketiknya; dipakai juga Menu Mulai. Mengembalikan tinggi semuanya.
-    pub fn paint_list(&self, a: &App, ui: &mut Ui, r: Rect) -> f32 {
+    /// Baris hasilnya saja, tanpa kolom ketiknya.
+    fn paint_list(&self, a: &App, ui: &mut Ui, r: Rect) {
         for (i, found) in self.shown.iter().enumerate() {
             let row = rect(r.x, r.y + i as f32 * ROW, r.w, ROW);
             ui.row(row, i == self.at, Act::Part("cari", "buka", i as i64));
@@ -119,7 +69,12 @@ impl Search {
             ui.text(&found.title, rect(text.x, row.y + 4.0, text.w, 20.0), ui.plain(14.0));
             ui.text(&found.detail, rect(text.x, row.y + 23.0, text.w, 17.0), ui.dim(12.0));
         }
-        self.shown.len() as f32 * ROW
+    }
+    /// Kurs atau daftar aplikasinya baru tiba.
+    pub fn again(&mut self, a: &mut App, now: f64) {
+        if !self.query.is_empty() {
+            self.update(a, now);
+        }
     }
     fn update(&mut self, a: &mut App, now: f64) {
         self.query = a.field(FIELD).trim().to_owned();
@@ -143,121 +98,33 @@ impl Search {
         let quick = &self.quick;
         let mut all: Vec<Found> = quick.iter().chain(self.files.iter().filter(|f| quick.iter().all(|q| q.icon != f.icon))).cloned().collect();
         all.sort_by_key(|f| -f.score);
-        let ask = self.asks.as_ref().filter(|_| self.query.contains(' ')).map(|(name, model)| {
-            Found { title: f("Tanya {0}: \"{1}\"", &[name, &self.query]), detail: model.clone(), glyph: "\u{E8F2}", icon: None, score: 0, run: Run::Ask(self.query.clone()) }
-        });
+        let ask = ask_row(&self.query, self.asks.as_ref());
         // Baris tetap di akhir hasil: tanya AI bila kuncinya ada, lalu cari di web.
         all.truncate(MOST - 1 - usize::from(ask.is_some()));
         all.extend(ask);
-        all.push(self.on_web());
+        all.push(web_row(&self.query));
         self.at = keep.and_then(|k| all.iter().position(|f| *f == k)).unwrap_or(self.at).min(all.len() - 1);
         self.shown = all;
     }
 
     /// Yang bisa dijawab saat itu juga, yang paling cocok lebih dulu.
-    fn look(&mut self, a: &App) -> Vec<Found> {
-        self.asks = a.part::<Chat>().filter(|c| c.ready(&a.set)).map(|_| (provider(a.set.chat_provider).name.to_string(), model(&a.set).name));
-        let query = self.query.clone();
-        let style = region::numbers();
-        let found = |title: String, detail: String, glyph, score, run| Found { title, detail, glyph, icon: None, score, run };
-        let mut all = vec![];
-        if let Some(v) = calculator::evaluate(&query, code(), &style) {
-            let text = calculator::format(v, &style);
-            all.push(found(format!("= {text}"), t("Enter untuk menyalin"), "\u{E8EF}", FIRST, Run::Copy(text)));
-        }
-        all.extend(self.exchange(a, &query));
-        let read = t("Salin teks dari layar");
-        let fits = score(&read, &query);
-        if fits > 150 {
-            all.push(found(read, t("Tanpa internet"), "\u{E8D2}", fits, Run::ReadText));
-        }
-        for x in self.apps.iter().flat_map(|a| a.iter()) {
-            let fits = score(&x.name, &query);
-            if fits > 0 {
-                all.push(Found { icon: Some(x.target.clone()), ..found(x.name.clone(), t("Aplikasi"), "\u{E71D}", fits + 20, Run::Open(x.target.clone())) });
-            }
-        }
-        for (page, name, icon) in Page::NAV.into_iter().filter(|p| p.0 != Page::Search && a.has_page(p.0)) {
-            let fits = score(&t(name), &query);
-            if fits > 150 {
-                all.push(found(t(name), t("Halaman KCG Notch"), icon, fits, Run::Page(page)));
-            }
-        }
-        for s in SECTIONS.iter().filter(|s| options::filled(a, s.title)) {
-            let fits = score(&t(s.title), &query);
-            if fits > 150 {
-                all.push(found(t(s.title), t("Pengaturan KCG Notch"), "\u{E713}", fits - 60, Run::Section(s.title)));
-            }
-        }
+    fn look(&mut self, a: &mut App) -> Vec<Found> {
+        self.asks = a.asks();
+        let mut all = a.find(&self.query, self.apps.as_deref().map_or(&[], |x| x));
         all.sort_by_key(|f| -f.score);
         all.truncate(6);
         all
     }
 
-    /// Konversi mata uang, atau keterangan selama kursnya diambil.
-    fn exchange(&mut self, a: &App, query: &str) -> Option<Found> {
-        let style = region::numbers();
-        let ask = currency::parse(query, code(), &style).filter(|_| a.set.currency_online)?;
-        self.ensure_rates(a);
-        let row = |title: String, detail: String, run| Some(Found { title, detail, glyph: "\u{E8C7}", icon: None, score: FIRST, run });
-        let rates = match &self.saved {
-            Some(s) if !s.rates.per_dollar.is_empty() => &s.rates,
-            _ if self.failed => return row(t("Kurs belum bisa diambil"), t("Periksa koneksi internet."), Run::Nothing),
-            _ => return row(t("Mengambil kurs…"), "exchangerate-api.com".into(), Run::Nothing),
-        };
-        let home = if a.set.currency_home.is_empty() { region::currency() } else { a.set.currency_home.clone() };
-        let from = if ask.from.is_empty() { home.clone() } else { ask.from };
-        let to = if !ask.to.is_empty() {
-            ask.to
-        } else if from != home {
-            home
-        } else {
-            if home == "USD" { "EUR" } else { "USD" }.to_owned()
-        };
-        let value = rates.convert(ask.amount, &from, &to).filter(|_| from != to)?;
-        let text = currency::format(value, &to, &style);
-        let day = region::date(rates.at + clock::offset(), "d MMM");
-        row(format!("= {text}"), f("Kurs {0} dari exchangerate-api.com. Enter untuk menyalin", &[&day]), Run::Copy(text))
-    }
-
-    /// Kurs diambil hanya setelah pengguna mengetik konversi, dan dipakai selama setengah hari.
-    fn ensure_rates(&mut self, a: &App) {
-        let now = clock::unix_ms() / 1000;
-        let saved = self.saved.get_or_insert_with(|| a.store().load("kurs.json"));
-        let fresh = !saved.rates.per_dollar.is_empty() && now - saved.read < 12 * 3600;
-        if self.busy || fresh || now - self.tried < 120 || cfg!(test) {
-            return;
-        }
-        (self.busy, self.tried) = (true, now);
-        let link = a.link();
-        std::thread::spawn(move || link.send(crate::news::News::Part("cari", Box::new(NewRates(fetch())))));
-    }
-
-    fn on_web(&self) -> Found {
-        Found { title: f("Cari \"{0}\" di web", &[&self.query]), detail: "google.com".into(), glyph: "\u{E774}", icon: None, score: 0, run: Run::Open(format!("https://www.google.com/search?q={}", http::escape(&self.query))) }
-    }
-
     fn run(&mut self, a: &mut App, i: usize, now: f64) {
         let Some(found) = self.shown.get(i).cloned() else { return };
-        self.ran += u32::from(found.run != Run::Nothing);
-        if !matches!(found.run, Run::Page(_) | Run::Ask(_) | Run::Nothing) {
-            a.leave_notch();
-        }
         match found.run {
-            Run::Copy(text) => drop(a.copy(&text)),
-            Run::Open(target) => apps::open(&target, ""),
-            Run::Page(p) => {
-                self.closed(a, now);
-                a.open_page(p, now);
-            }
-            Run::Section(title) => a.open_options(Some(title)),
-            Run::ReadText => a.order(("tangkap", "teks", 0)),
-            Run::Ask(question) => {
-                self.closed(a, now);
-                a.ask(&question);
-            }
-            Run::Nothing => {}
+            Run::Nothing => return,
+            // Hasilnya dibuka di notch, jadi notch tidak ditutup dulu.
+            Run::Page(_) | Run::Ask(_) => self.closed(a, now),
+            _ => a.leave_notch(),
         }
+        a.carry_out(&found, now);
     }
 }
 
@@ -341,29 +208,17 @@ impl Part for Search {
     fn heard(&mut self, a: &mut App, news: Box<dyn Any + Send>, now: f64) {
         let news = match news.downcast::<files::Found>() {
             // Sudah mengetik yang lain.
-            Ok(f) if f.0 != self.query => return,
+            Ok(f) if f.query != self.query => return,
             Ok(f) => {
                 let keep = self.shown.get(self.at).cloned();
-                self.files = f.1.into_iter().filter(|p| !p.to_lowercase().ends_with(".lnk")).map(|p| file(p, &self.query)).collect();
+                self.files = f.all.into_iter().filter(|p| !p.0.to_lowercase().ends_with(".lnk")).map(|(p, folder)| Found::file(p, folder, &self.query)).collect();
                 return self.arrange(keep);
             }
             Err(news) => news,
         };
         if news.is::<apps::Changed>() {
             self.apps = apps::latest(&a.link(), "cari");
-        } else if let Ok(rates) = news.downcast::<NewRates>() {
-            (self.busy, self.failed) = (false, rates.0.is_none());
-            if let Some(rates) = rates.0 {
-                let saved = Saved { read: clock::unix_ms() / 1000, rates };
-                a.store().save("kurs.json", &saved);
-                self.saved = Some(saved);
-            }
-        } else {
-            return;
-        }
-        // Kurs atau aplikasi yang baru tiba langsung menggantikan baris yang menunggunya.
-        if !self.query.is_empty() {
-            self.update(a, now);
+            self.again(a, now);
         }
     }
 
@@ -386,34 +241,20 @@ impl Part for Search {
     }
 }
 
-/// Hanya daftar kursnya yang diminta; yang diketik pengguna tidak ikut dikirim.
-fn fetch() -> Option<Rates> {
-    http::get("open.er-api.com", "/v6/latest/USD").ok().filter(|r| r.0 == 200).and_then(|r| Rates::read(&r.1))
-}
-
-fn file(path: String, query: &str) -> Found {
-    let name = name_of(&path).to_owned();
-    let folder = match path[..path.len() - name.len()].trim_end_matches(['\\', '/']) {
-        "" if path.starts_with('/') => "/",
-        folder => folder,
-    };
-    // "C:" saja berarti folder lain, jadi garis miringnya dikembalikan.
-    let folder = if folder.ends_with(':') { format!("{folder}\\") } else { folder.to_owned() };
-    Found { score: (score(&name, query) - 40).max(100), title: name, detail: folder, glyph: "\u{E8A5}", icon: Some(path.clone()), run: Run::Open(path) }
-}
-
+#[cfg(test)]
+use super::find::Finder;
 #[cfg(test)]
 impl Search {
     /// Aplikasi, berkas, dan kurs karangan.
     pub fn sample(&mut self, a: &mut App, text: &str) {
         apps::sample(&["Kalkulator", "Kalender", "Kamera", "Catatan Kaki", "Musik Santai", "Peramban", "Toko Kalung"]);
-        self.saved = Some(Saved { read: clock::unix_ms() / 1000, rates: Rates::read(br#"{"base_code":"USD","time_last_update_unix":1798761600,"rates":{"USD":1,"IDR":16250,"MYR":4.05,"EUR":0.86}}"#).unwrap() });
+        a.with::<Finder>(|f, _| f.sample());
         self.apps = apps::latest(&a.link(), "cari");
         a.set_field(FIELD, text);
         self.update(a, 0.0);
         self.due = None;
         if text == "kal" {
-            self.files = [r"D:\Kerja\Kalender proyek.xlsx", r"D:\Foto\Liburan\kaldera.jpg"].map(|p| file(p.into(), text)).into();
+            self.files = [r"D:\Kerja\Kalender proyek.xlsx", r"D:\Foto\Liburan\kaldera.jpg"].map(|p| Found::file(p.into(), false, text)).into();
             self.arrange(None);
         }
         for path in self.shown.iter().filter_map(|f| f.icon.as_ref()) {
@@ -427,7 +268,7 @@ mod tests {
     use super::*;
 
     fn found(title: &str, score: i32) -> Found {
-        Found { title: title.into(), detail: String::new(), glyph: "", icon: Some(title.into()), score, run: Run::Nothing }
+        Found { title: title.into(), icon: Some(title.into()), score, run: Run::Nothing, ..web_row("") }
     }
 
     #[test]
@@ -487,29 +328,18 @@ mod tests {
             a.set.currency_home = "IDR".into();
             assert_eq!(typed(a, "15% dari 80rb", 0.0)[0], "= 12.000");
             assert_eq!(typed(a, "100 usd", 0.0)[0], "Mengambil kurs…");
-            let hear = |a: &mut App, r| a.with::<Search>(|s, a| s.heard(a, Box::new(NewRates(r)), 0.0));
+            let hear = |a: &mut App, r: Option<&[u8]>| {
+                a.with::<Finder>(|f, a| f.receive(a, r));
+                a.run_soon();
+            };
             hear(a, None);
             assert_eq!(a.part::<Search>().unwrap().shown[0].title, "Kurs belum bisa diambil");
-            hear(a, Rates::read(br#"{"base_code":"USD","time_last_update_unix":1798761600,"rates":{"USD":1,"IDR":16250,"MYR":4}}"#));
+            hear(a, Some(br#"{"base_code":"USD","time_last_update_unix":1798761600,"rates":{"USD":1,"IDR":16250,"MYR":4}}"#));
             assert_eq!(a.part::<Search>().unwrap().shown[0].title, "= 1.625.000 IDR");
-            assert!(!a.store().load::<Saved>("kurs.json").rates.per_dollar.is_empty(), "dipakai lagi setelah KCG Notch dibuka ulang");
+            assert!(!a.store().load::<crate::parts::find::Saved>("kurs.json").rates.per_dollar.is_empty(), "dipakai lagi setelah KCG Notch dibuka ulang");
             assert!(typed(a, "50rb ke ringgit", 0.0)[0].ends_with("MYR"));
             a.set.currency_online = false;
             assert_eq!(typed(a, "100 usd", 0.0), ["Cari \"100 usd\" di web"]);
         });
-    }
-
-    #[test]
-    #[ignore = "butuh internet"]
-    fn kurs_sungguhan() {
-        let rates = fetch().unwrap();
-        assert!(rates.per_dollar["IDR"].parse::<f64>().unwrap() > 1000.0 && clock::unix_ms() / 1000 - rates.at < 3 * clock::DAY);
-    }
-
-    #[test]
-    fn berkas_menjadi_baris() {
-        let f = file(r"D:\Kerja\Laporan akhir.docx".into(), "laporan");
-        assert_eq!((f.title.as_str(), f.detail.as_str(), f.score), ("Laporan akhir.docx", r"D:\Kerja", 849));
-        assert_eq!(file(r"C:\a.txt".into(), "zzz").detail, r"C:\");
     }
 }

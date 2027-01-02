@@ -12,8 +12,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-/// Jawaban untuk fitur yang meminta: yang dicari, dan alamat lengkap berkasnya.
-pub struct Found(pub String, pub Vec<String>);
+pub use crate::shared::files::Found;
 
 /// Folder hasil membangun program, yang isinya tidak pernah dicari orang.
 const SKIPPED: [&str; 5] = ["node_modules", "bin", "obj", "target", "__pycache__"];
@@ -28,7 +27,7 @@ pub fn start(link: Link, owner: &'static str, limit: usize) -> Sender<String> {
                 query = newer;
             }
             match find(&query, limit, &from) {
-                Ok(found) => link.send(News::Part(owner, Box::new(Found(query, found)))),
+                Ok(found) => link.send(News::Part(owner, Box::new(Found::new(query, found)))),
                 Err(newer) => waiting = Some(newer),
             }
         }

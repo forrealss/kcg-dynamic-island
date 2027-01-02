@@ -280,13 +280,19 @@ impl<'a> Ui<'a> {
         self.field_at(Drawn { id, area: r, lines, size: 14.0, pad: 15.5, rise: 12.5, tail: 0.0, face: Face::Display }, f, hint, focus, caret);
     }
     pub fn field_at(&mut self, d: Drawn, f: &Field, hint: &str, focus: bool, caret: bool) {
-        let Drawn { id, area: r, lines, size, .. } = d;
+        let r = d.area;
         // Latarnya berada di dalam bingkai setebal 1,5 yang baru berwarna selama diketik.
         let edge = self.g.snap(1.5);
         self.g.fill(r.inset(edge, edge), 10.0 - edge / 2.0, self.th.soft);
         if focus {
             self.g.frame(r.inset(edge / 2.0, edge / 2.0), 10.0, self.th.accent, edge);
         }
+        self.field_text(d, f, hint, focus, caret.then_some(self.th.accent));
+    }
+    /// Isi kolomnya saja, tanpa latar dan bingkai. `caret` warna kursornya, selama sedang terlihat.
+    pub fn field_text(&mut self, d: Drawn, f: &Field, hint: &str, focus: bool, caret: Option<Color>) {
+        let Drawn { id, area: r, lines, size, .. } = d;
+        let edge = self.g.snap(1.5);
         self.hit(r, Act::Focus(id));
         let t = if lines { self.plain(size).wrap().top() } else { self.plain(size) };
         let mut d = Drawn { pad: d.pad + edge - 1.5, rise: d.rise + edge - 1.5, ..d };
@@ -314,9 +320,9 @@ impl<'a> Ui<'a> {
             }
         }
         self.g.draw(&l, x, y, self.th.fg);
-        if focus && caret {
+        if let Some(ink) = caret.filter(|_| focus) {
             let c = f.caret_box(&l);
-            self.g.fill(rect(x + c.x, y + c.y, 1.5, c.h), 0.5, self.th.accent);
+            self.g.fill(rect(x + c.x, y + c.y, 1.5, c.h), 0.5, ink);
         }
         self.g.unclip();
     }

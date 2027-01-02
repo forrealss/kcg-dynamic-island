@@ -18,7 +18,7 @@ const SKIPPED: [&str; 16] = [
     "Sertakan ikon tersembunyi (uji coba)",
     "Ikon tersembunyi membuka panel milik Windows, yang tidak selalu mau tampil saat taskbar disembunyikan.",
     "Ikon tersembunyi masih uji coba: membuka panel milik Windows, yang tidak selalu mau tampil saat taskbar disembunyikan.",
-    "Tombol Windows membuka menu ini",
+    "Tombol Windows membuka Spotlight",
     "Pintasan lain seperti Win+E dan Win+D tetap bekerja. Di aplikasi layar penuh, tombol Windows dibiarkan membuka menu bawaan.",
     "Samakan dengan Menu Mulai Windows",
     "Pratinjau berkas",

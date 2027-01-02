@@ -38,11 +38,16 @@ for geser in -250 -220 -190 -160 -130 -100 -70 -40 -10 20 50; do
   klik $((tengah + geser)) $((bar + 20)) 0.8; foto "$n-halaman"; n=$((n + 1))
 done
 ke "$tengah" $((tinggi - 200)) 1.5; foto 30-tertutup-lagi
-# Pintasan global membuka pencarian, dan ketikannya sampai ke kolomnya.
-"$temp/mouse" spasi; sleep 1.5; "$temp/mouse" ketik '12*12'; sleep 1.5; foto 31-cari
+# Pintasan global membuka Spotlight, dan ketikannya sampai ke kolomnya.
+"$temp/mouse" spasi; sleep 1.5; foto 31-spotlight; "$temp/mouse" ketik '12*12'; sleep 1.5; foto 33-spotlight-hasil
 # Salinan dari KCG Notch terbaca aplikasi lain, dan sebaliknya.
 "$temp/mouse" enter; sleep 1
 cek "hasil hitungannya tersalin" '[ "$(pbpaste)" = 144 ]'
+"$temp/mouse" spasi; sleep 1; "$temp/mouse" ketik 'todo beli beras'; sleep 1; "$temp/mouse" enter; sleep 1
+cek "perintahnya tersimpan" 'grep -q "Beli beras" "$data/tugas.json"'
+"$temp/mouse" spasi; sleep 1; "$temp/mouse" bawah; sleep 2.5; "$temp/mouse" bawah; sleep 0.5; foto 34-spotlight-aplikasi
+# Dua kali Esc menutupnya: kembali ke kolomnya, lalu tutup. Yang diketik sesudahnya tidak lagi sampai ke sana.
+"$temp/mouse" esc; sleep 0.5; "$temp/mouse" esc; sleep 0.8; foto 35-spotlight-tertutup
 printf 'teks dari aplikasi lain' | pbcopy; sleep 1.5
 ke "$tengah" $((tinggi - 200)) 1; ke "$tengah" $((bar + 8)) 1.6; klik $((tengah - 275)) $((bar + 20)) 1; foto 32-salinan
 ke "$tengah" $((tinggi - 200)) 1

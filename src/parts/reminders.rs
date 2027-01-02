@@ -88,10 +88,20 @@ impl Reminding {
 }
 
 /// "Setiap 2 jam, berikutnya 16.05", "Setiap Rabu, 19.00, berikutnya besok 19.00".
-fn describe(r: &Reminder, now: i64) -> String {
+pub fn describe(r: &Reminder, now: i64) -> String {
     let next = r.next();
     let when = if day_of(next) == day_of(now) { clock(next) } else { format!("{} {}", day_inline(next, now), clock(next)) };
     f("{0}, berikutnya {1}", &[&r.interval(), &when])
+}
+
+impl App {
+    /// Menambah pengingat dari luar halamannya, misalnya dari Spotlight.
+    pub fn remind(&mut self, q: quick::QuickReminder) {
+        self.with::<Reminding>(|r, a| {
+            r.book.add(q, local());
+            r.save(a);
+        });
+    }
 }
 
 impl Part for Reminding {
@@ -252,6 +262,9 @@ impl Reminding {
     }
     pub fn empty(&mut self) {
         self.book = Reminders::default();
+    }
+    pub fn texts(&self) -> Vec<String> {
+        self.book.items.iter().map(|r| r.text.clone()).collect()
     }
     /// Peringatan untuk pengingat ke-`i`.
     pub fn alert(&self, a: &mut App, i: usize) {
