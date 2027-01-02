@@ -442,7 +442,7 @@ impl App {
             a.kind = Clockwork::Stopwatch;
         }
         a.stats = a.reader.read(a.stats);
-        a.open_h = Anim::still(pages::height(&a));
+        a.open_h = Anim::still(pages::height(&a) + pages::spare(&a));
         Ok(a)
     }
 
@@ -699,7 +699,7 @@ impl App {
         self.refresh_idle(now);
         let height = match self.card() {
             Some(a) => pages::alert_height(&self.g, a, self.set.alert_style),
-            None => pages::height(self),
+            None => pages::height(self) + pages::spare(self),
         };
         if height != self.open_h.to() {
             // Selagi mulai terbuka langsung memakai ukuran akhir, agar hanya ada satu gerakan.
@@ -1270,9 +1270,9 @@ impl App {
                 }
                 g.alpha.set(shown * self.fade.at(now));
                 g.place(z, ox + self.slide.at(now) * z, oy);
-                pages::paint(self, &mut ui, rect(0.0, HEADER, PANEL_WIDTH, tall - HEADER));
+                pages::paint(self, &mut ui, rect(0.0, HEADER, PANEL_WIDTH, tall - HEADER - pages::spare(self)));
                 if let Some((text, ..)) = &self.undo {
-                    pages::undo(&mut ui, text, rect(0.0, tall - 55.3, PANEL_WIDTH, 41.3));
+                    pages::undo(&mut ui, text, rect(0.0, tall - 65.3, PANEL_WIDTH, 41.3));
                 }
             }
             // Waktunya dihitung sejak mouse masuk ke daerah itu, bukan sejak gambar terakhir.
@@ -2425,6 +2425,36 @@ fn peringatan_di_halamannya_ditinggalkan() {
         a.step(i as f64 * 100.0);
     }
     assert!(a.card().is_some_and(|x| x.title == "Berikutnya"));
+    let _ = std::fs::remove_dir_all(a.folder());
+}
+
+/// Diukur dari gambarnya: isi halaman berjarak sama dari tepi bawah notch seperti dari tepi kiri dan kanannya.
+#[cfg(test)]
+#[test]
+fn jarak_bawah_notch_sama_dengan_sampingnya() {
+    const WIDE: i32 = PANEL_WIDTH as i32;
+    let mut a = App::trial("jarak");
+    a.set.compact_notch = false;
+    a.sample();
+    a.ctl.toggle_pin();
+    for page in [Page::Home, Page::Today, Page::Control, Page::Timer, Page::Calendar, Page::Prayer, Page::Weather, Page::Notifications, Page::Reminders, Page::Money] {
+        a.page = page;
+        a.step(f64::from(1u32 << 20));
+        for x in [&mut a.progress, &mut a.open_h, &mut a.fade, &mut a.slide, &mut a.glow] {
+            *x = Anim::still(x.to());
+        }
+        let tall = a.open_h.to() as i32;
+        let s = Surface::new(WIDE, tall).unwrap();
+        a.draw(&s, 9e9, 1.0, 1.0).unwrap();
+        // Isinya: yang lebih terang daripada hitamnya notch, di bawah baris navigasi.
+        let (px, mut left, mut right, mut below) = (s.pixels(), WIDE, WIDE, tall);
+        for (x, y) in (HEADER as i32..tall).flat_map(|y| (0..WIDE).map(move |x| (x, y))) {
+            if px[((y * WIDE + x) * 4) as usize..][..3].iter().any(|c| *c > 8) {
+                (left, right, below) = (left.min(x), right.min(WIDE - 1 - x), tall - 1 - y);
+            }
+        }
+        assert!((left.min(right) - 3..=left.max(right) + 3).contains(&below), "{page:?}: kiri {left}, kanan {right}, bawah {below}");
+    }
     let _ = std::fs::remove_dir_all(a.folder());
 }
 

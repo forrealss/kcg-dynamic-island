@@ -18,7 +18,7 @@ mod music;
 mod sky;
 mod system;
 mod timer;
-pub use system::{home, home_height};
+pub use system::{home, home_height, home_spare};
 
 /// Letak kolom ketik, dipakai juga untuk menaruh kursor.
 pub const TASK: Rect = rect(24.0, HEADER + 6.0, 652.0, 42.0);
@@ -44,6 +44,25 @@ pub fn height(a: &App) -> f32 {
         Page::Weather => if a.weather.is_some() { 328.0 } else { 208.0 },
         Page::System => system::height(a),
         other => a.page_part(other).map_or(208.0, |p| p.height(a)),
+    }
+}
+
+/// Ruang tambahan di bawah isi halaman, supaya tepi bawah notch sejauh tepi kiri dan kanannya. Isinya sendiri sudah menyisakan
+/// belasan; yang isinya ditaruh di tengah tidak butuh tambahan.
+pub fn spare(a: &App) -> f32 {
+    let filled = |yes: bool, more: f32| if yes { more } else { 0.0 };
+    match a.page {
+        _ if a.show_all => 0.0,
+        Page::Home => system::home_spare(a),
+        Page::Control => if a.power_menu { 17.0 } else { 12.0 },
+        Page::Music => filled(a.track.is_some(), 7.0),
+        Page::Timer => 6.0,
+        Page::Tasks => filled(!a.tasks.items.is_empty(), 10.0),
+        Page::Notes => 0.0,
+        Page::Prayer => filled(a.worship().is_some(), 6.0),
+        Page::Weather => filled(a.weather.is_some(), 7.0),
+        Page::System => filled(system::has_fans(a), 10.0),
+        other => a.page_part(other).map_or(0.0, |p| p.spare(a)),
     }
 }
 

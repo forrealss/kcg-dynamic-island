@@ -289,6 +289,9 @@ impl Part for Chat {
     fn height(&self, a: &App) -> f32 {
         self.page_height(a)
     }
+    fn spare(&self, a: &App) -> f32 {
+        if self.choosing || self.ready(&a.set) { 10.0 } else { 0.0 }
+    }
     fn paint(&self, a: &App, ui: &mut Ui, r: Rect) {
         self.paint_page(a, ui, r);
     }

@@ -271,6 +271,9 @@ impl Part for Search {
     fn height(&self, _a: &App) -> f32 {
         50.0 + 4.0 + 46.0 + if self.query.is_empty() { 48.0 } else { 8.0 + self.shown.len() as f32 * ROW } + 14.0
     }
+    fn spare(&self, _a: &App) -> f32 {
+        if self.query.is_empty() { 0.0 } else { 10.0 }
+    }
     fn paint(&self, a: &App, ui: &mut Ui, r: Rect) {
         let field = rect(r.x + 24.0, r.y + 4.0, r.w - 48.0, 46.0);
         a.paint_field_sized(ui, field, FIELD, &t("Cari aplikasi, berkas, atau hitung sesuatu"), 17.0, 17.5);

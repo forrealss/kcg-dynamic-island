@@ -285,6 +285,9 @@ impl Part for Shelf {
     fn height(&self, _a: &App) -> f32 {
         320.0
     }
+    fn spare(&self, _a: &App) -> f32 {
+        6.0
+    }
     fn paint(&self, a: &App, ui: &mut Ui, r: Rect) {
         let mut r = rect(r.x + 22.0, r.y + 2.0, r.w - 44.0, r.h - 18.0);
         let share = if a.set.shelf_style == ShelfStyle::Bento { 0.85 } else { 0.6 };

@@ -26,6 +26,11 @@ pub fn home_height(a: &App) -> f32 {
     strip + if a.track.is_some() { 236.0 } else { 208.0 }
 }
 
+/// Lihat `pages::spare`.
+pub fn home_spare(a: &App) -> f32 {
+    if has_foot(a) { 8.0 } else { 0.0 }
+}
+
 /// Ikon asli aplikasi atau berkasnya; None untuk pintasan yang sudah punya gambar sendiri dan alamat web.
 fn own_icon(a: &App, s: &Shortcut) -> Option<std::sync::Arc<Picture>> {
     if s.glyph.is_some() || settings::is_web(&s.target) { None } else { icons::get(&a.link(), "beranda", &s.target, 64) }
@@ -146,9 +151,12 @@ fn foot(a: &App, ui: &mut Ui, r: Rect) {
     }
 }
 
+pub fn has_fans(a: &App) -> bool {
+    a.part::<crate::parts::sensor::Sensors>().is_some_and(|s| s.hardware().fan_rpm().is_some())
+}
 /// Satu baris lebih tinggi bila putaran kipasnya terbaca.
 pub fn height(a: &App) -> f32 {
-    if a.part::<crate::parts::sensor::Sensors>().is_some_and(|s| s.hardware().fan_rpm().is_some()) { 236.0 } else { 214.0 }
+    if has_fans(a) { 236.0 } else { 214.0 }
 }
 
 /// Beban dan suhu prosesor, kartu grafis, memori, dan baterai.

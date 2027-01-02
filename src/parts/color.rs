@@ -113,6 +113,9 @@ impl Part for ColorCamera {
     fn height(&self, _a: &App) -> f32 {
         if self.state == State::Running { 282.0 } else { 238.0 }
     }
+    fn spare(&self, _a: &App) -> f32 {
+        if self.state == State::Running { 8.0 } else { 0.0 }
+    }
     fn paint(&self, a: &App, ui: &mut Ui, r: Rect) {
         if self.state != State::Running {
             return self.paint_intro(ui, r);

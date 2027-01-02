@@ -173,6 +173,9 @@ impl Part for Coding {
     fn page(&self) -> Option<Page> {
         Some(Page::Ai)
     }
+    fn spare(&self, _a: &App) -> f32 {
+        if self.sessions.ordered().len() > 3 { 10.0 } else { 0.0 } // tiga sesi pas mengisi halamannya
+    }
     fn paint(&self, _a: &App, ui: &mut Ui, r: Rect) {
         let body = rect(24.0, r.y + 2.0, 652.0, r.h - 16.0);
         let all = self.sessions.ordered();

@@ -185,6 +185,9 @@ impl Part for Translate {
     fn height(&self, a: &App) -> f32 {
         if ready(a) { 316.0 } else { 208.0 }
     }
+    fn spare(&self, a: &App) -> f32 {
+        if ready(a) { 6.0 } else { 0.0 }
+    }
     fn paint(&self, a: &App, ui: &mut Ui, r: Rect) {
         if !ready(a) {
             return self.paint_no_key(ui, r);

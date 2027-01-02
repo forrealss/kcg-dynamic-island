@@ -184,6 +184,9 @@ impl Part for Prompter {
     fn height(&self, _a: &App) -> f32 {
         if self.text.is_empty() { 236.0 } else { 322.0 }
     }
+    fn spare(&self, _a: &App) -> f32 {
+        if self.text.is_empty() { 0.0 } else { 12.0 }
+    }
     fn paint(&self, a: &App, ui: &mut Ui, r: Rect) {
         if self.text.is_empty() {
             return self.paint_empty(a, ui, r);

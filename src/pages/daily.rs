@@ -144,7 +144,7 @@ pub fn notes(a: &App, ui: &mut Ui, r: Rect) {
     let now = local();
     let when = |t: i64| if day_of(t) == day_of(now) { hm(t) } else { near_date(t, now) };
     ui.soft_button(rect(24.0, NOTE.y, 200.0, 31.3), &tr("Catatan baru"), Act::NewNote, true);
-    let list = rect(24.0, NOTE.y + 39.3, 200.0, r.bottom() - NOTE.y - 53.3);
+    let list = rect(24.0, NOTE.y + 39.3, 200.0, r.bottom() - NOTE.y - 63.3);
     ui.scroll(list, ScrollId::Notes, |ui, r| {
         for (i, n) in a.notes.items.iter().enumerate() {
             let row = rect(r.x, r.y + i as f32 * NOTE_STEP, r.w - 6.0, NOTE_STEP - 1.0);

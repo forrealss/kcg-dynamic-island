@@ -81,6 +81,10 @@ pub trait Part: Any {
     fn height(&self, a: &App) -> f32 {
         208.0
     }
+    /// Ruang tambahan di bawah isinya, lihat `pages::spare`.
+    fn spare(&self, a: &App) -> f32 {
+        10.0
+    }
     /// `r` adalah daerah di bawah baris navigasi, dalam satuan panel selebar 700.
     fn paint(&self, a: &App, ui: &mut Ui, r: Rect) {}
     fn act(&mut self, a: &mut App, what: &str, n: i64, now: f64) {}

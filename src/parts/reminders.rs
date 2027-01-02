@@ -110,6 +110,9 @@ impl Part for Reminding {
             (50.0 + 6.0 + 42.0 + 26.0 + self.book.items.len() as f32 * ROW + 14.0).clamp(200.0, 340.0)
         }
     }
+    fn spare(&self, a: &App) -> f32 {
+        if a.alert.as_ref().is_some_and(|x| x.page == Some(Page::Reminders)) { 6.0 } else if self.book.items.is_empty() { 0.0 } else { 10.0 }
+    }
 
     fn paint(&self, a: &App, ui: &mut Ui, r: Rect) {
         if let Some(alert) = a.alert.as_ref().filter(|x| x.page == Some(Page::Reminders)) {

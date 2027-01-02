@@ -87,7 +87,7 @@ impl Demo {
         STAGE.y + if a.floating() { a.set.top_margin as f32 } else { 0.0 }
     }
     fn tall(a: &App) -> f32 {
-        pages::home_height(a).min(DEMO)
+        (pages::home_height(a) + pages::home_spare(a)).min(DEMO)
     }
     /// Kotaknya di jendela pada saat ini, dan seberapa terbuka.
     fn shape(&self, a: &App, now: f64) -> (Rect, f32) {
@@ -145,7 +145,7 @@ impl Demo {
             let first = ui.hits.len();
             g.clip(r);
             g.alpha.set(shown);
-            pages::home(a, ui, rect(r.cx() - PANEL_WIDTH / 2.0, r.y + INSIDE, PANEL_WIDTH, Demo::tall(a) - INSIDE));
+            pages::home(a, ui, rect(r.cx() - PANEL_WIDTH / 2.0, r.y + INSIDE, PANEL_WIDTH, Demo::tall(a) - INSIDE - pages::home_spare(a)));
             g.unclip();
             if !self.ctl.open {
                 ui.hits.truncate(first);

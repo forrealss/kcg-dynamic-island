@@ -173,6 +173,9 @@ impl Part for Today {
     fn height(&self, _a: &App) -> f32 {
         50.0 + 6.0 + 32.0 + CARD + 16.0
     }
+    fn spare(&self, _a: &App) -> f32 {
+        8.0
+    }
 
     fn paint(&self, a: &App, ui: &mut Ui, r: Rect) {
         let now = local();
