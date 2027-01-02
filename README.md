@@ -47,6 +47,8 @@ Kalau file `.exe`-nya dipindah, matikan lalu nyalakan lagi **Mulai saat masuk Wi
 
 Kodenya sama dengan versi Windows, dengan lapisan sistem sendiri. Setiap perubahan dijalankan dan diuji di mesin milik GitHub: Ubuntu, GNOME di Wayland, dan macOS 15. Tetapi versi ini **belum pernah dicoba di komputer sungguhan**, termasuk MacBook bertakik dan desktop KDE. Kalau ada yang aneh, tulis di [Issues](../../issues).
 
+Unduhannya 5 sampai 8 MB. Di mesin uji, RAM-nya sekitar 30 MB di Linux dan 85 MB di macOS, yang sebagian besar pustaka bersama milik macOS.
+
 ### Linux
 
 ```sh
