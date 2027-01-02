@@ -3,7 +3,6 @@
 
 Perintahnya: siap, foto:<nama>, ke:<x>,<y>, klik, ketik:<teks>, tombol:<nama>, tunggu:<detik>.
 """
-import subprocess
 import sys
 import time
 
@@ -13,7 +12,7 @@ BUS = Gio.bus_get_sync(Gio.BusType.SESSION)
 REMOTE = "org.gnome.Mutter.RemoteDesktop"
 # Ukuran layar tiruannya di gnome.sh.
 SIZE = (1440, 900)
-KEYS = {"Return": 0xFF0D, "Escape": 0xFF1B, "Control_L": 0xFFE3, "Alt_L": 0xFFE9}
+KEYS = {"Return": 0xFF0D, "Escape": 0xFF1B, "Shift_L": 0xFFE1, "Control_L": 0xFFE3, "Alt_L": 0xFFE9}
 
 
 def call(to, path, face, name, args=None):
@@ -61,6 +60,9 @@ for step in sys.argv[2:]:
             tell("NotifyPointerButton", "(ib)", 0x110, down)
             time.sleep(0.05)
     elif what == "ketik":
+        # Tombol pertama dari keyboard tiruan hilang saat GNOME berganti keyboard.
+        press(KEYS["Shift_L"])
+        time.sleep(0.2)
         for letter in rest:
             press(ord(letter))
             time.sleep(0.03)
@@ -70,12 +72,5 @@ for step in sys.argv[2:]:
             tell("NotifyKeyboardKeysym", "(ub)", k, True)
         for k in reversed(keys):
             tell("NotifyKeyboardKeysym", "(ub)", k, False)
-    elif what == "periksa":
-        # Siapa yang menerima mouse-nya menurut GNOME, lalu menurut XWayland.
-        x, y = rest.split(",")
-        print("GNOME:", shell(f"const [x, y] = global.get_pointer(); x + ',' + y + ' ' + global.stage.get_actor_at_pos(1, {x}, {y})"))
-        print("jendela:", shell("global.get_window_actors().map(a => { const r = a.meta_window.get_frame_rect(), b = a.meta_window.get_buffer_rect(); return [a.meta_window.get_title(), a.meta_window.get_window_type(), a.meta_window.get_layer(), a.visible, a.reactive, r.x, r.y, r.width, r.height, b.x, b.y, b.width, b.height].join(' ') }).join(' | ')"))
-        sys.stdout.flush()
-        subprocess.run("xdotool getmouselocation; id=$(xdotool search --name '^HanzDeck$' | tail -1); echo notch $id; xwininfo -id $id -shape -events | grep -v '^$'; xwininfo -root -tree | head -40", shell=True)
     elif what == "tunggu":
         time.sleep(float(rest))
