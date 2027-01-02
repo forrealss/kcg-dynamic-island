@@ -1,12 +1,19 @@
 #!/bin/bash
-# Menguji pembaruan otomatis dengan rilis sungguhan: program bernomor 0.0.1 dibangun, lalu diminta memperbarui dirinya lewat Pengaturan.
-#   uji/perbarui.sh
-# Butuh xvfb, openbox, xdotool, dan dbus. Hanya dijalankan bila pesan commit-nya memuat [perbarui].
+# Menguji pembaruan otomatis dengan rilis sungguhan: program versi lama diminta memperbarui dirinya lewat Pengaturan.
+#   uji/perbarui.sh [versi lama yang sudah dirilis]
+# Tanpa versi lama, yang diuji program dari kode ini yang dibangun dengan nomor 0.0.1. Butuh xvfb, openbox, xdotool, dan dbus.
 set -u
 if [ -z "${DALAM_BUS:-}" ]; then
-  sed -i '0,/^version = ".*"/s//version = "0.0.1"/' Cargo.toml
-  cargo build --release || exit 1
-  export DALAM_BUS=1 PROGRAM=$PWD/target/release/kcgnotch CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}
+  if [ -n "${1:-}" ]; then
+    PROGRAM=$PWD/lama
+    curl -sSfL "https://github.com/$GITHUB_REPOSITORY/releases/download/beta-v$1/kcgnotch-rust-$1-linux-x64" -o "$PROGRAM" && chmod +x "$PROGRAM" || exit 1
+  else
+    sed -i '0,/^version = ".*"/s//version = "0.0.1"/' Cargo.toml
+    cargo build --release || exit 1
+    PROGRAM=$PWD/target/release/kcgnotch
+  fi
+  echo "versi lama: ${1:-0.0.1}, sidik $(sha256sum < "$PROGRAM")"
+  export DALAM_BUS=1 PROGRAM
   export HOME=$(mktemp -d) XDG_RUNTIME_DIR=$(mktemp -d) DISPLAY=:78 LANG=C.UTF-8
   exec dbus-run-session -- bash "$0"
 fi

@@ -66,3 +66,28 @@ jobs:
           SHA-256: \`$HASH\`
           CATATAN
           gh release create "$TAG" "$FILE" --repo "$GITHUB_REPOSITORY" --verify-tag --latest --title "KCG Notch Rust $VERSION" --notes-file ../catatan.md
+
+  # Program rilis sebelumnya, seperti yang ada di komputer pengguna, diminta memperbarui dirinya ke rilis ini.
+  perbarui:
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Perbarui dari rilis sebelumnya
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LAMA=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 60 --json tagName --jq '.[].tagName' | grep -E '^v[0-9.]+$' | sort -V | grep -x -B1 "$GITHUB_REF_NAME" | head -1)
+          [ "$LAMA" != "$GITHUB_REF_NAME" ] || { echo "Belum ada rilis sebelumnya"; exit 0; }
+          uji/lapor.sh "Pembaruan dari $LAMA" pwsh -NoProfile -File uji/perbarui.ps1 foto "${LAMA#v}"
+      - name: Foto
+        if: ${{ !cancelled() }}
+        run: uji/foto.sh foto perbarui - 2 820 1 2 3 9

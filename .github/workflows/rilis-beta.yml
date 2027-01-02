@@ -72,3 +72,29 @@ jobs:
           \`\`\`
           CATATAN
           gh release create "$TAG" * --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false --title "KCG Notch Rust $V beta untuk Linux dan macOS" --notes-file ../catatan.md
+
+  # Program rilis sebelumnya, seperti yang ada di komputer pengguna, diminta memperbarui dirinya ke rilis ini.
+  perbarui:
+    needs: terbitkan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pasang yang dibutuhkan pengujiannya
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -yqq --no-install-recommends xvfb openbox xdotool x11-utils imagemagick dbus > /dev/null
+      - name: Perbarui dari rilis sebelumnya
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LAMA=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 60 --json tagName --jq '.[].tagName' | grep -E '^beta-v[0-9.]+$' | sort -V | grep -x -B1 "$GITHUB_REF_NAME" | head -1)
+          [ "$LAMA" != "$GITHUB_REF_NAME" ] || { echo "Belum ada rilis sebelumnya"; exit 0; }
+          uji/lapor.sh "Pembaruan dari $LAMA" uji/perbarui.sh "${LAMA#beta-v}"
+      - name: Foto
+        if: ${{ !cancelled() }}
+        run: uji/foto.sh foto perbarui - 2 820 1 2

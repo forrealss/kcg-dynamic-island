@@ -9,9 +9,12 @@ permissions: {}
 jobs:
   windows:
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -19,8 +22,21 @@ jobs:
       - name: Pasang Rust
         run: rustup toolchain install
       - name: Tes
-        shell: bash
         run: uji/tes.sh
+      # Tetap dicoba walau ada tes yang gagal, supaya semua masalahnya terlihat sekaligus.
+      - name: Bangun
+        if: ${{ !cancelled() }}
+        run: cargo build --release --locked
+      # Programnya dijalankan sungguhan di desktop mesin ini, dengan mouse dan keyboard tiruan.
+      - name: Jalankan sungguhan
+        if: ${{ !cancelled() }}
+        run: uji/lapor.sh "Uji sungguhan di Windows" pwsh -NoProfile -File uji/windows.ps1 target/release/kcgnotch.exe foto
+      - name: Foto pertama
+        if: ${{ !cancelled() }}
+        run: uji/foto.sh foto layar-1 - 2 820 0 10 11
+      - name: Foto kedua
+        if: ${{ !cancelled() }}
+        run: uji/foto.sh foto layar-2 - 2 820 12 13 14 16
 
   linux:
     runs-on: ubuntu-24.04
@@ -146,6 +162,29 @@ jobs:
       - name: Foto
         if: ${{ !cancelled() }}
         run: uji/foto.sh foto perbarui - 2 820 1 2
+
+  perbarui-windows:
+    if: contains(github.event.head_commit.message, '[perbarui]')
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pasang Rust
+        run: rustup toolchain install
+      - name: Perbarui
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uji/lapor.sh "Pembaruan otomatis di Windows" pwsh -NoProfile -File uji/perbarui.ps1 foto
+      - name: Foto
+        if: ${{ !cancelled() }}
+        run: uji/foto.sh foto perbarui - 2 820 1 2 3 9
 
   # Ukuran, waktu buka, RAM, dan CPU dibanding versi C# di mesin yang sama, untuk tabel di README. Hanya bila diminta.
   banding:

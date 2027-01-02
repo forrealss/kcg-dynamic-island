@@ -13,30 +13,7 @@ Get-Process KcgNotch -ErrorAction SilentlyContinue | Stop-Process -Force
 $csharp = (Resolve-Path "$kerja\csharp\KcgNotch.exe").Path
 $Rust = (Resolve-Path $Rust).Path
 
-Add-Type @'
-using System;
-using System.Runtime.InteropServices;
-public static class Layar
-{
-    delegate bool Tiap(IntPtr jendela, IntPtr nilai);
-    struct Kotak { public int Kiri, Atas, Kanan, Bawah; }
-    [DllImport("user32.dll")] static extern bool EnumWindows(Tiap tiap, IntPtr nilai);
-    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr jendela, out uint proses);
-    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr jendela);
-    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr jendela, out Kotak kotak);
-    public static int Jendela(int proses)
-    {
-        int banyak = 0;
-        EnumWindows((h, l) =>
-        {
-            GetWindowThreadProcessId(h, out uint milik);
-            if (milik == proses && IsWindowVisible(h) && GetWindowRect(h, out Kotak k) && k.Kanan - k.Kiri > 60 && k.Bawah - k.Atas > 10) banyak++;
-            return true;
-        }, IntPtr.Zero);
-        return banyak;
-    }
-}
-'@
+. "$PSScriptRoot/layar.ps1"
 
 $satu = @{ Greeting = $false }
 $semua = @{
@@ -52,11 +29,24 @@ function Buka([string]$exe, [string]$data, [hashtable]$setelan) {
     $argumen = if ($exe -eq $Rust) { @('--mulai', '--data', $data) } else { @('--mulai') }
     $jam = [Diagnostics.Stopwatch]::StartNew()
     $p = Start-Process $exe -ArgumentList $argumen -PassThru
-    while ([Layar]::Jendela($p.Id) -eq 0 -and $jam.Elapsed.TotalSeconds -lt 60 -and -not $p.HasExited) { Start-Sleep -Milliseconds 10 }
+    while ([Layar]::Milik($p.Id).Count -eq 0 -and $jam.Elapsed.TotalSeconds -lt 60 -and -not $p.HasExited) { Start-Sleep -Milliseconds 10 }
     [pscustomobject]@{ Proses = $p; Tampil = $jam.ElapsedMilliseconds }
 }
 function Tutup($p) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; $p.WaitForExit(5000) | Out-Null; Start-Sleep 1 }
 function Angka([double]$n, [string]$bentuk = '0.0') { $n.ToString($bentuk, [cultureinfo]'id-ID') }
+function Ram($p) {
+    $p.Refresh()
+    "RAM $(Angka ($p.WorkingSet64 / 1MB)) MB, milik sendiri $(Angka ((Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess=$($p.Id)").WorkingSetPrivate / 1MB)) MB"
+}
+# Alt+Spasi, mencari, lalu melihat semua aplikasi, dan ditutup lagi. Tombolnya sama di kedua versi.
+function Pakai-Spotlight($p) {
+    $banyak = [Layar]::Milik($p.Id).Count
+    [Layar]::Tekan(@(0x12, 0x20))
+    $ada = Wait-Sampai { [Layar]::Milik($p.Id).Count -gt $banyak }
+    Start-Sleep 1; [Layar]::Ketik('note'); Start-Sleep 3
+    foreach ($tombol in 0x1B, 0x28, 0x1B, 0x1B) { [Layar]::Tekan($tombol); Start-Sleep 3 }
+    "terbuka $ada, tertutup lagi $([Layar]::Milik($p.Id).Count -eq $banyak)"
+}
 
 "mesin: $((Get-CimInstance Win32_OperatingSystem).Caption), $((Get-CimInstance Win32_Processor | Select-Object -First 1).Name.Trim()), kartu grafis $((Get-CimInstance Win32_VideoController).Name -join ' + ')"
 "unduhan: C# $(Angka ((Get-Item $pemasang).Length / 1MB)) MB, Rust $(Angka ((Get-Item $Rust).Length / 1MB)) MB"
@@ -72,8 +62,10 @@ foreach ($sisi in @(@('C#', $csharp), @('Rust', $Rust))) {
         $p.Refresh(); $awal = $p.TotalProcessorTime
         Start-Sleep 20
         $p.Refresh(); $cpu = ($p.TotalProcessorTime - $awal).TotalSeconds / 20 * 100
-        $sendiri = (Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess=$($p.Id)").WorkingSetPrivate
-        "${nama}, $($keadaan[0]): RAM $(Angka ($p.WorkingSet64 / 1MB)) MB, milik sendiri $(Angka ($sendiri / 1MB)) MB, CPU $(Angka $cpu '0.00')% dari satu core, $([Layar]::Jendela($p.Id)) jendela, hidup $(-not $p.HasExited)"
+        "${nama}, $($keadaan[0]): $(Ram $p), CPU $(Angka $cpu '0.00')% dari satu core, $([Layar]::Milik($p.Id).Count) jendela, hidup $(-not $p.HasExited)"
+        $dipakai = Pakai-Spotlight $p
+        Start-Sleep 15
+        "${nama}, $($keadaan[0]), sesudah Spotlight dipakai: $(Ram $p), $dipakai, hidup $(-not $p.HasExited)"
         Tutup $p
     }
 }
