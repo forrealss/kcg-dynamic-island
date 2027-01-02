@@ -41,6 +41,8 @@ RAM, waktu buka, dan CPU diukur di mesin yang sama: Windows Server 2025 milik Gi
 
 **Hanya ada di versi C#:** nama tombol untuk pembaca layar, dan petunjuk tombol saat dipilih dengan keyboard.
 
+**Hanya ada di versi Rust:** cahaya malam di Pusat Kontrol, serta tanda mic, kamera, panggilan, dan layar yang dibagikan di bar atas.
+
 **Hanya ada di versi Rust:** macOS (beta).
 
 **Pindah dari versi C#?** Keduanya bisa dipasang berdampingan, tetapi buka salah satu saja supaya notch-nya tidak bertumpuk. Datanya terpisah. Setelan bisa dibawa lewat kode atau berkas di **Pengaturan → Umum**; tugas, catatan, kunci API, kalender langganan, dan sambungan Claude Code perlu dimasukkan lagi, dan cadangan dari versi C# belum bisa dipulihkan di sini.
@@ -114,6 +116,8 @@ Izin diminta hanya saat fiturnya dipakai: Perekaman Layar untuk tangkapan layar,
 | Pratinjau berkas dengan tombol spasi | hanya dari notch dan rak | hanya dari notch dan rak |
 | Cast, ikon tersembunyi, dan menu aplikasi lain di bar atas | tidak ada | tidak ada |
 | Mengganti indikator volume bawaan | hanya bila desktopnya belum punya | tidak bisa |
+| Cahaya malam di Pusat Kontrol | Night Light milik GNOME, Cinnamon, atau KDE Plasma | Night Shift |
+| Tanda mic, kamera, dan panggilan di bar atas | belum ada | belum ada |
 | Mata di notch terpejam saat kata sandi diketik | tidak, karena jenis kolom di aplikasi lain tidak terbaca | ada |
 
 ## Isinya
@@ -171,6 +175,19 @@ Semuanya mati sampai dinyalakan di Pengaturan.
 
 Ada juga **bar atas** dengan nama dan menu aplikasi, ikon sistem, serta jam.
 
+**Tanda mic, kamera, dan panggilan.** Selama ada aplikasi yang memakai mic atau kamera, tandanya hijau di bar atas, jadi ketahuan bila ada yang diam-diam mendengarkan. Aplikasinya dikenali sendiri, misalnya Discord, WhatsApp, Zoom, Teams, dan rapat di browser.
+
+<p align="center"><img src="docs/gambar/bar-panggilan.png" width="720" alt="Bar atas dengan kotak merah untuk berhenti membagikan layar, telepon hijau untuk mengakhiri panggilan, lalu tanda kamera dan mic"></p>
+
+| Tanda | Bila diklik |
+|---|---|
+| Kotak merah | berhenti membagikan layar |
+| Telepon hijau, dengan ikon aplikasinya | panggilannya diakhiri |
+| Mic hijau | mic dimatikan di Windows, jadi tidak ada aplikasi yang mendengar; tandanya menjadi merah dan tercoret |
+| Kamera hijau | melihat aplikasi mana yang memakainya |
+
+Menghentikannya berarti menekan tombol milik aplikasinya sendiri. Klik kanan tandanya untuk pilihan lain, termasuk menutup aplikasinya. Semuanya bisa dimatikan di **Pengaturan → Bar atas**.
+
 Lainnya: tangkapan layar (daerah, layar penuh, atau menyalin teksnya), pratinjau berkas dengan tombol spasi, indikator volume dan kecerahan, serta pintasan keyboard yang bisa direkam ulang.
 
 ### Pengaturan
@@ -189,6 +206,7 @@ Semua gambar memakai data dan ikon contoh.
 - Jadwal salat dihitung di komputer, tanpa internet.
 - Kunci API dan alamat langganan kalender disimpan di Credential Manager Windows, Keychain macOS, atau keyring Linux, tidak di berkas pengaturan.
 - Datanya dicadangkan sekali sehari ke satu berkas ZIP, dan 14 yang terakhir disimpan. Kunci API dan alamat langganan kalender tidak ikut. Memulihkan dan mengganti foldernya ada di **Pengaturan → Umum**.
+- Tanda mic dan kamera hanya tahu aplikasi mana yang memakainya; suara dan gambarnya tidak pernah dibaca. Selama ada panggilan, yang dibaca dari aplikasi panggilan itu hanya nama tombolnya, dan tidak ada yang dikirim ke mana pun.
 - Pembaruan hanya dipasang bila kamu menekan **Perbarui**, dan hanya bila sidik SHA-256 berkasnya sama dengan yang tercatat di GitHub.
 - Yang dikirim ke internet:
 

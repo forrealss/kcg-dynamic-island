@@ -9,7 +9,7 @@ $Program = (Resolve-Path $Program).Path
 $Foto = (New-Item -ItemType Directory -Force $Foto).FullName
 $data = Join-Path ([IO.Path]::GetTempPath()) "kcgnotch-malam-$PID"
 New-Item -ItemType Directory $data | Out-Null
-@{ Greeting = $false; Language = 'Indonesian'; Pages = @('Control', 'Home') } | ConvertTo-Json | Set-Content "$data/pengaturan.json" -Encoding utf8NoBOM
+@{ Greeting = $false; Language = 'Indonesian'; Pages = @('Control', 'Home'); Fullscreen = 'Keep' } | ConvertTo-Json | Set-Content "$data/pengaturan.json" -Encoding utf8NoBOM
 $gagal = 0
 function Test-Lulus([string]$apa, $hasil) { if ($hasil) { "lulus: $apa" } else { "GAGAL: $apa; di depan $([Layar]::Depan())"; $script:gagal++ } }
 $akar = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current'
@@ -27,6 +27,8 @@ function Push-Ubin {
 }
 
 "mesin: $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion) $((Get-CimInstance Win32_OperatingSystem).BuildNumber), skala $([Layar]::Skala())"
+# Mesinnya menampilkan ajakan masuk akun Microsoft sepenuh layar, di atas semuanya.
+Get-Process WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
 (New-Object -ComObject Shell.Application).MinimizeAll()
 Start-Process 'ms-settings:nightlight'
 Test-Lulus 'halaman Night light milik Windows terbuka' (Wait-Sampai { (Get-Windows) -ne 'tidak terbaca' } 25 500)
@@ -35,6 +37,7 @@ $p = Start-Process $Program -ArgumentList '--mulai', '--data', $data -PassThru
 Test-Lulus 'programnya jalan' (Wait-Sampai { Get-Jendela $p.Id 'KCG Notch' } 15)
 Start-Sleep 4
 foreach ($mau in 'menyala', 'mati', 'menyala', 'mati') {
+    Get-Process WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force
     Push-Ubin; Save-Layar "$Foto/40-malam-$mau.png"
     Test-Lulus "ubinnya ditekan, dan menurut Windows cahaya malamnya $mau" (Wait-Sampai { (Get-Windows) -eq $mau } 8 300)
     "   catatan: $(Get-Catatan)"

@@ -2562,6 +2562,7 @@ fn photos(folder: PathBuf, to: &Path) -> crate::gfx::Result<()> {
     }
     (a.set.theme, a.set.bar_color) = (NotchTheme::Dark, String::new());
     a.th = Theme::of(&a.set, false);
+    a.set.bar_right = Settings::default().bar_right;
     for (muted, name) in [(false, "bar-panggilan"), (true, "bar-panggilan-mati")] {
         a.with::<parts::calls::Calls>(|c, _| c.sample(muted));
         if let Some(s) = parts::bar::Bar::photo(&mut a) {

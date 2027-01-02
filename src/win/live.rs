@@ -406,7 +406,8 @@ impl Watch {
         unsafe {
             let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let ear: IAudioSessionNotification = Ear(to.clone()).into();
-            all.RegisterEndpointNotificationCallback(&ear.cast::<IMMNotificationClient>()?)?;
+            // Di komputer tanpa layanan suara ini gagal, tetapi kamera dan layar yang dibagikan tetap bisa dipantau.
+            let _ = all.RegisterEndpointNotificationCallback(&ear.cast::<IMMNotificationClient>()?);
             let eye: IMFSensorActivitiesReportCallback = Eye(to).into();
             let monitor = MFStartup(MF_VERSION, MFSTARTUP_LITE).and_then(|_| MFCreateSensorActivityMonitor(&eye)).and_then(|m| m.Start().map(|_| m)).ok();
             Ok(Watch { all, ear, mics: vec![], camera: vec![], _monitor: monitor, hosts: HashMap::new(), names: HashMap::new(), encoders: None, buttons: None, asked: None, call: None, own: None, sought: None, alive: None })
