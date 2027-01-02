@@ -522,8 +522,7 @@ impl App {
         } else {
             (self.measure_idle(&self.g, &p).0, normal)
         };
-        let act = p.activity.as_ref().map(|a| (a.icon, a.text.as_str(), a.dot));
-        let seen = format!("{:?}{greeting}|{hud:?}|{}|{}|{}|{act:?}|{:?}|{}|{}|{}", self.look, p.left, p.center, p.right, p.ring, self.stats.plugged, self.cover.as_ref().map_or(0, |c| c.0.id), p.missed);
+        let seen = format!("{greeting}|{hud:?}|{}", self.sign(&p));
         if seen != self.idle_seen {
             (self.idle_seen, self.dirty) = (seen, true);
         }
@@ -545,6 +544,15 @@ impl App {
         }
     }
 
+    /// Semua yang tampil di notch tertutup, untuk mengetahui apakah ada yang berganti.
+    fn sign(&self, p: &Parts) -> String {
+        let act = p.activity.as_ref().map(|a| (a.icon, a.text.as_str(), a.dot));
+        format!("{:?}|{}|{}|{}|{act:?}|{:?}|{}|{}|{}|{}", self.look, p.left, p.center, p.right, p.ring, self.stats.plugged, self.cover.as_ref().map_or(0, |c| c.0.id), p.missed, p.eyes)
+    }
+    /// Yang sedang tampil di contoh notch, misalnya di Pengaturan, berikut yang bisa berganti tanpa mengubah setelannya.
+    pub fn sample_sign(&self) -> String {
+        format!("{}|{}|{}|{:?}", self.sign(&self.parts()), self.glass_id(), self.motion, (self.mon.w, self.mon.dpi))
+    }
     /// Mata sedang menempati bagian tengahnya.
     pub fn shows_eyes(&self) -> bool {
         self.parts().eyes

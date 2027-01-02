@@ -314,8 +314,9 @@ pub struct Options {
     /// Geseran isi halaman saat bagiannya berganti.
     slide: Anim,
     moved: bool,
-    /// Kapan jam dan lirik di pratinjau notch perlu digambar lagi.
+    /// Kapan jam dan lirik di pratinjau notch perlu diperiksa lagi, dan isinya saat terakhir digambar; kosong bila harus selalu digambar lagi.
     again: f64,
+    sample: String,
     /// Mata di pratinjau itu, dan tempatnya selama terlihat.
     eyes: Eyes,
     gaze: Option<Gaze>,
@@ -403,6 +404,7 @@ impl App {
             slide: Anim::still(0.0),
             moved: false,
             again: f64::MAX,
+            sample: String::new(),
             eyes: Eyes::default(),
             gaze: None,
             watch: Watch::default(),
@@ -468,6 +470,9 @@ impl App {
         let Some(mut o) = self.options.take() else { return };
         if o.offered.as_ref().is_some_and(|s| *s != self.set) {
             (o.offered, o.undo, o.said, o.dirty) = (None, None, None, true);
+        }
+        if now >= o.again && !o.sample.is_empty() && self.as_demo(|a| a.sample_sign()) == o.sample {
+            o.again = now + 1000.0;
         }
         o.tick(now, |length| self.ms(length));
         let glance = o.gaze.is_some_and(|z| {
@@ -1274,6 +1279,33 @@ mod tests {
     }
 
     #[test]
+    fn pratinjau_yang_isinya_sama_tidak_digambar_ulang_tiap_detik() {
+        crate::parts::trial("pratinjau-diam", |a| {
+            use crate::settings::IdleSlot::{Empty, Ram};
+            crate::parts::coding::sample_off(a, false);
+            a.change(|s| (s.left_slot, s.center_slot, s.right_slot) = (Empty, Empty, Empty));
+            a.open_options(Some("Bilah tertutup"));
+            a.paint_options();
+            // Daerah yang ditunjuk mouse dicatat ulang setiap kali jendelanya digambar.
+            let drawn = |a: &mut App| {
+                let o = a.options.as_mut().unwrap();
+                assert!(!o.dirty && o.again < 1e9);
+                o.watch.borrow_mut().clear();
+                o.again = 0.0;
+                a.paint_options();
+                let o = a.options.as_ref().unwrap();
+                assert!(o.again > 0.0, "diperiksa lagi sedetik kemudian");
+                !o.watch.borrow().is_empty()
+            };
+            assert!(!drawn(a), "tidak ada yang berganti");
+            a.set.right_slot = Ram;
+            assert!(drawn(a) && !drawn(a), "isi yang berganti digambar sekali");
+            a.sample_glass();
+            assert!(drawn(a) && !drawn(a), "kaca yang baru selesai disiapkan juga");
+        });
+    }
+
+    #[test]
     fn gerak_mouse_menggambar_ulang_hanya_bila_yang_ditunjuk_berganti() {
         crate::parts::trial("tunjuk", |a| {
             a.change(|s| (s.left_slot, s.right_slot) = (crate::settings::IdleSlot::Empty, crate::settings::IdleSlot::Empty));
@@ -1306,7 +1338,9 @@ mod tests {
     fn mata_di_pratinjau_digambar_ulang_tanpa_sisa_jendelanya() {
         crate::parts::trial("mata-pratinjau", |a| {
             crate::parts::coding::sample_off(a, false);
-            a.change(|s| (s.idle_eyes, s.center_slot) = (true, crate::settings::IdleSlot::Empty));
+            // Tanpa jam dan baterai, yang bisa berganti di tengah pengujian.
+            let empty = crate::settings::IdleSlot::Empty;
+            a.change(|s| (s.idle_eyes, s.left_slot, s.center_slot, s.right_slot) = (true, empty, empty, empty));
             let at = SECTIONS.iter().position(|s| s.title == "Bilah tertutup").unwrap();
             let (size, now) = ((974, 743), 5000.0);
             for (k, opacity, glass) in [(1.0, 100, false), (1.25, 60, false), (1.5, 100, true)] {

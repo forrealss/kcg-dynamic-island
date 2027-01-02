@@ -871,7 +871,7 @@ impl Options {
         }
         let sings = app.set.lyrics_in_bar && app.track.as_ref().is_some_and(|t| t.playing) && matches!(app.lyrics, crate::core::lyrics::Found::Ready(_));
         // Liriknya menyala sehalus mungkin tanpa menggambar ulang seluruh jendela 30 kali sedetik.
-        self.again = now + if sings { 66.0 } else { 1000.0 };
+        (self.again, self.sample) = if sings { (now + 66.0, String::new()) } else { (now + 1000.0, app.sample_sign()) };
         let g = p.g;
         g.layer(r, 15.0, 1.0, |g| {
             g.stretched(r, (700.0, 110.0), || {
