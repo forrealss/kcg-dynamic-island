@@ -158,8 +158,8 @@ impl Part for Calls {
         match what {
             "mic" => {
                 // Mematikan berarti di Windows, supaya tidak ada aplikasi yang mendengar. Yang dimatikan di aplikasinya dihidupkan di sana juga.
-                let off = !self.now.muted && !self.now.hushed;
-                let what = match self.now.call.clone().filter(|_| self.now.hushed && !self.now.muted) {
+                let off = !self.silent();
+                let what = match self.now.call.clone().filter(|_| !off && !self.now.muted) {
                     Some(w) => Stop::Own(w),
                     None => Stop::Mic(off),
                 };
@@ -286,6 +286,12 @@ mod tests {
             a.with::<Calls>(|c, _| c.now.hushed = true);
             press(a, "mic", 60.0);
             assert_eq!(sent(&from), Some(Stop::Own(who("Discord"))), "yang dimatikan di aplikasinya dihidupkan di sana");
+            a.with::<Calls>(|c, _| (c.now.hushed, c.now.muted) = (false, true));
+            press(a, "mic", 70.0);
+            assert_eq!(sent(&from), Some(Stop::Mic(false)));
+            a.with::<Calls>(|c, _| (c.now.muted, c.now.mic) = (false, vec![]));
+            press(a, "mic", 80.0);
+            assert_eq!(sent(&from), Some(Stop::Own(who("Discord"))), "mic yang dilepas aplikasinya tidak malah dimatikan lagi");
             // Menutup paksa butuh dua klik yang berdekatan.
             press(a, "tutup", 100.0);
             press(a, "tutup", 9000.0);

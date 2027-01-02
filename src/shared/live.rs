@@ -127,9 +127,25 @@ pub fn stops(name: &str) -> bool {
     name.chars().count() < 60 && HALT.iter().any(|w| name.contains(w)) && SHARED.iter().any(|w| name.contains(w))
 }
 
+/// Tombol berhenti di jendela kecil milik browser. Bilah "sedang membagikan layar" hanya punya satu tombol, jadi tetap dikenali dalam
+/// bahasa apa pun; jendela gambar-dalam-gambar punya beberapa, dan tidak satu pun untuk berhenti berbagi.
+pub fn bar_button<'a>(mut names: impl Iterator<Item = &'a str> + Clone) -> Option<usize> {
+    names.clone().position(stops).or_else(|| (names.next().is_some() && names.next().is_none()).then_some(0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bilah_berbagi_dibedakan_dari_jendela_kecil_lain() {
+        let find = |names: &[&str]| bar_button(names.iter().copied());
+        assert_eq!(find(&["Stop sharing"]), Some(0));
+        assert_eq!(find(&["Dừng chia sẻ"]), Some(0), "bahasa yang tidak dikenal");
+        assert_eq!(find(&["Hide", "Stop sharing"]), Some(1));
+        assert_eq!(find(&["Play", "Back to tab", "Close"]), None, "gambar dalam gambar");
+        assert_eq!(find(&[]), None);
+    }
 
     #[test]
     fn panggilan_dikenali_dari_aplikasinya() {

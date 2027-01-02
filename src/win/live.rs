@@ -338,7 +338,7 @@ fn press(path: &str, find: impl Fn(&[Button]) -> Option<&Button>) -> bool {
     pressed && ui.all(path).iter().all(|w| find(w).is_none())
 }
 
-/// Bilah kecil "sedang membagikan layar" milik browser atau Zoom.
+/// Mungkin bilah kecil "sedang membagikan layar", milik browser atau Zoom.
 fn share_bar(hwnd: isize) -> bool {
     match appwindows::class_of(hwnd).as_str() {
         "ZPFloatToolbarClass" => true,
@@ -346,6 +346,11 @@ fn share_bar(hwnd: isize) -> bool {
         "Chrome_WidgetWin_1" => appwindows::floating(hwnd) && !appwindows::title(hwnd).is_empty(),
         _ => false,
     }
+}
+
+/// Tombol berhenti di bilah milik browser.
+fn bar_stop(mut all: Vec<Button>) -> Option<Button> {
+    bar_button(all.iter().map(|b| b.name.as_str())).map(|i| all.swap_remove(i))
 }
 
 /// Mencoba menghentikannya di thread sendiri, karena aplikasinya bisa lama menjawab.
@@ -357,12 +362,9 @@ fn halt(what: Stop, link: Link, to: Sender<Ask>) {
             Stop::Own(w) => Buttons::new().is_ok_and(|ui| ui.all(&w.path).iter().find_map(|all| mic_button(&w.path, all).map(|b| b.0.press())).unwrap_or(false)),
             Stop::Call(w) => press(&w.path, |all| ending(&w.path, all)),
             Stop::Share(w) => {
-                // Di bilahnya hanya ada satu tombol, dengan nama menurut bahasa browsernya.
-                let bar = windows_of(&w.path).into_iter().find(|h| share_bar(*h)).and_then(|h| Buttons::new().ok()?.of(h).into_iter().next());
-                match bar {
-                    Some(b) => b.press(),
-                    None => press(&w.path, halting),
-                }
+                let bars = if browser(&w.path) { windows_of(&w.path).into_iter().filter(|h| share_bar(*h)).collect() } else { vec![] };
+                let found = Buttons::new().ok().and_then(|ui| bars.into_iter().find_map(|h| bar_stop(ui.of(h))));
+                found.map_or_else(|| press(&w.path, halting), |b| b.press())
             }
             Stop::Close(w) => close(&w.path),
         };
@@ -402,6 +404,8 @@ struct Watch {
     buttons: Option<Buttons>,
     /// Jawaban terakhir apakah aplikasi panggilannya sedang membagikan layar, dan kapan ditanyakan.
     asked: Option<(Instant, bool)>,
+    /// Jendela kecil milik browser yang sudah diperiksa: benar bila memang bilah berbagi layar, dan berapa kali diperiksa.
+    bars: HashMap<isize, (bool, u8)>,
     call: Option<Who>,
     /// Tombol mic di aplikasi panggilannya, atau kapan terakhir dicari bila belum ketemu.
     own: Option<IUIAutomationElement>,
@@ -419,7 +423,7 @@ impl Watch {
             let _ = all.RegisterEndpointNotificationCallback(&ear.cast::<IMMNotificationClient>()?);
             let eye: IMFSensorActivitiesReportCallback = Eye(to).into();
             let monitor = MFStartup(MF_VERSION, MFSTARTUP_LITE).and_then(|_| MFCreateSensorActivityMonitor(&eye)).and_then(|m| m.Start().map(|_| m)).ok();
-            Ok(Watch { all, ear, mics: vec![], camera: vec![], monitor, hosts: HashMap::new(), names: HashMap::new(), encoders: None, buttons: None, asked: None, call: None, own: None, sought: None, alive: None })
+            Ok(Watch { all, ear, mics: vec![], camera: vec![], monitor, hosts: HashMap::new(), names: HashMap::new(), encoders: None, buttons: None, asked: None, bars: HashMap::new(), call: None, own: None, sought: None, alive: None })
         }
     }
     fn listen(&mut self) {
@@ -522,17 +526,32 @@ impl Watch {
             if halting(&all).is_some() { Some(true) } else { all.iter().any(|b| ends(&b.name, &b.id)).then_some(false) }
         })
     }
+    /// Gambar-dalam-gambar dan jendela kecil lain milik browser melayang seperti bilahnya juga, jadi tombolnya diperiksa sekali.
+    fn real_bar(&mut self, hwnd: isize) -> bool {
+        let (known, times) = self.bars.get(&hwnd).copied().unwrap_or_default();
+        // Yang baru muncul kadang belum siap ditanya.
+        if known || times >= 3 {
+            return known;
+        }
+        let now = self.ui().is_some_and(|ui| bar_stop(ui.of(hwnd)).is_some());
+        self.bars.insert(hwnd, (now, times + 1));
+        now
+    }
     fn shared(&mut self, camera: &[Who], list: &mut Option<HashMap<u32, (u32, String)>>) -> Option<Who> {
-        let mut bar = None;
+        let mut small = vec![];
         appwindows::each(|w| {
             let hwnd = w.0 as isize;
             if appwindows::shown(hwnd) && share_bar(hwnd) {
-                bar = Some(appwindows::process_of(hwnd));
+                small.push(hwnd);
             }
-            bar.is_none()
+            true
         });
-        if let Some(found) = bar.and_then(|id| self.who(&[id], list).pop()).filter(|w| browser(&w.path) || stem(&w.path) == "zoom") {
-            return Some(found);
+        self.bars.retain(|h, _| small.contains(h));
+        for hwnd in small {
+            let Some(w) = self.who(&[appwindows::process_of(hwnd)], list).pop() else { continue };
+            if stem(&w.path) == "zoom" || browser(&w.path) && self.real_bar(hwnd) {
+                return Some(w);
+            }
         }
         // Aplikasi panggilan yang lain tidak punya jendela khusus, tetapi mengirim gambar berarti menyandikan video.
         let call = self.call.clone().filter(|c| !browser(&c.path))?;
